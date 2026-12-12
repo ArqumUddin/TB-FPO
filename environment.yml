@@ -1,0 +1,13 @@
+# The conda half of the environment: the interpreter, uv, and non-Python tools.
+# Every Python package comes from uv.lock instead (see docs/SETUP.md).
+name: tb-fpo
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  # 3.12 is the oldest Python that Playground 0.2.0's current source and JAX
+  # both accept, and the one the JAX and Warp wheels are most widely tested on.
+  - python=3.12.16
+  - uv=0.13.15
+  # mediapy shells out to ffmpeg to write rollout videos.
+  - ffmpeg=9.1.0

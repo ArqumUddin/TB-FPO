@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Training outputs. Reports are committed, raw runs are not.
+runs/

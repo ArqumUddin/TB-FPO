@@ -1,0 +1,2701 @@
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper,margin=1.05in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amsthm}
+\usepackage{amssymb}
+\usepackage{mathpazo}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,array}
+\usepackage{float}
+\usepackage{algorithm,algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
+\usepackage[colorlinks=true,allcolors=teal!45!black]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\traj}{\xi}
+\newcommand{\pol}{\pi_\theta}
+\newcommand{\fav}{\mathrm{fav}}
+\newcommand{\kh}{\kappa_h}
+\newcommand{\clipeps}{\epsilon_{\mathrm{clip}}}
+\setlength{\parskip}{0.35ex}
+
+\title{TB-FPO:\\
+Choosing Among Equally Rewarded Behaviors\\
+with a Labeled Flow Policy, Directed Repulsion,\\
+and a Vision-Language Judge}
+\author{Arqum\\
+Department of Electrical Engineering, Columbia University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Getting a robot to move well with reinforcement learning usually takes a
+long reward: a line for the task and a dozen or more lines that rule out
+the motions nobody wants. Those extra lines exist because a short reward
+is satisfied by many behaviors, and training settles on one of them by
+chance. We propose to make the choice directly and leave the reward
+short. A single flow policy receives a behavior label as an input, so one
+network carries a favorite behavior and several challengers, trained
+together by flow policy gradients. A capped bonus keeps challengers away
+from the favorite on a few behavior features, and we prove that the bonus
+can never promote a policy over one that earns more than a stated
+allowance above it. Return decides first. A challenger that earns clearly
+more replaces the favorite and one that earns clearly less is set aside.
+Challengers that return cannot separate from the favorite are compared
+with it, in pairs, by a vision-language model (VLM). The verdicts do two
+jobs: they select the favorite, and they indicate in which direction of
+feature space better behaviors lie, which steers where challengers search
+next. Confidence in the favorite grows with each comparison it withstands
+and sets how widely challengers search and how much of training the
+favorite receives. The reward is never modified and the VLM's opinion is
+never maximized. We study two settings on equal terms: training from
+scratch with a short reward, and fine-tuning a pretrained flow policy
+whose several behaviors would otherwise be thinned out at random. The
+central experiment is a ladder of rewards, from one term to a fully
+shaped one, asking how much shaping the method replaces and how much
+faster it finds the wanted behavior when a little shaping is kept. This
+document defines the problem, teaches the background, derives the method,
+and plans the experiments. Nothing has been run.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Reward design is where much of the effort in robot reinforcement learning
+goes. Controllers that move naturally are the product of numerous reward
+terms and long tuning of their coefficients \cite{kimconstraints}.
+Humanoid walking rewards grow term by term as designers watch
+intermediate policies hop and add a line against each habit
+\cite{humanoidreward}. Quadruped rewards mix the task with limits, gait
+preferences and terrain handling in one objective \cite{locomposition}.
+One recent shaped baseline uses 21 terms \cite{mpcinjection}.
+
+The terms are needed because the task line alone underdetermines the
+motion. A walker paid for forward speed scoots with its torso near
+0.20\,m or walks with it near 1.23\,m at about equal return
+\cite{mpcinjection}. A flow policy trots where a Gaussian policy pronks
+on the same quadruped rewards \cite{fpopp}. Changing the learner changes
+a humanoid's gait \cite{fasttd3}. Policies of equal average return from
+one algorithm can differ in kind \cite{landscape}. A pretrained policy
+showing 20 of 24 behavior modes was fine-tuned to perfect success and
+showed 2 afterwards \cite{bmd}. In none of these did anyone pick the
+outcome. Section~\ref{sec:collapse} explains why: a policy-gradient
+learner practices most what it already does most, so two equally paid
+behaviors cannot coexist and luck decides between them.
+
+Shaping is one answer: keep adding terms until luck has nothing left to
+decide. The alternatives each move the burden. Constraints replace many
+coefficients with limits that still have to be chosen
+\cite{kimconstraints}. An energy term lets efficient gaits emerge where
+efficiency is what is wanted \cite{locomposition}. Controller data
+\cite{mpcinjection} and motion capture \cite{amp} presuppose that the
+wanted motion already exists in some form. A behavior menu postpones the
+choice to deployment \cite{wtw}. Language and vision models can write the
+reward \cite{eureka,movlr} or be learned into it
+\cite{rlvlmf,lapp,vlmrm,core}, after which the policy maximizes a
+model's opinion and inherits its mistakes.
+
+\paragraph{The idea.}
+If shaping terms exist to break ties, break the ties another way and
+drop the terms. That needs three things a standard learner lacks: the
+tied behaviors side by side, someone to choose, and a way to act on the
+choice. Flow policies make the first feasible. Unlike a Gaussian policy,
+a flow policy can represent several preferred actions and coordinated
+joint motion (Section~\ref{sec:flowbg}), flow policy gradients train it
+at the scale of legged robots \cite{fpo,fpopp}, and it is the policy
+class of demonstration-trained robots \cite{diffusionpolicy,dppo}. But a
+flow policy left alone still ends with one gait \cite{fpopp} or loses
+its modes in fine-tuning \cite{bmd}. Capacity has to be used
+deliberately.
+
+\paragraph{The proposal in four parts.}
+We call the method \emph{TB-FPO}: it is FPO++ with the one thing that
+learner lacks, a way to break ties between behaviors on purpose.
+\begin{enumerate}
+  \item \textbf{Hold alternatives.} The policy takes a label
+  $k\in\{1,\dots,K\}$, fixed within an episode. One label is the
+  \emph{favorite} and the others are \emph{challengers}. A bonus with a
+  hard ceiling holds each challenger at a set distance from the
+  favorite, and clear of its fellow challengers, in a space of behavior
+  features. The ceiling yields a guarantee in units of return
+  (Proposition~\ref{prop:cap}), is high early and low late, and each
+  challenger trains without the push before it is judged
+  (Sections~\ref{sec:repel}, \ref{sec:settle}).
+  \item \textbf{Choose, with return first.} A challenger that beats the
+  favorite's return by more than a tolerance $\epsilon$ takes over. One
+  within $\epsilon$ lies in the \emph{tie band}, and only then does a
+  VLM compare the two behaviors. Its answer selects and is never turned
+  into reward (Sections~\ref{sec:tieband}, \ref{sec:compare}).
+  \item \textbf{Search where the verdicts point.} Left undirected, a
+  challenger finds a better behavior only by luck. Every verdict says
+  which of two points in feature space is preferred, and a handful of
+  them indicate a direction. Challengers are then sent mostly that way,
+  with one always kept as a scout elsewhere (Section~\ref{sec:direct}).
+  \item \textbf{Commit by degrees.} Each round the favorite withstands
+  raises a confidence, which narrows the search and enlarges the
+  favorite's portion of training until only the favorite is trained
+  (Sections~\ref{sec:confidence}--\ref{sec:commit}).
+\end{enumerate}
+
+Formally, parts two to four solve a lexicographic problem
+\cite{skalse,wray,psqd} whose second objective is not a reward signal
+but a costly, fallible comparison between finished behaviors. Such an
+objective can only be searched, and part one supplies the candidates.
+
+\paragraph{Shaping and choosing work together.}
+We do not claim that rewards should have one term. A few generic terms
+are cheap to write, and each removes candidates that the judge would
+otherwise have to see. The expectation, tested in
+Section~\ref{sec:eval}, has two halves: with a short reward the method
+reaches the behavior that the plain learner needs the full reward for,
+and with a little shaping added it gets there sooner.
+
+\paragraph{Two settings.}
+From scratch, rival behaviors must be found before they can be compared,
+which is where directed search matters. In fine-tuning
+(Section~\ref{sec:finetune}) they are supplied by the demonstrations and
+must be kept alive until one is chosen. Both get the same selection rule
+and equal attention.
+
+\paragraph{What is claimed.}
+Designs and proofs, not results. (i) A formal account of reward ties, of
+shaping as tie-breaking by hand, and of resolving ties as lexicographic
+policy search with a budgeted comparison oracle
+(Section~\ref{sec:problem}). (ii) A label-conditioned flow policy with a
+capped repulsion among labels and a bound on what it can cost in return
+(Proposition~\ref{prop:cap}). (iii) A selection rule under which no
+accepted favorite is more than $\epsilon$ below the best return on
+record (Proposition~\ref{prop:gate}) and repeated votes limit wrong
+switches (Proposition~\ref{prop:vote}). (iv) A way to steer the search
+with past verdicts that leaves both guarantees untouched. (v) The same
+rule for fine-tuning. (vi) An evaluation built on a reward ladder and
+four claims, each with its own measurement and control
+(Section~\ref{sec:eval}). Flow policy gradients, label conditioning,
+kernel repulsion and preference-guided search each have precedents,
+credited in Sections~\ref{sec:background} and \ref{sec:related}.
+
+\paragraph{Reading guide.}
+Section~\ref{sec:example} walks through the method on one robot.
+Section~\ref{sec:background} assumes no prior exposure to PPO, flow
+policies or their training. Related work is in
+Section~\ref{sec:related}, after the method.
+
+% =====================================================================
+\section{A Worked Example: The Walker}
+\label{sec:example}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=7.2cm,y=2.6cm,>=Stealth,note/.style={font=\footnotesize}]
+  \fill[violet!10] (0,0.86) rectangle (1.5,1.0);
+  \draw[violet!50,densely dashed] (0,0.86)--(1.5,0.86);
+  \draw[violet!50,densely dashed] (0,1.0)--(1.5,1.0);
+  \node[note,anchor=west,text=violet!70!black] at (1.51,0.93) {tie band};
+  \draw[->] (0,0)--(1.58,0) node[note,right] {torso height (m)};
+  \draw[->] (0,0)--(0,1.25) node[note,above] {return};
+  \foreach \h/\t in {0.2/0.2,0.7/0.7,1.23/1.23} \draw (\h,0)--(\h,-0.04) node[note,below]{\t};
+  \draw[very thick,black!75] plot[domain=0.02:1.48,samples=120]
+    (\x,{exp(-((\x-0.2)^2)/0.012)+exp(-((\x-1.23)^2)/0.02)+0.18*exp(-((\x-0.7)^2)/0.08)});
+  \node[draw,fill=red!60!black,minimum size=5pt,inner sep=0] (a) at (0.2,1.0) {};
+  \node[draw,fill=green!45!black,diamond,minimum size=7pt,inner sep=0] (b) at (1.23,1.0) {};
+  \node[note] (c) at (0.7,0.18) {$\boldsymbol{\times}$};
+  \node[note,anchor=south] at (0.2,1.06) {scooting};
+  \node[note,anchor=south] at (1.23,1.06) {upright walking};
+  \node[note,align=center] at (0.7,0.52) {half-crouch:\\earns less, removed\\by return alone};
+  \draw[->,thick,green!40!black] (0.32,-0.42)--(1.2,-0.42);
+  \node[note,anchor=north,text=green!35!black] at (0.76,-0.46) {the designer wants the robot upright; the reward does not say so};
+\end{tikzpicture}
+\caption{Schematic of the walker example, with the torso's average height
+as the only behavior coordinate. The return has two tops of the same
+height. Both lie in the tie band (shaded strip, the top $\epsilon$ of
+return). The square is the first favorite, the diamond is a challenger
+that ties with it, and the cross is a challenger that return eliminates.
+The curve is a sketch, not data.}
+\label{fig:example}
+\end{figure}
+
+Take the two-legged walker from the introduction, paid only for moving
+forward. Describe what it does by one number, the average height of its
+torso. Figure~\ref{fig:example} sketches the return against that number.
+There are two summits of equal height: scooting, low to the ground, and
+walking, upright. Between them is a half-crouch that moves slowly and
+earns less. A person building this robot wants it upright. The reward has
+no opinion.
+
+A standard learner climbs one summit and stays. Our policy carries four
+labels, and here is what happens to them.
+
+\emph{First rounds.} All four labels train together while the bonus keeps
+them from converging on one posture. Suppose the label that matures first
+scoots. It is the favorite. A second label ends up walking. A third is
+stuck in the half-crouch.
+
+\emph{Return speaks.} The half-crouch earns less than the favorite by more
+than $\epsilon$. It is set aside with no outside help. Walking and
+scooting are within $\epsilon$ of each other and far apart in torso
+height. That is a tie.
+
+\emph{The judge speaks.} The VLM receives a strip of frames from each and
+is asked which performs the task better. It picks the upright walk and
+says why. Walking becomes the favorite. Because this is a big change in
+behavior, confidence restarts near zero.
+
+\emph{Later rounds.} Challengers go on probing at a wide distance, which still includes scooting, and scooting loses again. By now the
+verdicts agree on one thing, that the taller posture wins, so new
+challengers are sent mostly toward taller postures
+(Section~\ref{sec:direct}). Every round the walker
+holds its place, confidence climbs, the probing distance contracts, and
+more of the simulated episodes are spent on walking. Eventually the
+challengers are only slightly different walks, such as a longer stride or
+a straighter back, and the judge refines among those. Training finishes
+on the favorite alone.
+
+The reward was never edited and the judge was consulted only about
+behaviors that return could not tell apart.
+
+% =====================================================================
+\section{Background}
+\label{sec:background}
+
+This section teaches the four things the method is built from: policy
+gradients and PPO, the reason a policy-gradient learner settles on one
+behavior, flow policies and their training from rewards, and policies that
+hold several behaviors through a label. Each part ends with what the
+method takes from it.
+
+\subsection{Policy gradients and PPO}
+\label{sec:ppobg}
+
+\paragraph{A Gaussian policy.}
+A policy $\pol(a\mid s)$ is a probability distribution over actions given
+a state, with parameters $\theta$. The standard choice for robots is a
+Gaussian. A network outputs a mean action $\mu_\theta(s)$, and the action
+is the mean plus noise,
+\begin{equation}
+  a=\mu_\theta(s)+\sigma\odot\zeta,\qquad \zeta\sim\mathcal{N}(0,I),
+  \label{eq:gauss}
+\end{equation}
+where $\sigma$ is a vector of standard deviations, one per actuator, and
+$\odot$ is the elementwise product. Two properties of this policy matter
+here. It has one preferred action at each state, the mean, and
+probability falls off on all sides of it. And the noise is drawn
+separately for each actuator, so the policy cannot say ``move the left hip
+forward and the right hip back together''. It can only try each joint on
+its own.
+
+\paragraph{The policy gradient.}
+The goal is to raise the expected return $J(\theta)$. The policy gradient
+theorem says how:
+\begin{equation}
+  \nabla_\theta J(\theta)=\mathbb{E}\Big[\nabla_\theta\log\pol(a_t\mid s_t)\;A(s_t,a_t)\Big],
+  \label{eq:pg}
+\end{equation}
+where the expectation is over states and actions visited by the current
+policy and $A(s_t,a_t)$ is the \emph{advantage}: how much better the
+action turned out than the policy's average at that state. In words, make
+the actions that did better than expected more likely and the ones that
+did worse less likely. Two facts follow from the form of Eq.~\ref{eq:pg}.
+The learner needs $\log\pol(a\mid s)$, the log-likelihood of an action,
+which a Gaussian gives in closed form. And the data must come from the
+current policy, so the method is \emph{on-policy}: every update is
+computed from what the policy itself just did.
+
+\paragraph{The advantage in practice.}
+A second network $V_\phi(s)$, the critic, predicts the return from a
+state. The advantage is estimated from the critic's one-step errors
+$\delta_t=r_t+\gamma V_\phi(s_{t+1})-V_\phi(s_t)$ by generalized advantage
+estimation \cite{gae},
+\begin{equation}
+  \hat A_t=\sum_{l\ge0}(\gamma\lambda_{\mathrm{GAE}})^{l}\,\delta_{t+l},
+\end{equation}
+where $\lambda_{\mathrm{GAE}}\in[0,1]$ trades bias against variance.
+Whatever is added to the reward $r_t$ flows into $\hat A_t$ and from there
+into the update. This is the door through which our repulsion enters
+(Section~\ref{sec:repel}).
+
+\paragraph{PPO.}
+A step along Eq.~\ref{eq:pg} that is too large changes the policy so much
+that the data it was computed from no longer describes it. Proximal Policy
+Optimization \cite{ppo} limits the step. It collects a batch with the
+current parameters $\theta_{\mathrm{old}}$, then takes several gradient
+steps on
+\begin{equation}
+  L^{\mathrm{PPO}}(\theta)=\mathbb{E}\Big[\min\big(r_t(\theta)\hat A_t,\;
+  \operatorname{clip}(r_t(\theta),1-\clipeps,1+\clipeps)\,\hat A_t\big)\Big],
+  \qquad
+  r_t(\theta)=\frac{\pol(a_t\mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)} .
+  \label{eq:ppo}
+\end{equation}
+The ratio $r_t$ says how much more likely the new policy makes the action
+that was taken. Multiplying it by the advantage rewards raising the
+likelihood of good actions. The clip stops paying once the ratio has moved
+more than $\clipeps$ from one, so no single batch can pull the policy far.
+The clip parameter $\clipeps$ is unrelated to the tie tolerance $\epsilon$.
+PPO is run with thousands of simulated robots in parallel, each
+contributing a short stretch of experience per update, and it is the
+default learner for legged robots.
+
+\paragraph{What the method takes from this.}
+The reward is the only channel into the update, the data is the policy's
+own, and the ratio $r_t$ requires a likelihood.
+
+\subsection{Why a policy-gradient learner settles on one behavior}
+\label{sec:collapse}
+
+Suppose a task has two behaviors, $A$ and $B$, and a policy that performs
+$A$ in a fraction $p$ of its episodes and $B$ in the rest. Write
+$p=1/(1+e^{-\vartheta})$ for a parameter $\vartheta$, and let $J_A$ and
+$J_B$ be the returns the policy currently gets from each. Then
+$J=pJ_A+(1-p)J_B$, and gradient ascent on $\vartheta$ gives
+\begin{equation}
+  \dot\vartheta\;\propto\;\frac{\partial J}{\partial\vartheta}=p(1-p)\,(J_A-J_B).
+  \label{eq:replicator}
+\end{equation}
+If the two returns are exactly equal, the right side is zero and the split
+does not move. Two things break this balance in practice. The returns are
+estimated from a finite batch, so $J_A-J_B$ is never exactly zero and
+$\vartheta$ wanders. And the behaviors are still being learned: each
+improves in proportion to the experience it receives, so
+\begin{equation}
+  \dot J_A\propto p,\qquad \dot J_B\propto 1-p .
+  \label{eq:richer}
+\end{equation}
+Put the two together. Once $p$ drifts above one half, $A$ receives more
+experience than $B$ and improves faster (Eq.~\ref{eq:richer}). Its return
+pulls ahead, and Eq.~\ref{eq:replicator} then raises $p$ further. The even
+split is unstable, the first random lead grows, and the policy ends with
+one behavior. This is the on-policy version of a rich-get-richer process,
+and it is what produces $\mu_A$, the spread of outcomes over runs that
+Section~\ref{sec:problem} defines. It does not depend on the policy class. A
+policy that is able to represent both behaviors still loses one of them,
+because nothing in Eqs.~\ref{eq:replicator} and \ref{eq:richer} protects
+the minority.
+
+\paragraph{What the method takes from this.}
+To keep an alternative alive, something has to guarantee it experience and
+credit that do not depend on its current share. A label does the first,
+and a repulsion bonus does the second.
+
+\subsection{Flow policies}
+\label{sec:flowbg}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1.15cm, y=2.3cm, lab/.style={font=\footnotesize}]
+  % left: Gaussian policy
+  \draw[->] (-2.6,0) -- (2.6,0) node[lab, below] {action $a$};
+  \draw[thick, orange!80!black] plot[domain=-2.5:2.5, samples=90]
+     (\x,{exp(-(\x*\x)/0.5)});
+  \node[lab] at (0,1.2) {Gaussian policy: one preferred action};
+  % right: flow policy
+  \begin{scope}[xshift=6.6cm]
+  \draw[->] (-2.6,0) -- (2.6,0) node[lab, below] {action $a$};
+  \draw[thick, teal!60!black] plot[domain=-2.5:2.5, samples=120]
+     (\x,{0.85*exp(-((\x-1.2)^2)/0.18)+0.85*exp(-((\x+1.2)^2)/0.18)});
+  \node[lab] at (0,1.2) {Flow policy: can hold two};
+  \end{scope}
+\end{tikzpicture}
+\caption{The distribution over actions at one state, drawn for a single
+action dimension. Left: a Gaussian policy has one peak. Right: a flow
+policy can represent two peaks, for example ``steer left'' and ``steer
+right'' at a state where both are good. Both curves are sketches.}
+\label{fig:flow}
+\end{figure}
+
+A flow policy produces an action differently from Eq.~\ref{eq:gauss}. It
+draws noise $\varepsilon\sim\mathcal{N}(0,I)$ of the same dimension as the
+action and moves it, in small steps, along a learned \emph{velocity field}
+$v_\theta$:
+\begin{equation}
+  \frac{da^{\tau}}{d\tau}=v_\theta(a^{\tau},\tau;s),\qquad a^{0}=\varepsilon,
+  \qquad a=a^{1}.
+  \label{eq:ode}
+\end{equation}
+Here $\tau\in[0,1]$ is the \emph{flow time}, which is unrelated to the time
+step $t$ of the task: $\tau=0$ is pure noise and $\tau=1$ is the finished
+action. The noise $\varepsilon$ is likewise unrelated to the tie
+tolerance $\epsilon$, which is written with a different letter shape. In practice Eq.~\ref{eq:ode} is integrated with a fixed number of
+Euler steps, $a^{\tau+\Delta\tau}=a^{\tau}+\Delta\tau\,v_\theta(a^{\tau},\tau;s)$,
+so producing one action costs several evaluations of the network.
+
+\paragraph{Training by flow matching.}
+Given an action $a$ that the policy should produce at state $s$, flow
+matching \cite{flowmatching} trains the velocity field as follows. Draw a
+flow time $\tau$ and a noise vector $\varepsilon$, form the point on the
+straight line between them,
+\begin{equation}
+  a^{\tau}=\tau\,a+(1-\tau)\,\varepsilon ,
+\end{equation}
+and ask the network to output the direction of that line,
+\begin{equation}
+  \ell_\theta(\tau,\varepsilon;a,s)=\big\lVert v_\theta(a^{\tau},\tau;s)-(a-\varepsilon)\big\rVert^{2}.
+  \label{eq:cfm}
+\end{equation}
+Averaged over many draws, the network learns the average direction in
+which noise has to move to become the actions in the data. If the data
+contains two different actions for the same state, noise that starts on
+one side is carried to one of them and noise that starts on the other side
+to the other. The result is a distribution with two peaks
+(Figure~\ref{fig:flow}). A regression network trained on the same data
+would output the average of the two actions, which may be neither.
+
+\paragraph{What a flow policy can and cannot do.}
+It can represent several preferred actions at a state, and noise that is
+correlated across actuators. It cannot report the likelihood
+$\pol(a\mid s)$ of an action in closed form, which Eq.~\ref{eq:ppo}
+needs. And ``two peaks at a state'' is a statement about one decision. A
+behavior is a pattern over a whole episode. Two peaks at the state where a
+route splits can produce two behaviors, but nothing makes training keep
+both (Section~\ref{sec:collapse}).
+
+\subsection{Flow policy gradients: FPO and FPO++}
+\label{sec:fpobg}
+
+\paragraph{FPO.}
+Flow Policy Optimization \cite{fpo} keeps PPO and replaces the one thing a
+flow policy cannot supply, the likelihood ratio. The flow matching loss of
+an action is, up to a constant, a bound on its negative log-likelihood, so
+a policy that fits an action better assigns it more probability. FPO
+therefore measures how the fit of each collected action has changed. When
+an action $a_t$ is collected, $N_{\mathrm{mc}}$ pairs
+$(\tau_i,\varepsilon_i)$ are drawn and stored with it. The ratio is
+\begin{equation}
+  \hat r_t(\theta)=\exp\!\Big(\frac{1}{N_{\mathrm{mc}}}\sum_{i=1}^{N_{\mathrm{mc}}}
+  \big[\ell_{\theta_{\mathrm{old}}}(\tau_i,\varepsilon_i;a_t,s_t)-\ell_{\theta}(\tau_i,\varepsilon_i;a_t,s_t)\big]\Big),
+  \label{eq:fporatio}
+\end{equation}
+computed with the same stored pairs for the old and the new parameters. If
+the new parameters fit $a_t$ better, the loss falls and the ratio rises
+above one, which is the behavior of $r_t$ in Eq.~\ref{eq:ppo}. The ratio
+is then used in the clipped objective exactly as in PPO. The estimate is
+biased upward when $N_{\mathrm{mc}}$ is small, and the authors argue that
+the direction of the gradient is still correct. FPO was demonstrated with
+$N_{\mathrm{mc}}=8$, ten Euler steps and 2048 parallel environments on ten
+control tasks of MuJoCo Playground \cite{playground}. In a small grid
+world with two goals, the trained flow policy became bimodal at the state
+where the routes to the two goals split, and a Gaussian PPO policy there
+consistently chose the nearer goal \cite{fpo}. That experiment is the
+evidence that flow policy gradients can keep two choices open when the tie
+is exact and the task is small.
+
+\paragraph{FPO++.}
+FPO++ \cite{fpopp} makes two changes that the authors found necessary on
+robots. First, it computes one ratio for each stored pair,
+\begin{equation}
+  \hat r_t^{(i)}(\theta)=\exp\!\big(\ell_{\theta_{\mathrm{old}}}(\tau_i,\varepsilon_i;a_t,s_t)-\ell_{\theta}(\tau_i,\varepsilon_i;a_t,s_t)\big),
+  \label{eq:fpoppratio}
+\end{equation}
+and clips each separately, where FPO clips their average. Second, it
+treats the two signs of the advantage differently. For an action that did
+better than expected it uses PPO's clipped term. For one that did worse it
+uses a term with a quadratic penalty,
+\begin{equation}
+  \varphi\big(\hat r,\hat A\big)=
+  \begin{cases}
+    \min\big(\hat r\hat A,\;\operatorname{clip}(\hat r,1-\clipeps,1+\clipeps)\,\hat A\big), & \hat A\ge0,\\[3pt]
+    \hat r\hat A-\dfrac{|\hat A|}{2\clipeps}\,(\hat r-1)^{2}, & \hat A<0,
+  \end{cases}
+  \label{eq:aspo}
+\end{equation}
+which keeps pulling the ratio back toward one instead of going flat
+outside the clip range. The objective is
+\begin{equation}
+  L^{\mathrm{FPO++}}(\theta)=\mathbb{E}\Big[\sum_{i=1}^{N_{\mathrm{mc}}}
+  \varphi\big(\hat r_t^{(i)}(\theta),\hat A_t\big)\Big].
+  \label{eq:fpopp}
+\end{equation}
+At test time FPO++ starts the integration of Eq.~\ref{eq:ode} from
+$\varepsilon=0$ instead of random noise, which the authors call
+zero-sampling and which gives a deterministic action.
+
+\paragraph{What is reported, and at what cost.}
+FPO++ trains velocity tracking on two quadrupeds and two humanoids in
+IsaacLab with 4096 parallel environments and 64 Euler steps, motion
+tracking on a humanoid, and fine-tuning of pretrained image-based flow
+policies for manipulation, with transfer to real robots. The authors state
+that it generally takes more wall-clock time than Gaussian PPO: on one
+humanoid locomotion task a Gaussian policy reached a reference return in
+19 minutes and FPO++ in 23, and motion tracking can take up to three times
+longer \cite{fpopp}. On the Spot quadruped FPO++ gave trots where Gaussian
+PPO more often gave pronks under the same rewards, and on a humanoid the
+left and right hip actions became negatively correlated during training.
+The authors attribute the difference in gait to the correlated noise. That
+explanation is theirs and was not tested by an experiment that changes
+only the noise.
+
+\paragraph{What the method takes from this.}
+Eq.~\ref{eq:fpopp} is our learner, unchanged. Two facts shape the design.
+Each FPO++ run ends with one gait, so the policy class alone does not keep
+alternatives. And a flow policy may land on a different behavior than a
+Gaussian one, so every comparison in Section~\ref{sec:eval} holds the
+policy class fixed.
+
+\subsection{One network, several behaviors: labels}
+\label{sec:labelbg}
+
+A policy can be made to hold several behaviors by giving it one more
+input. A \emph{label} $k\in\{1,\dots,K\}$ is drawn at the start of an
+episode and held until the episode ends, and the policy becomes
+$\pol(a\mid s,k)$. The network is shared, and the label tells it which
+behavior to produce. What differs between methods is the pressure that
+makes the labels behave differently.
+
+\begin{itemize}
+  \item \textbf{DIAYN} \cite{diayn} trains a second network to guess the
+  label from the states an episode visits, and rewards the policy when the
+  guess is right. Labels become different because being recognizable pays.
+  There is no task reward.
+  \item \textbf{SMERL} \cite{smerl} keeps the task reward and adds the
+  DIAYN reward only for labels that already solve the task,
+  \begin{equation}
+    \tilde r=r+\alpha\,\mathbf{1}\big[J_k\ge J^\star-\epsilon\big]\,r_{\mathrm{DIAYN}} ,
+  \end{equation}
+  so every label reaches near-optimal return in its own way. This is the
+  earliest form of a diversity term that is gated by return.
+  \item \textbf{DOMiNO} \cite{dsp,domino} states the goal as a constrained
+  problem: make the labels' state distributions as different as possible,
+  subject to each label being nearly optimal.
+  \item \textbf{RePPO} \cite{reppo} uses separate networks in place of
+  labels. Each member $k$ of a population is trained by PPO on a shaped
+  reward $r+c_k^{\top}m(s,a)$, where $m(s,a)$ is a vector of per-step
+  behavior signals and $c_k$ is recomputed every iteration to point away
+  from the members nearest to $k$ in behavior. The size of $c_k$ is
+  capped.
+  \item \textbf{Behavioral Mode Discovery} \cite{bmd} applies the idea to
+  a pretrained generative policy. It finds a discrete code under which the
+  policy's existing behaviors can be told apart and adds a reward for
+  keeping them recognizable during RL fine-tuning.
+\end{itemize}
+
+All five end with a set of behaviors. SMERL uses the set to recover when
+the environment changes, RePPO and DOMiNO report its quality and
+diversity, and Behavioral Mode Discovery reports how many modes survive.
+None of them chooses one.
+
+\paragraph{What the method takes from this.}
+The label, held for an episode, and a diversity pressure that respects the
+return. Our additions are the organization of that pressure around one
+favorite, its statement in units of return, and the choice.
+
+% =====================================================================
+\section{Problem Statement}
+\label{sec:problem}
+
+\subsection{Returns and policies}
+
+The task is a Markov decision process with states $s$, actions $a$,
+reward $r(s,a)$, discount $\gamma$ and initial-state distribution $\nu_0$,
+simulated in bulk. Running a policy $\pi$ yields an episode
+$\traj=(s_0,a_0,\dots,s_T)$. We write
+\begin{equation}
+  R(\traj)=\sum_{t=0}^{T-1}\gamma^{t}r(s_t,a_t),\qquad
+  J(\pi)=\mathbb{E}_{\traj\sim\pi}[R(\traj)],\qquad
+  J^\star=\sup_\pi J(\pi)
+\end{equation}
+for the return of an episode, the value of a policy, and the best value
+attainable.
+
+\subsection{Describing how a task was done}
+
+Return measures how well. To measure how, each episode is summarized by a
+feature vector $\psi(\traj)\in\mathbb{R}^{d}$ with $d$ small, a few dozen
+at the very most, whatever the robot's size. Features are built from
+task-space quantities $g(s)$: where the hand and the object are, or where
+the base and the feet are.
+
+\emph{Start-to-finish tasks} such as reaching and pushing use snapshots.
+Pick $m$ evenly spaced instants and concatenate,
+\begin{equation}
+  \psi(\traj)=\big(g(s_{t_1}),\dots,g(s_{t_m})\big).
+  \label{eq:feature}
+\end{equation}
+
+\emph{Repeating motions} such as gaits cannot use snapshots, because the
+same gait sampled half a stride later would look like a different one.
+They use statistics over time instead: mean and variability of torso
+height, mean torso tilt, mean speed forward and sideways, how well heading
+agrees with travel direction, and per foot its mean height, the
+variability of that height, and its duty factor (the share of time on the
+ground). Statistics can be accumulated over an entire episode or over a
+sliding window, and Section~\ref{sec:repel} needs both.
+
+Every entry is rescaled to unit variance using a batch of random rollouts
+collected once. Two feature vectors are compared by their
+root-mean-square gap,
+\begin{equation}
+  D(z,z')=\lVert z-z'\rVert_2\,/\sqrt{d},
+\end{equation}
+which keeps distances comparable across feature sets of different size.
+The method touches behavior only through $\psi$ and $D$.
+% TODO (Arqum): one table listing g, m or the statistics, and d for every task.
+
+\paragraph{From episodes to a policy's behavior.}
+Episodes of one policy vary. We summarize a policy by the average feature
+of its episodes and by their scatter,
+\begin{equation}
+  z(\pi)=\mathbb{E}_{\traj\sim\pi}[\psi(\traj)],\qquad
+  \operatorname{spread}(\pi)=\sqrt{\mathbb{E}_{\traj\sim\pi}\big[D(\psi(\traj),z(\pi))^{2}\big]}.
+  \label{eq:polfeature}
+\end{equation}
+An average is a fair summary only when the scatter is small. Picture a
+walker that scoots in half its episodes and strides in the rest: its
+average torso height is one that it never actually holds. Fix a
+resolution $\delta>0$, the smallest feature distance we are willing to
+call a change of behavior. A policy is \emph{consistent} when
+$\operatorname{spread}(\pi)\le\delta/2$, and only consistent policies are
+said to have a behavior.
+
+\subsection{Ties}
+
+Fix a tolerance $\epsilon\ge0$ on return. Collect the consistent policies
+that come within $\epsilon$ of the best, and the behaviors they exhibit:
+\begin{equation}
+  \Pi_\epsilon=\{\pi\text{ consistent}: J(\pi)\ge J^\star-\epsilon\},\qquad
+  \mathcal{Z}_\epsilon=\{z(\pi):\pi\in\Pi_\epsilon\}.
+  \label{eq:tieset}
+\end{equation}
+$\mathcal{Z}_\epsilon$ is the \emph{tie band}: every behavior in it is as
+good as the best, as far as return can tell. A nonzero $\epsilon$ is
+needed for two reasons. Simulated returns carry sampling noise, and
+differences below some size do not matter to anyone.
+
+\paragraph{Definition (reward tie).}
+A task has a reward tie at $(\epsilon,\delta)$ when its tie band holds
+two behaviors separated by $\delta$ or more,
+\begin{equation}
+  \sup_{z,z'\in\mathcal{Z}_\epsilon}D(z,z')\ge\delta.
+  \label{eq:tie}
+\end{equation}
+Without a tie, near-optimal policies all behave alike and ordinary RL
+needs no help. In Figure~\ref{fig:example} there is a tie, with scooting
+and walking at its two ends.
+
+This definition excludes a neighboring failure on purpose. When the
+wanted behavior earns less than an unwanted one by a margin larger than
+$\epsilon$, return is not indifferent, it is wrong, and the remedy is a
+different reward. Section~\ref{sec:checks} tests which situation a task is
+in before the method is applied to it.
+
+\subsection{Chance as the tie-breaker}
+
+Let $A$ be a training algorithm and $\omega$ everything random about a
+run. Different $\omega$ give different final policies, hence a
+distribution over final behaviors,
+\begin{equation}
+  \mu_A(B)=\Pr_\omega\big[z(\pi_{A(\omega)})\in B\big],\qquad B\subseteq\mathbb{R}^{d}.
+\end{equation}
+Success at the task means $\mu_A$ sits almost entirely on the tie band.
+Where on the band is unconstrained by the objective, so at a tie $\mu_A$
+may be split among distant behaviors in proportions that reflect $A$ and
+$\omega$ alone. The observations cited in the introduction are samples
+from such split distributions. A different noise model or policy class
+reshapes $\mu_A$ and leaves the split a matter of chance.
+
+\subsection{The missing preference and how it can be queried}
+
+Whoever specified the task has a ranking of behaviors, which we model as
+a function $f$ on feature space that varies across the tie band. The
+learner has no formula for $f$ and may consult it in two ways only, both
+through a VLM that is given the task in words:
+\begin{itemize}
+  \item \emph{Compare.} $q(\traj,\traj')$ names the better of two
+  episodes.
+  \item \emph{Grade.} $\sigma(\traj)\in[0,1]$ rates a single episode.
+\end{itemize}
+Calls are unreliable and metered: no more than $Q$ in total. Three
+conditions on them are assumed.
+\begin{description}
+  \item[A1, smoothness.] Similar behaviors are similarly valued:
+  $|f(z)-f(z')|\le L_fD(z,z')$ for some constant $L_f$.
+  \item[A2, useful comparisons.] For some gap $\Delta>0$ and margin
+  $b\in(0,\tfrac12]$: if one episode's behavior is preferred to another's
+  by $\Delta$ or more, $q$ names it with probability $\tfrac12+b$ or
+  higher, and repeated calls err independently.
+  \item[A3, grades trend correctly.] The mean grade does not decrease as
+  $f$ increases.
+\end{description}
+A1 licenses searching near a good behavior. A2 is silent when two
+behaviors are closer than $\Delta$ in preference, and the comparison may
+then be a coin flip. A3 asks very little, in line with reports that VLM
+grades are erratic and poorly scaled \cite{rlvlmf,mvr}, and
+correspondingly the method leans on grades for a single coarse setting.
+Section~\ref{sec:open} discusses what happens when the conditions break.
+
+\subsection{The optimization problem}
+
+Among consistent policies that are $\epsilon$-optimal in return, find the
+one whose behavior is most preferred:
+\begin{equation}
+  \max_{\pi\text{ consistent}}f(z(\pi))\quad\text{such that}\quad J(\pi)\ge J^\star-\epsilon.
+  \label{eq:program}
+\end{equation}
+Return can be sampled freely. Preference costs one of $Q$ oracle calls
+per look. The reward function is off limits. Return is the higher
+priority and preference the lower, so \eqref{eq:program} is lexicographic, with the first objective relaxed
+by $\epsilon$. Since $J^\star$ is unknown
+beforehand, solving it means discovering top-return behaviors and
+selecting among them in the same run.
+
+Two shortfalls grade an answer,
+\begin{equation}
+  \mathrm{reg}_J(\pi)=J^\star-J(\pi),\qquad
+  \mathrm{reg}_f(\pi)=\sup_{z\in\mathcal{Z}_\epsilon}f(z)-f(z(\pi)),
+\end{equation}
+and $\pi$ counts as solving the problem when
+$\mathrm{reg}_J(\pi)\le\epsilon$ and $\mathrm{reg}_f(\pi)\le\Delta$. RL as
+usually practiced drives down the first shortfall and ignores the second.
+The figure of merit for an algorithm is the probability, over runs, that
+its output solves the problem,
+\begin{equation}
+  \mathrm{PrefRate}(A)=\Pr_\omega\big[\mathrm{reg}_J\le\epsilon\ \wedge\ \mathrm{reg}_f\le\Delta\big],
+  \label{eq:prefrate}
+\end{equation}
+reported with the oracle calls consumed. If chance selects uniformly among
+$n$ tied behaviors, the rate is about $1/n$. Section~\ref{sec:eval} is
+organized around this number.
+
+\subsection{Shaping as tie-breaking by hand}
+\label{sec:shaping}
+
+Write $r^{(m)}$ for the task reward with $m$ shaping terms added, and
+$n(m)$ for the number of behaviors, pairwise $\delta$ apart, in its tie
+band. Shaping is the practice of raising $m$ until $n(m)=1$ and the
+survivor is the wanted behavior. Each term costs design effort and a
+coefficient to tune, and a term can overshoot: it may push the wanted
+behavior out of the band along with the unwanted ones.
+
+Choosing replaces the last part of that climb. If the wanted behavior is
+in the tie band of $r^{(m)}$, a method that solves \eqref{eq:program}
+returns it for that $m$, without the terms that would have been needed
+to reach $n=1$. The amount of work left to the method depends on $n(m)$:
+chance succeeds about once in $n(m)$ runs, and a search has $n(m)$
+candidates to find and compare. Two things follow, and
+Section~\ref{sec:eval} tests both. A method that chooses should match,
+at small $m$, what a plain learner achieves only at large $m$. And
+adding a few generic terms, which lowers $n(m)$ cheaply, should shorten
+the search. We call a reward with only such terms \emph{lightly shaped}.
+
+
+\subsection{Nearby problems that this is not}
+
+\emph{Lexicographic RL} \cite{skalse,wray,psqd} solves
+\eqref{eq:program} when $f$ is a second reward $r_2(s,a)$ observed each
+step. We observe $f$ only as verdicts on finished episodes, a limited
+number of times.
+\emph{Preference-based RL} \cite{christiano,pps} has no reward and must
+learn the whole task from comparisons. We have a reward, need comparisons
+only within the tie band, and lose at most $\epsilon$ of return to a bad
+verdict.
+\emph{Dueling bandits} \cite{dueling,condorcet} pick a winner among given
+arms by pairwise contests. Our arms must be trained into existence at a
+cost in simulation, and they sit in a space where A1 makes a contest
+informative about an arm's surroundings.
+\emph{Near-optimal set construction} \cite{tang,smerl,domino} produces
+members of $\Pi_\epsilon$ and leaves the selection to someone else.
+
+% =====================================================================
+\section{Method}
+\label{sec:method}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[>=Stealth,node distance=3.5mm,
+  st/.style={draw,rounded corners=2pt,minimum width=2.15cm,minimum height=1.0cm,align=center,font=\footnotesize},
+  jd/.style={st,fill=violet!10,draw=violet!60!black}]
+  \node[st] (e) {\textbf{Explore}\\push labels apart};
+  \node[st,right=of e] (s) {\textbf{Settle}\\push removed};
+  \node[st,right=of s] (v) {\textbf{Evaluate}\\return, behavior};
+  \node[st,right=of v] (g) {\textbf{Gate}\\return decides};
+  \node[jd,right=of g] (j) {\textbf{Judge}\\VLM, ties only};
+  \node[jd,right=of j] (u) {\textbf{Update}\\confidence};
+  \foreach \a/\b in {e/s,s/v,v/g,g/j,j/u} \draw[->] (\a)--(\b);
+  \draw[->] (u.south) -- ++(0,-0.55) -| (e.south);
+  \node[font=\footnotesize,below=0.58cm of v.south east,anchor=north]
+    {next round: search distance, bonus ceiling and episode split follow the confidence};
+\end{tikzpicture}
+\caption{The six stages of a round. The first four involve only the
+simulator and the reward. The VLM enters at the fifth stage and sees
+nothing but pairs of behaviors that the gate has found equal in return.
+Its verdicts feed a confidence and indicate a direction, and the two
+together configure the round that follows.}
+\label{fig:overview}
+\end{figure}
+
+Training proceeds in rounds, and Figure~\ref{fig:overview} shows the
+stages of one. The subsections follow the same order: the policy and its
+labels (\ref{sec:labeled}), the push that separates labels
+(\ref{sec:repel}), the two-phase schedule (\ref{sec:settle}), the gate
+(\ref{sec:tieband}), the judge (\ref{sec:compare}), the confidence
+(\ref{sec:confidence}), what the confidence controls (\ref{sec:radius}), how past verdicts steer
+the search (\ref{sec:direct}), and how training ends on one behavior
+(\ref{sec:commit}).
+Algorithms~\ref{alg:iter} and \ref{alg:round} give the procedure in full
+and Table~\ref{tab:knobs} lists the settings.
+
+\subsection{The policy and its labels}
+\label{sec:labeled}
+
+We use a flow policy as in Section~\ref{sec:flowbg} and add one input, an
+integer label:
+\begin{equation}
+  \frac{da^{\tau}}{d\tau}=v_\theta(a^{\tau},\tau;s,k),\qquad a^{0}=\varepsilon\sim\mathcal{N}(0,I),
+  \qquad k\in\{1,\dots,K\}.
+  \label{eq:labeled}
+\end{equation}
+Each label owns a trainable embedding vector, appended to the state
+before it enters the network, and the value network $V_\phi(s,k)$ is
+conditioned the same way. $\pi^{k}$ denotes the policy with its label
+set to $k$.
+
+Thousands of simulated robots run at once. A robot draws its label when
+an episode begins and keeps it to the end. The probability of drawing
+label $k$ is $w_k$, the label's \emph{share}, and shares sum to one. At
+any moment one label has the role of favorite and the others are
+challengers. Roles move between labels as training goes on. The weights
+of the network are untouched by a change of role.
+
+FPO++ (Eq.~\ref{eq:fpopp}) trains all labels in the same batches. We
+change one thing, the reward: a robot under label $k$ is paid the task
+reward plus a term $b^{k}_t$ determined by the role of $k$
+(Section~\ref{sec:repel}). The extra term travels through the advantage
+estimate like any reward, so the loss function is the published one.
+
+\paragraph{How a label is measured.}
+Training batches are noisy and include the bonus, so they are not used
+for decisions. When a round closes, each label is run for
+$N_{\mathrm{eval}}$ new episodes, deterministically (zero-sampling,
+Section~\ref{sec:fpobg}) and with the bonus off. The outcome is three
+quantities per label: $J^{k}$, the average return with its standard
+error; $z^{k}$, the average feature; and the spread of
+Eq.~\ref{eq:polfeature}. Every decision below is a function of these.
+
+\subsection{Keeping labels apart}
+\label{sec:repel}
+
+A favorite should stay put and get better. A challenger should become
+something else: a behavior at a chosen distance from the favorite that
+earns just as much.
+
+More action noise will not produce that. Noise in the actions gives
+trembling copies of the current motion, or falls \cite{pde}. The push has
+to be defined where behaviors are told apart, on the features.
+
+\paragraph{The spacing term.}
+Write $z^{\fav}$ for the favorite's measured behavior and $\bar z^{\,j}$
+for challenger $j$'s, refreshed by a running mean during training. For a
+feature vector $z$ generated under challenger $i$, define
+\begin{equation}
+  P_i(z)=\Big[1-\kh\big(D(z,z^{\fav})-\rho\big)\Big]+\sum_{j\ne i,\ j\ne\fav}\kh\big(D(z,\bar z^{\,j})\big),
+  \qquad \kh(x)=e^{-x^{2}/(2h^{2})}.
+  \label{eq:placement}
+\end{equation}
+The bracket vanishes when $z$ is at distance exactly $\rho$ from the
+favorite and grows to one as $z$ departs from that distance, inward or
+outward. Geometrically it marks out a ring of radius $\rho$, the
+\emph{search radius}, centered on the favorite. The sum contributes up to
+one unit for each fellow challenger that $z$ coincides with, so
+challengers distribute themselves along the ring. Width of the ring and
+separation along it are both governed by the bandwidth, set to $h=\rho/2$
+so that they shrink and grow with the radius. Figure~\ref{fig:rings}
+illustrates. Mutual repulsion through a kernel is the device used by
+Stein variational methods \cite{svgd}. The ring is what we add to it.
+
+\paragraph{Paying the spacing term as reward.}
+For a start-to-finish task the feature is known only at the end, so the
+whole episode is charged once: $\Phi_i(\traj)=P_i(\psi(\traj))$, deducted
+at the final step. For a repeating motion the feature is a moving
+statistic. With $\hat z_t$ denoting the feature over the most recent $W$
+steps ($W$ spanning one or two strides), the episode's charge is a
+discount-weighted mean,
+\begin{equation}
+  \Phi_i(\traj)=\frac{1}{T_\gamma}\sum_{t=0}^{T-1}\gamma^{t}P_i(\hat z_t),
+  \qquad T_\gamma=\sum_{t=0}^{T-1}\gamma^{t},
+  \label{eq:phi}
+\end{equation}
+collected step by step as $b^{i}_t=-(\beta/T_\gamma)P_i(\hat z_t)$.
+Either way the quantity challenger $i$ is trained to increase is
+\begin{equation}
+  \tilde J_i(\pi)=J(\pi)-\beta\,\mathbb{E}_{\traj\sim\pi}[\Phi_i(\traj)],
+  \label{eq:shaped}
+\end{equation}
+with $\beta>0$ a weight. Nothing here differentiates through $\psi$ or
+the physics: the term is computed from states already simulated.
+
+For a sense of magnitude, consider an undiscounted walker collecting
+roughly 1 per step for 1000 steps with $K=4$. At $\beta=6.7$ the bonus
+never exceeds $0.02$ per step. At $\beta=100$ it can reach $0.3$ per
+step, enough to make a different gait worth learning. (Illustrative
+values.)
+
+\paragraph{A ceiling on what the push can cost.}
+Each of the $K-1$ pieces of $P_i$ lies between zero and one. Hence
+$P_i\in[0,K-1]$, and so does $\Phi_i$, being an average or a single value
+of $P_i$.
+
+\begin{proposition}
+\label{prop:cap}
+For any policies $\pi^{a},\pi^{b}$ and any challenger $i$:
+$J(\pi^{a})-J(\pi^{b})>\beta(K-1)$ implies
+$\tilde J_i(\pi^{a})>\tilde J_i(\pi^{b})$. As a result, whichever policy
+maximizes $\tilde J_i$ within a class of policies has task return no
+lower than the best in that class minus $\beta(K-1)$.
+\end{proposition}
+\begin{proof}
+Subtracting Eq.~\ref{eq:shaped} for the two policies,
+$\tilde J_i(\pi^{a})-\tilde J_i(\pi^{b})=[J(\pi^{a})-J(\pi^{b})]-\beta\,[\mathbb{E}_{\pi^{a}}\Phi_i-\mathbb{E}_{\pi^{b}}\Phi_i]$.
+Both expectations are in $[0,K-1]$, so their difference is no greater
+than $K-1$ and the right side is larger than $\beta(K-1)-\beta(K-1)=0$.
+For the consequence, suppose $\tilde\pi$ maximizes $\tilde J_i$ in the
+class and some $\pi$ in the class had $J(\pi)>J(\tilde\pi)+\beta(K-1)$.
+The implication just shown would give
+$\tilde J_i(\pi)>\tilde J_i(\tilde\pi)$, which is impossible.
+\end{proof}
+
+Read plainly: spacing can reverse the order of two policies only when
+their returns are closer than $\beta(K-1)$. We name that quantity the
+\emph{allowance}, $e=\beta(K-1)$. It is the price in return that a
+challenger may pay for a better position, and no more.
+
+\paragraph{Setting the allowance.}
+Its floor is the tolerance itself, reached at
+\begin{equation}
+  \beta_\epsilon=\epsilon/(K-1).
+  \label{eq:beta}
+\end{equation}
+With the floor in force, spacing rearranges labels only across behaviors
+that return already treats as equal, which is all that holding a tie open
+requires. Discovery requires more. Between the favorite and an
+undiscovered rival there is usually a zone of clumsy, low-return motion,
+and a challenger limited to $\epsilon$ will not enter it. The weight is
+therefore scheduled,
+\begin{equation}
+  \beta=\beta_\epsilon+(\beta_{\max}-\beta_\epsilon)x,\qquad \beta_{\max}=e_{\max}/(K-1),
+  \label{eq:betasched}
+\end{equation}
+where $x\in[0,1]$ is the openness of the search
+(Section~\ref{sec:radius}) and $e_{\max}\ge\epsilon$ is the ceiling. A
+fresh or unconvincing favorite gives $x\approx1$ and challengers may
+spend up to $e_{\max}$. A favorite that keeps holding its place drives
+$x$, and the allowance, back down.
+
+Two caveats keep Proposition~\ref{prop:cap} in proportion. It describes
+the objective, whereas the optimizer is a local method that may stop
+short. And a generous allowance explicitly permits a challenger to sit
+well under the best return. Acceptance therefore never rests on the
+exploration. It rests on measured returns, checked by the gate
+(Section~\ref{sec:tieband}) after the challenger has had time to settle
+(Section~\ref{sec:settle}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[note/.style={font=\footnotesize}]
+  \foreach \cx/\r/\ttl/\dropA/\dropB in {0/1.7/{early: wide ring}/60/200, 5.4/1.15/{middle}/130/999, 10.2/0.6/{late: tight ring}/999/999}{
+    \begin{scope}[xshift=\cx cm]
+      \draw[violet!55,densely dashed] (0,0) circle (\r);
+      \node[draw,fill=green!45!black,minimum size=5pt,inner sep=0] at (0,0) {};
+      \foreach \ang in {20,60,130,200,290}{
+        \pgfmathparse{(\ang==\dropA || \ang==\dropB) ? 1 : 0}
+        \ifnum\pgfmathresult=1
+          \node[note,text=black!55] at (\ang:\r) {$\boldsymbol{\times}$};
+        \else
+          \node[draw,fill=orange!85!black,diamond,minimum size=6pt,inner sep=0] at (\ang:\r) {};
+        \fi}
+      \node[note] at (0,2.15) {\ttl};
+    \end{scope}}
+  \draw[<->,black!60] (0.1,0)--(1.7,0) node[midway,above,note]{$\rho$};
+  \node[draw,fill=green!45!black,minimum size=5pt,inner sep=0] at (1.2,-2.5) {};
+  \node[note,anchor=west] at (1.35,-2.5) {favorite};
+  \node[draw,fill=orange!85!black,diamond,minimum size=6pt,inner sep=0] at (3.6,-2.5) {};
+  \node[note,anchor=west] at (3.75,-2.5) {challenger tied in return (goes to the judge)};
+  \node[note,text=black!55] at (10.3,-2.5) {$\boldsymbol{\times}$};
+  \node[note,anchor=west] at (10.45,-2.5) {removed by return};
+\end{tikzpicture}
+\caption{Feature space reduced to a plane, at three moments of a run.
+Markers are the measured behaviors $z^{k}$ of the labels. The spacing
+term (Eq.~\ref{eq:placement}) holds challengers on a circle around the
+favorite and apart from each other. The circle contracts as the favorite
+accumulates wins and good grades (Eq.~\ref{eq:radius}). Five challengers
+are drawn for legibility. The first experiments use three.}
+\label{fig:rings}
+\end{figure}
+
+\paragraph{The favorite's own term.}
+Nothing pushes the favorite. But it lives in a network that other labels
+are reshaping, so it carries a light tether to its measured behavior:
+\begin{equation}
+  P_{\fav}(z)=1-\kh\big(D(z,z^{\fav})\big),\qquad
+  \tilde J_{\fav}(\pi)=J(\pi)-\beta_\epsilon\,\mathbb{E}_{\traj\sim\pi}[\Phi_{\fav}(\traj)],
+  \label{eq:favanchor}
+\end{equation}
+$\Phi_{\fav}$ being formed from $P_{\fav}$ exactly as $\Phi_i$ is from
+$P_i$. The tether costs nothing while the favorite repeats itself and
+never more than $\beta_\epsilon\le\epsilon$. The reasoning of
+Proposition~\ref{prop:cap} then shows it cannot keep the favorite from a
+policy that earns over $\epsilon$ more. Its weight stays at the floor
+regardless of the challengers' weight.
+
+\paragraph{An alternative delivery.}
+In RePPO \cite{reppo} the repulsion reaches each policy as a reward that
+is a linear function of per-step behavior signals, along a direction
+refreshed every iteration, with a dedicated critic. A linear reward
+depends on the current step only, unlike our windowed $\hat z_t$. It
+amounts to following the slope of a penalty such as
+Eq.~\ref{eq:placement} at the label's present position. We default to
+the kernel version since boundedness, the property
+Proposition~\ref{prop:cap} relies on, is built into it, and we test the
+linear version with its sum clipped to $e$ (Section~\ref{sec:eval}).
+
+\subsection{Two phases per round}
+\label{sec:settle}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=2.2cm,y=2.6cm,>=Stealth,note/.style={font=\footnotesize}]
+  \draw[->] (-2.2,0)--(2.6,0) node[note,right]{behavior};
+  \draw[->] (-2.2,0)--(-2.2,1.35) node[note,above]{return $J$};
+  \draw[very thick,black!75] plot[domain=-2.1:2.4,samples=140]
+    (\x,{0.55*exp(-((\x+1.1)^2)/0.2)+1.0*exp(-((\x-1.3)^2)/0.28)});
+  \node[draw,fill=green!45!black,minimum size=5pt,inner sep=0] (f) at (-1.1,0.55) {};
+  \node[draw,fill=white,diamond,minimum size=6pt,inner sep=0,thick,draw=orange!85!black] (l) at (0.5,0.105) {};
+  \node[draw,fill=orange!85!black,diamond,minimum size=6pt,inner sep=0] (t) at (1.3,1.0) {};
+  \draw[->,densely dashed,thick,orange!80!black] (-1.0,0.5) to[bend left=22] node[note,below,pos=0.4]{1.\ explore} (0.44,0.15);
+  \draw[->,thick,orange!80!black] (0.56,0.16) to[bend left=18] node[note,left,pos=0.6]{2.\ settle\ } (1.22,0.95);
+  \draw[densely dotted] (-1.1,0.55)--(2.45,0.55);
+  \draw[<->,black!60] (2.35,0.55)--(2.35,1.0) node[midway,right,note,align=left]{more than $\epsilon$:\\return alone\\promotes it};
+  \node[note,anchor=east] at (-1.2,0.62) {favorite};
+  \draw[<->,black!60] (-1.1,-0.1)--(0.5,-0.1) node[midway,below,note]{$\rho$};
+\end{tikzpicture}
+\caption{Why a challenger is given time before it is judged, shown with
+return on the vertical axis. The favorite stands on the lower hill. To
+reach the higher hill a challenger must cross ground where return is
+poor. Step 1: a large weight $\beta$ carries it across and parks it at
+distance $\rho$ (hollow marker), where its return is still low. Step 2:
+the push is withdrawn and the challenger climbs (solid marker). Only the
+solid marker is evaluated. Here it stands more than $\epsilon$ above the
+favorite, so it is promoted without consulting the VLM. Sketch, not
+data.}
+\label{fig:settle}
+\end{figure}
+
+During exploration a challenger is wherever the spacing term parks it,
+which is generally not where it would earn most.
+Figure~\ref{fig:settle} depicts the important case: a higher hill on the
+far side of a low-return zone. The push gets the challenger across and
+leaves it at the foot of that hill. Evaluated there, it would look like a
+failure and be discarded.
+
+So a round is divided.
+\begin{enumerate}
+  \item \textbf{Explore}, $I_{\mathrm e}$ iterations. Challengers train
+  under the spacing term with the scheduled weight
+  (Eq.~\ref{eq:betasched}). Afterwards a few episodes locate each
+  challenger in feature space, at $z^{j}_{\mathrm{land}}$.
+  \item \textbf{Settle}, $I_{\mathrm s}$ iterations. Spacing is turned
+  off. A challenger now trains for task return, tethered to its landing
+  point just as the favorite is tethered to its behavior:
+  \begin{equation}
+    P^{\mathrm{settle}}_j(z)=1-\kh\big(D(z,z^{j}_{\mathrm{land}})\big),\qquad
+    \tilde J^{\mathrm{settle}}_j(\pi)=J(\pi)-\beta_\epsilon\,\mathbb{E}_{\traj\sim\pi}[\Phi^{\mathrm{settle}}_j(\traj)].
+    \label{eq:settlecost}
+  \end{equation}
+\end{enumerate}
+The tether discourages drifting off to yet another behavior while
+remaining too weak, at $\beta_\epsilon$, to block an improvement larger
+than $\epsilon$. Measurement (Section~\ref{sec:labeled}) happens after
+settling.
+
+Settling ends in one of three places. On top of a new hill, in which
+case the challenger is a legitimate rival seen at full strength. Back on
+the favorite's hill, if the landing point was not far enough across, in
+which case the gate recognizes a duplicate. Or on a hill too low to
+matter, in which case the gate rejects it on return. The size of the
+allowance used while exploring has no bearing on any of the three
+verdicts.
+
+Rejection is temporary. A rejected challenger retains its embedding and
+its training and goes exploring again next round, so a behavior that
+matures slowly gets further chances. Section~\ref{sec:commit} says when
+those chances run out.
+
+\subsection{The gate: return goes first}
+\label{sec:tieband}
+
+After measurement, every label has a return $J^{k}$ and a behavior
+$z^{k}$. Since $J^\star$ is not available, the gate works with a
+stand-in, the highest measured return ever held by a favorite:
+\begin{equation}
+  J^{\mathrm{ref}}\leftarrow\max(J^{\mathrm{ref}},J^{\fav}).
+  \label{eq:rref}
+\end{equation}
+The stand-in is refreshed at the start of the gate and once more if the
+favorite changes. A challenger $j$ is then sorted into one of five bins.
+\begin{description}
+  \item[Ahead.] $J^{j}>J^{\mathrm{ref}}+\epsilon$. Return distinguishes it
+  from everything on record. The highest-earning challenger in this bin
+  is installed as favorite with no query. This is the route out of an
+  inferior behavior.
+  \item[Behind.] $J^{j}<J^{\mathrm{ref}}-\epsilon$. Set aside until the
+  next round.
+  \item[Duplicate.] Return within $\epsilon$ of $J^{\mathrm{ref}}$, but
+  $D(z^{j},z^{\fav})<\delta$. It does what the favorite does. Set aside.
+  \item[Mixed.] Return within $\epsilon$, distance $\delta$ or more, but
+  spread above $\delta/2$. The label alternates between behaviors, so
+  neither its average feature nor any one clip represents it. Set aside.
+  \item[Rival.] Return within $\epsilon$, distance $\delta$ or more,
+  spread within $\delta/2$. This is a reward tie as defined in
+  Section~\ref{sec:problem}, and the challenger is \emph{eligible} for
+  judging.
+\end{description}
+The judge sees rivals and nothing else. Consequently its choice, right or
+wrong, lands within $\epsilon$ of the top return on record. Anchoring the
+test to $J^{\mathrm{ref}}$ matters when the judge switches favorites
+repeatedly: a test against the sitting favorite would let each switch
+shave off up to $\epsilon$, and the shavings would accumulate.
+
+The Mixed bin is a consequence of using flow policies. One Gaussian label
+gravitates to one behavior. One flow label is capable of two
+(Section~\ref{sec:flowbg}), and the spread reveals when that has
+happened.
+
+\paragraph{Clusters of rivals.}
+Rivals closer than $\delta$ to one another count as a single behavior.
+The best earner of each cluster stands for it before the judge. If five
+labels have found five slightly different walks, that is one comparison.
+Fine distinctions among them are made later, when the ring has shrunk to
+the scale of $\delta$.
+
+\paragraph{Safeguards.}
+A favorite's measured return may slip. Should it drop under
+$J^{\mathrm{ref}}-\epsilon$ while a rival exists, the top-earning rival
+replaces it immediately, since return now tells them apart. Separately,
+$\epsilon$ must dominate measurement noise, so $N_{\mathrm{eval}}$ is
+chosen to make the standard error of $J^{k}$ a small fraction of
+$\epsilon$, and both numbers are reported.
+
+\begin{proposition}
+\label{prop:gate}
+Whenever a label is installed as favorite, its measured return in that
+round is at least $J^{\mathrm{ref}}-\epsilon$, with $J^{\mathrm{ref}}$
+the highest measured return of any favorite so far. The exploration
+weight $\beta$ plays no role in this.
+\end{proposition}
+\begin{proof}
+Installation happens by three routes: the Ahead bin, where the return is
+above $J^{\mathrm{ref}}+\epsilon$; a judge's verdict; or the slipped
+favorite safeguard. The last two admit only rivals, whose return is
+within $\epsilon$ of $J^{\mathrm{ref}}$ by definition of the bin. $\beta$
+appears in none of the conditions.
+\end{proof}
+
+The statement holds because the gate was built to make it hold. The
+return guarantee is placed on quantities that are measured, and is kept
+away from the exploration, where it could only be a hope about what a
+local optimizer finds. In the language of Section~\ref{sec:problem}, it
+caps $\mathrm{reg}_J$ with $J^{\mathrm{ref}}$ standing in for $J^\star$.
+
+\subsection{The judge}
+\label{sec:compare}
+
+Each rival, or cluster representative, is paired with the favorite. A
+label is represented by the evaluation episode of median return, rendered
+as $F$ frames at equal intervals. Several frames are needed because one
+image shows a posture and not a motion, the shortcoming of single-image
+judging pointed out by \cite{mvr}. The VLM gets the task in words and the
+two frame strips, and returns its choice with a sentence of
+justification. Justifications are archived next to the verdicts for
+later inspection by a person.
+
+VLM answers fluctuate and can be swayed by which strip comes first. Every
+pairing is therefore put to the VLM $M$ times, $M$ even, half in each
+order. With $v_j$ the count of answers for rival $j$, the rival
+\emph{wins} when
+\begin{equation}
+  v_j>M/2,
+\end{equation}
+and a draw leaves the favorite in place. Among several winners the one
+with most votes is installed, with return as the tie-break. The
+comparisons in a round number at most $M(K-1)$, less after clustering and
+rejections.
+
+\begin{proposition}
+\label{prop:vote}
+Let A2 hold with gap $\Delta$ and margin $b$, and take $M$ even. If the
+favorite is preferred to a rival by $\Delta$ or more, the rival wins with
+probability no greater than $e^{-2Mb^{2}}$. If the rival is preferred by
+$\Delta$ or more, it loses with probability no greater than
+$e^{-2Mb^{2}}$.
+\end{proposition}
+\begin{proof}
+Take the first claim. By A2 the answers are independent and each goes to
+the rival with probability no more than $\tfrac12-b$, giving
+$\mathbb{E}[v_j]\le M(\tfrac12-b)$. Winning needs $v_j>M/2$, an excess of
+$Mb$ or more over the mean, and Hoeffding's inequality limits the chance
+of that to $\exp(-2(Mb)^{2}/M)=e^{-2Mb^{2}}$. The second claim is the
+mirror image: $\mathbb{E}[v_j]\ge M(\tfrac12+b)$, losing needs
+$v_j\le M/2$, a shortfall of $Mb$ or more.
+\end{proof}
+
+For small $M$ the exact binomial figures are more informative than the
+bound. With a judge whose single answers are right with probability $0.7$
+($b=0.2$), an
+inferior rival wins with probability $0.084$ at $M=4$ and $0.058$ at
+$M=8$. Three reservations: real VLM answers to the same question are
+correlated, which the proposition does not allow for; pairs closer than
+$\Delta$ in preference are outside its reach; and a mistaken switch is
+reversible, because the deposed favorite stays on the ring and gets a
+rematch.
+
+Spacing should make the judge's job easier, apart from its role in the
+search. Preference labels from a VLM are more accurate on pairs that look
+different \cite{primt,dapper}, and the pairs it receives here were
+deliberately separated by $\rho$. Section~\ref{sec:eval} measures whether
+that helps.
+
+\subsection{Confidence}
+\label{sec:confidence}
+
+A single win proves little, and a long run of wins against challengers
+arriving from every side proves a good deal. A counter $n$, initially
+zero, records the run, and confidence is
+\begin{equation}
+  c=\frac{n}{n+n_0}\in[0,1),
+  \label{eq:conf}
+\end{equation}
+with $n_0>0$ the count that yields $c=\tfrac12$. Confidence grows fast
+from zero, slows, and never reaches one.
+
+At the end of each round:
+\begin{itemize}
+  \item If the favorite \emph{holds}, meaning no rival won or there were
+  no rivals, $n\leftarrow n+1$. A round without rivals is counted as a
+  hold on the grounds that it shows the same thing: nothing different and
+  equally rewarded was found at the present radius.
+  \item If rival or front-runner $j$ is \emph{installed}, by verdict or by
+  return,
+  \begin{equation}
+    n\leftarrow n\cdot\exp\!\Big(-\frac{D(z^{j},z^{\fav})^{2}}{2\rho_{\max}^{2}}\Big),
+    \label{eq:decay}
+  \end{equation}
+  with $z^{\fav}$ the outgoing favorite's behavior and $\rho_{\max}$ the
+  widest radius. The multiplier is the \emph{retention}. A successor that
+  barely differs from its predecessor inherits nearly all of $n$: the
+  switch was a refinement. A successor from far away inherits almost
+  none: the switch was a change of mind.
+\end{itemize}
+
+\subsection{What confidence controls}
+\label{sec:radius}
+
+Pairwise verdicts rank behaviors without saying whether the top of the
+ranking is acceptable. A favorite could keep winning against a weak
+field. As a check, the VLM also grades the favorite once a round, giving
+$y\in[0,1]$ for how well its strip shows the task done properly. Grades
+of this kind are unstable \cite{rlvlmf}, so they are averaged over time,
+\begin{equation}
+  \bar y\leftarrow(1-\alpha)\bar y+\alpha y,\qquad \bar y_0=0,
+\end{equation}
+and used for exactly one thing, the breadth of the search.
+
+Breadth is summarized by the openness
+\begin{equation}
+  x=\max(1-c,\,1-\bar y)\in[0,1],\qquad
+  \rho=\rho_{\min}+(\rho_{\max}-\rho_{\min})x,
+  \label{eq:radius}
+\end{equation}
+and the same $x$ sets the spacing weight through Eq.~\ref{eq:betasched}.
+Because of the maximum, the search closes in only if the favorite is both
+proven ($c$ large) and well graded ($\bar y$ large). An unproven favorite
+keeps the search open. So does a proven but poorly graded one, which
+sends challengers farther afield for something better.
+Figure~\ref{fig:schedule} traces an example.
+
+Closing in is defensible under A1. A favorite that has beaten challengers
+on a wide ring has, in effect, eliminated the distant options, and by A1
+whatever lies within $\rho$ of it differs in preference by at most
+$L_f\rho$. Remaining gains are local, and a small ring looks locally.
+
+The grade is kept on a short leash. It is absent from the reward, from
+the gate, and from the choice of favorite. All it can do is slide $\rho$
+between its limits, so a bad grade costs some rounds of searching at the
+wrong breadth and nothing more. A3 justifies no heavier use.
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.62cm,y=3.3cm,note/.style={font=\footnotesize}]
+  \draw[->] (0,0)--(19.4,0) node[note,below right]{round};
+  \draw[->] (0,0)--(0,1.1);
+  \foreach \t in {0,3,6,9,12,15,18} \draw (\t,0)--(\t,-0.03) node[note,below]{\t};
+  \foreach \v in {0,0.5,1} \draw (0,\v)--(-0.15,\v) node[note,left]{\v};
+  \fill[black!8] (5.6,0) rectangle (6.4,1.05);
+  \fill[black!8] (10.6,0) rectangle (11.4,1.05);
+  \node[note,align=center] at (6,1.13) {near\\switch};
+  \node[note,align=center] at (11,1.13) {far\\switch};
+  \draw[very thick,green!40!black] plot[mark=*,mark size=1.1pt] coordinates {(0,0.000) (1,0.200) (2,0.333) (3,0.429) (4,0.500) (5,0.556) (6,0.500) (7,0.556) (8,0.600) (9,0.636) (10,0.667) (11,0.091) (12,0.259) (13,0.375) (14,0.459) (15,0.524) (16,0.574) (17,0.615) (18,0.649)};
+  \draw[very thick,violet!70!black,densely dashed] plot coordinates {(0,1.000) (1,0.830) (2,0.717) (3,0.636) (4,0.575) (5,0.528) (6,0.575) (7,0.528) (8,0.490) (9,0.459) (10,0.433) (11,0.923) (12,0.780) (13,0.681) (14,0.609) (15,0.555) (16,0.512) (17,0.477) (18,0.448)};
+  \draw[very thick,orange!85!black,dash dot] plot coordinates {(0,0.250) (1,0.350) (2,0.417) (3,0.464) (4,0.500) (5,0.528) (6,0.500) (7,0.528) (8,0.550) (9,0.568) (10,0.583) (11,0.295) (12,0.380) (13,0.438) (14,0.480) (15,0.512) (16,0.537) (17,0.558) (18,0.575)};
+  \node[note,anchor=west,text=green!35!black] at (18.2,0.709) {confidence $c$};
+  \node[note,anchor=west,text=violet!70!black] at (18.2,0.388) {radius $\rho/\rho_{\max}$};
+  \node[note,anchor=west,text=orange!70!black] at (18.2,0.555) {share $w_{\fav}$};
+\end{tikzpicture}
+\caption{The schedule evaluated on an invented history, to show its
+shape. Nothing here is measured. The favorite holds through round 5. At
+round 6 a close variant takes over and keeps 80\% of the counter. At
+round 11 a remote behavior takes over and keeps 5\%. Settings: $n_0=4$,
+$\rho_{\min}=0.15\,\rho_{\max}$, $\bar y=1$, $K=4$, $w_{\max}=0.75$.
+Confidence (Eq.~\ref{eq:conf}) and the favorite's share
+(Eq.~\ref{eq:share}) dip slightly at the near switch and collapse at the
+far one, while the radius (Eq.~\ref{eq:radius}) reopens by the
+corresponding amount.}
+\label{fig:schedule}
+\end{figure}
+
+
+\subsection{Directing the search with past verdicts}
+\label{sec:direct}
+
+The ring of Section~\ref{sec:repel} treats all directions alike. In a
+feature space of dimension $d$ that is a poor bet. The alignment between
+a random direction and any fixed one is small: the expected absolute
+cosine is about $\sqrt{2/(\pi d)}$, or $0.18$ for $d=20$. A challenger
+sent in a random direction mostly moves sideways with respect to what
+the designer cares about. The settle phase helps, since a challenger only
+needs to land in the right basin, but it does not choose the direction.
+
+The verdicts do carry directional information. Comparison $\ell$ involved
+a favorite and a rival separated by $\Delta_\ell=z^{j}-z^{\fav}$, and
+ended with a fraction $y_\ell=v_j/M$ of answers for the rival. We fit a
+linear model of preference to all comparisons so far,
+\begin{equation}
+  \Pr[\text{rival preferred}]\approx\frac{1}{1+e^{-g^{\top}\Delta_\ell}},
+  \label{eq:prefdir}
+\end{equation}
+by regularized logistic regression with the $y_\ell$ as soft labels. The
+problem is tiny, a few dozen points in $d$ dimensions. Under A1,
+preference changes smoothly with behavior, so near the favorite it is
+roughly linear and $\hat g=g/\lVert g\rVert$ estimates the direction of
+improvement.
+
+How far to trust $\hat g$ is measured, not assumed. Let $\mathrm{acc}$ be
+the leave-one-out accuracy with which the model predicts the winner of
+past comparisons. The \emph{directedness} is
+\begin{equation}
+  \eta=\eta_{\max}\cdot\max(0,\,2\,\mathrm{acc}-1),
+  \label{eq:eta}
+\end{equation}
+set to zero until $L_{\min}$ comparisons exist. A model no better than a
+coin gives $\eta=0$ and the search is the undirected ring.
+
+With $\eta>0$, each challenger $i$ receives a target on the ring,
+\begin{equation}
+  t_i=z^{\fav}+\rho\sqrt{d}\;u_i,\qquad
+  u_i=\frac{\eta\,\hat g+(1-\eta)\,\zeta_i}{\lVert\eta\,\hat g+(1-\eta)\,\zeta_i\rVert},
+  \label{eq:target}
+\end{equation}
+where $\zeta_i$ is a random unit vector, so that $D(t_i,z^{\fav})=\rho$.
+The first bracket of the spacing term is replaced by one that is zero at
+the target,
+\begin{equation}
+  P^{\mathrm{dir}}_i(z)=\Big[1-\kh\big(D(z,t_i)\big)\Big]+\sum_{j\ne i,\ j\ne\fav}\kh\big(D(z,\bar z^{\,j})\big).
+  \label{eq:dirplacement}
+\end{equation}
+One challenger, the \emph{scout}, always keeps $\eta=0$, so some part of
+every round looks where the model does not point.
+
+Three properties are preserved. $P^{\mathrm{dir}}_i$ lies in $[0,K-1]$
+like $P_i$, so Proposition~\ref{prop:cap} holds word for word. The gate
+and the vote are unchanged, so Propositions~\ref{prop:gate} and
+\ref{prop:vote} hold. And the VLM's opinion is still not maximized: the
+direction decides only where a challenger is parked during exploration,
+under the allowance, and is switched off before the challenger is
+measured. A wrong direction wastes rounds. It cannot install a behavior.
+
+Two optional refinements use information already at hand. Gate outcomes
+can be modeled the same way, so that targets predicted to end in the
+Behind bin are redrawn. And when the features have names, the judge's
+written reasons (``the torso is too low'') can be matched to features to
+seed $g$ before enough comparisons exist. Neither is needed for the
+method to run.
+
+
+\subsection{Ending on one behavior}
+\label{sec:commit}
+
+Problem~\eqref{eq:program} wants a single policy, so holding $K$
+behaviors indefinitely is not an answer. The transition from many to one
+is spread over the run, since the first favorites are the least
+trustworthy.
+
+\paragraph{Shares track confidence.}
+Labels begin with equal shares. Thereafter
+\begin{equation}
+  w_{\fav}=\frac1K+\Big(w_{\max}-\frac1K\Big)c,\qquad
+  w_j=\frac{1-w_{\fav}}{K-1}\quad\text{for challengers},
+  \label{eq:share}
+\end{equation}
+with a cap $w_{\max}<1$. A bigger share puts more of each batch, and thus
+of each gradient step, behind the favorite. With $c=0$ the favorite has
+no advantage at all. When it is unseated, $n$ is scaled by the retention
+(Eq.~\ref{eq:decay}), $c$ falls, and shares level out again: little is
+passed on after a distant switch and most after a near one.
+
+Compare this with Section~\ref{sec:collapse}. There a behavior's portion
+of the data swelled on the strength of a lucky start. Here it swells on
+the strength of comparisons won, and deflates when the winning stops.
+
+\paragraph{Switching favorites is free.}
+Favorite is a role. When challenger $j$ is installed, the role moves to
+label $j$ and the previous holder becomes a challenger. Weights are
+neither copied nor retrained. The previous favorite remains available in
+the network and is re-examined for as long as the ring includes it.
+
+\paragraph{Recycling a stalled challenger.}
+Some challengers lodge in a behavior that will never tie. A challenger
+that lands in the Behind bin $n_{\mathrm{reset}}$ rounds running, without
+gaining more than $\epsilon$ in return across them, has its embedding
+overwritten by the favorite's plus small noise and sets out again from
+there. Population-based training \cite{pbt} does the same with whole
+networks.
+
+\paragraph{Stopping.}
+Rounds continue until $c\ge c_{\mathrm{stop}}$ and
+$\bar y\ge y_{\mathrm{stop}}$ together, or until the comparison budget
+$Q$ or the simulation budget is exhausted. Exhaustion with
+$\bar y<y_{\mathrm{stop}}$ is reported as a failure to find a behavior
+the VLM considers acceptable, along with the last favorite and its grade.
+In all other cases a closing stage of $I_{\mathrm{final}}$ iterations
+assigns the favorite's label to every robot and removes all bonus terms.
+What is delivered is $\pi^{\fav}$ under zero-sampling: a single policy
+with a single behavior, optimized for the original reward. Its label is
+by then a fixed input and may be absorbed into the weights.
+
+\begin{algorithm}[t]
+\caption{A training iteration (repeating-motion version; start-to-finish tasks charge the bonus once, on the final step)}
+\label{alg:iter}
+\begin{algorithmic}[1]
+\Require $v_\theta$, $V_\phi$; shares $w_{1:K}$; phase $\in\{$explore, settle$\}$; $\rho$, $\beta$; behaviors $z^{\fav}$, $\{\bar z^{\,j}\}$, $\{z^{j}_{\mathrm{land}}\}$
+\State Robots beginning an episode sample a label $k\sim w$
+\For{every robot and rollout step}
+  \State Sample $\varepsilon$, integrate Eq.~\ref{eq:labeled} for $a_t$, advance the simulator
+  \State Sample $N_{\mathrm{mc}}$ pairs $(\tau_i,\varepsilon_i)$ and keep them with $a_t$
+  \State Refresh the windowed feature $\hat z_t$
+  \State $b_t\gets\begin{cases}
+     -(\beta_\epsilon/T_\gamma)\,P_{\fav}(\hat z_t) & k\text{ is the favorite (Eq.~\ref{eq:favanchor})}\\
+     -(\beta/T_\gamma)\,P_k(\hat z_t) & k\text{ a challenger, explore (Eq.~\ref{eq:placement})}\\
+     -(\beta_\epsilon/T_\gamma)\,P^{\mathrm{settle}}_k(\hat z_t) & k\text{ a challenger, settle (Eq.~\ref{eq:settlecost})}
+   \end{cases}$
+  \State Record $(s_t,k,a_t,r_t+b_t)$
+\EndFor
+\State Estimate $\hat A_t$ using $V_\phi(s,k)$ and the recorded rewards
+\State Ascend $L^{\mathrm{FPO++}}$ (Eq.~\ref{eq:fpopp}); fit the critic
+\State Fold this batch's episode features into the running means $\bar z^{\,j}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{A round}
+\label{alg:round}
+\begin{algorithmic}[1]
+\Require policy with $K$ labels; VLM; counter $n$; mean grade $\bar y$; stand-in $J^{\mathrm{ref}}$
+\State $c\gets n/(n+n_0)$,\ \ $x\gets\max(1-c,1-\bar y)$
+\State Set $\rho$ (Eq.~\ref{eq:radius}), $\beta$ (Eq.~\ref{eq:betasched}) and shares (Eq.~\ref{eq:share}) from $x$ and $c$
+\State Refit $\hat g$ and $\eta$ on all past verdicts; draw targets $t_i$ (Section~\ref{sec:direct})
+\State Explore: $I_{\mathrm e}$ calls of Algorithm~\ref{alg:iter}; then locate each $z^{j}_{\mathrm{land}}$
+\State Settle: $I_{\mathrm s}$ calls of Algorithm~\ref{alg:iter}
+\State Measure all labels ($J^{k}$, $z^{k}$, spread); $J^{\mathrm{ref}}\gets\max(J^{\mathrm{ref}},J^{\fav})$
+\State Sort challengers into bins (Section~\ref{sec:tieband}); cluster the rivals into $\mathcal{E}$
+\If{the Ahead bin is non-empty}
+  \State $j^\star\gets$ its top earner \Comment{return installs}
+\ElsIf{$J^{\fav}<J^{\mathrm{ref}}-\epsilon$ and $\mathcal{E}\neq\emptyset$}
+  \State $j^\star\gets$ top earner of $\mathcal{E}$ \Comment{slipped favorite}
+\Else
+  \State Query the VLM $M$ times per $j\in\mathcal{E}$, alternating order; tally $v_j$
+  \State $j^\star\gets\arg\max\{v_j: v_j>M/2\}$, if that set is non-empty \Comment{judge installs}
+\EndIf
+\If{$j^\star$ is defined}
+  \State $n\gets n\exp\!\big(-D(z^{j^\star},z^{\fav})^{2}/2\rho_{\max}^{2}\big)$;\ \ $J^{\mathrm{ref}}\gets\max(J^{\mathrm{ref}},J^{j^\star})$;\ \ swap roles
+\Else
+  \State $n\gets n+1$ \Comment{favorite holds}
+\EndIf
+\State Obtain grade $y$ for the favorite; $\bar y\gets(1-\alpha)\bar y+\alpha y$
+\State Recycle stalled challengers (Section~\ref{sec:commit})
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Why it is built this way}
+\label{sec:choices}
+
+\paragraph{Labels in one network, versus one network per behavior.}
+RePPO \cite{reppo} gives each behavior its own network. Labels are
+preferred here on three counts. Skills that all behaviors need, balance
+for instance, are learned once, so a challenger departing from the
+favorite keeps them. A change of favorite or a recycled challenger is a
+relabeling or an embedding copy, never a network copy. And simulation is
+apportioned by shares that respond to confidence, where a population
+gives each member a fixed $1/K$. The price is cross-talk between labels
+in the common weights. The favorite is shielded by its tether and its
+share. Should cross-talk prove damaging, separate networks are the
+fallback, tested in Section~\ref{sec:eval}.
+
+\paragraph{Flow, versus Gaussian.}
+Nothing in the procedure requires a flow policy. A Gaussian policy with
+PPO could run it. Flow is chosen for the breadth of candidates and for
+reach. On breadth: coordinated joint noise is expressible by a flow label
+and not by a diagonal Gaussian, and FPO++ links it to gaits that Gaussian
+policies tend to miss \cite{fpopp}, which would widen what challengers
+can discover. On reach: demonstration-trained robot policies are flow or
+diffusion models, so a method phrased for that family covers
+Section~\ref{sec:finetune} as is. Against this, flow costs more compute
+per action and per update (Section~\ref{sec:fpobg}), and by itself shifts
+which behavior training lands on, a confound for any flow-versus-Gaussian
+comparison. Experiments therefore never mix policy classes within a
+comparison, and they include the entire method on a Gaussian policy.
+
+\paragraph{Selecting with the judge, versus rewarding with it.}
+One could fit a reward to the VLM's preferences
+\cite{rlvlmf,lapp,core}. We decline for three reasons. A fitted reward
+must be accurate over all the states a policy might visit, whereas a
+verdict must be accurate about two clips. Optimization pressure seeks out
+whatever a judge gets wrong, whereas selection applies no such pressure.
+And under the gate a wrong verdict costs $\epsilon$ at most, a bound that
+no reward weight provides. Section~\ref{sec:eval} includes the
+reward-fitting alternative for comparison.
+
+\begin{table}[!htb]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.9cm}@{}}
+\toprule
+Quantity & Role & Source \\
+\midrule
+$K$ & labels: 1 favorite and $K-1$ challengers & chosen; 4 initially \\
+$N_{\mathrm{mc}}$, $\clipeps$, flow steps & learner settings & taken from \cite{fpopp} \\
+$\psi$, $d$, $W$ & features, their number, window length & chosen per task \\
+$\epsilon$ & return tolerance & chosen; a few percent of top return \\
+$\delta$ & minimum distance for a distinct behavior & chosen; same as $\rho_{\min}$ \\
+$\rho_{\min}$, $\rho_{\max}$ & limits of the search radius & chosen per task \\
+$e_{\max}$ & ceiling of the allowance & chosen per task \\
+$I_{\mathrm e}$, $I_{\mathrm s}$, $I_{\mathrm{final}}$ & iterations: explore, settle, closing stage & chosen per task \\
+$N_{\mathrm{eval}}$ & measurement episodes per label & chosen to resolve $\epsilon$ \\
+$M$, $F$ & answers per pairing, frames per strip & chosen; $M=4$ initially \\
+$n_0$, $\alpha$ & confidence half-count, grade smoothing & chosen \\
+$w_{\max}$, $n_{\mathrm{reset}}$, $Q$ & share cap, recycling patience, comparison budget & chosen \\
+$c_{\mathrm{stop}}$, $y_{\mathrm{stop}}$ & stopping thresholds & chosen \\
+$\eta_{\max}$, $L_{\min}$ & cap on directedness, comparisons needed before directing & chosen \\
+\midrule
+$n$, $c$, $\bar y$, $J^{\mathrm{ref}}$ & hold counter, confidence, mean grade, return stand-in & state, updated every round \\
+$x$, $\rho$, $h$, $\beta$, $w_k$ & openness, radius, bandwidth, spacing weight, shares & computed from the state (Eqs.~\ref{eq:radius}, \ref{eq:betasched}, \ref{eq:share}); never tuned \\
+\bottomrule
+\end{tabularx}
+\caption{Settings, state and derived quantities. Only the first group is
+chosen by hand.}
+\label{tab:knobs}
+\end{table}
+% TODO (Arqum): fill in the chosen values per task after the first runs.
+
+% =====================================================================
+\section{Second Setting: Fine-Tuning a Policy That Already Holds Several Behaviors}
+\label{sec:finetune}
+
+The main method has to find the tied behaviors. In a second setting they
+are given, and the problem is that training throws them away.
+
+\subsection{The setting}
+
+A flow or diffusion policy $\pi_0$ is first trained by imitation on
+demonstrations \cite{diffusionpolicy}. Demonstrations of one task usually
+contain several ways of doing it, and a flow policy trained on them
+reproduces those ways (Section~\ref{sec:flowbg}). The policy is then
+fine-tuned with RL to raise its success rate \cite{dppo,dsrl,fpopp}.
+Fine-tuning is an on-policy process, so the mechanism of
+Section~\ref{sec:collapse} applies to it: the behaviors that succeed
+slightly more often at the start receive more reinforcement, and the
+others fade. Behavioral Mode Discovery \cite{bmd} measured the result. A pretrained obstacle-avoidance policy exhibited 20 of 24 possible modes.
+Once fine-tuning had brought it to 100\% success, it exhibited 2. The
+reward was satisfied by many of the 20. Which 2 survived was not chosen by
+anyone.
+
+This is Program~\eqref{eq:program} with the search already done. The tie
+band is populated by the pretrained modes that reach the best success
+rate, and what is missing is the choice.
+
+\subsection{What changes}
+
+The rule of Sections~\ref{sec:tieband} to \ref{sec:commit} is used as it
+stands. Three things before it change.
+
+\paragraph{Labels are read off the pretrained policy.}
+We roll out $\pi_0$ many times, compute the feature $\psi$ of each
+episode, and cluster the episodes so that clusters are at least $\delta$
+apart. Each cluster is one behavior, and the number of clusters, up to a
+cap, is $K$. The policy is then given a label input and trained, by flow
+matching on its own rollouts with each episode tagged by its cluster, to
+reproduce cluster $k$ under label $k$. This step uses no reward. It only
+makes the pretrained policy's behaviors addressable. The discrete code
+learned by Behavioral Mode Discovery \cite{bmd} is an alternative way to
+obtain the labels, and we treat the two as interchangeable.
+
+\paragraph{The repulsion preserves instead of exploring.}
+At the start no label needs to be pushed anywhere. Each needs to stay
+where it is while RL raises its return. Every label therefore trains with
+the tether of Eq.~\ref{eq:favanchor} to its own cluster's behavior, at the
+smallest weight $\beta_\epsilon$. By Proposition~\ref{prop:cap} the tether
+cannot hold a label away from a policy that is better by more than
+$\epsilon$, so a mode whose behavior cannot succeed is free to change and
+is then dropped by the gate as no longer different. The label with the
+highest return is the first favorite. The explore phase and the ring are
+used only later, once the pretrained modes have been compared and the
+confidence is high, to search small variations around the favorite.
+
+\paragraph{The return is the task's success measure.}
+For manipulation the natural return is the success rate or the task
+return of the benchmark. The tolerance $\epsilon$ is then a few percent of
+success, and $N_{\mathrm{eval}}$ has to be large enough to resolve it.
+
+\subsection{What it would show, and what is hard}
+
+The quantities of interest are the number of pretrained modes still inside
+the tie band as fine-tuning proceeds, which mode the final policy keeps,
+and how often that is the mode the designer prefers, against plain
+fine-tuning and against Behavioral Mode Discovery without a choice.
+
+Three things make this setting harder than the main one, which is why it
+comes second in the build order. The policies are larger and often take images, so each
+round costs more. They predict chunks of actions, so the per-step bonus
+has to be assigned to chunks. And the method depends on the discovery
+step: a behavior that the clustering does not separate cannot be chosen.
+We plan this setting as the second stage, on a task small enough to
+inspect (Section~\ref{sec:eval}).
+
+% =====================================================================
+\section{Planned Evaluation}
+\label{sec:eval}
+
+\subsection{Two checks before the method is built}
+\label{sec:checks}
+
+The method rests on two facts that are not known in advance. Both can be
+measured cheaply, with the plain learner and no part of the method, and we
+measure them first.
+
+\paragraph{A census of ties.}
+For each task we train the plain learner, FPO++ and Gaussian PPO, with at
+least 20 seeds, evaluate every final policy, and cluster the policies by
+behavior. For each cluster we report its share of the seeds and its mean
+return. The shares estimate $\mu_A$, the behavior distribution defined in
+Section~\ref{sec:problem}, that is, what the seed decides. A task enters
+the tie experiments only if two clusters at least $\delta$ apart have
+returns within $\epsilon$, with the tolerance set beforehand to a small percentage of the top
+return. If the behavior a designer wants earns less
+than another by more than that, the task shows a reward that prefers the
+wrong behavior. That is a different problem (Section~\ref{sec:problem}),
+and such a task is useful only for testing whether the method leaves an
+inferior behavior.
+
+\paragraph{A check of the judge.}
+From the census we take pairs of rollouts whose hidden utility is known
+and ask the VLM to compare them, offline. We report its accuracy against
+the hidden utility and against a small set of human labels, its agreement
+with itself when the order of the two strips is swapped, and its accuracy
+as a function of the distance $D$ between the two behaviors. The method
+goes ahead with the VLM only if the accuracy is clearly above chance at
+the distances the ring will use, which is what Assumption A2 asks.
+
+\paragraph{A simulated judge.}
+Development and every ablation use a simulated judge: a comparator that
+returns the behavior with the higher hidden utility with a set probability
+$p$. This makes the experiments repeatable, lets us vary the judge's
+accuracy, and spends VLM queries only on the final runs.
+
+
+\subsection{Tasks}
+
+All tasks run on GPU-parallel MuJoCo. MuJoCo Playground \cite{playground}
+supplies the simulator interface and, where it has them, the
+environments. The rest are built on the same interface. Each task is
+set up so that the better behavior is better for a verifiable reason
+that the reward omits.
+\begin{enumerate}
+  \item \textbf{Walking.} The two-legged walker of
+  Section~\ref{sec:example}, as in the experiment of \cite{mpcinjection}
+  that produced scooting and walking at similar return. Upright walking
+  is the hidden target and average torso height is the test. A humanoid
+  follows once the walker has results.
+  \item \textbf{Ant.} A four-legged body that can travel upright on its
+  feet or by rolling and tumbling. The hidden target is upright travel,
+  tested by the share of time the torso is upright and the share of
+  ground contact made by the feet.
+  \item \textbf{Push-T.} The planar task used by \cite{diffusionpolicy}:
+  a round pusher slides a T-shaped block onto a target outline, and the
+  block can be approached and turned in more than one way. A fragile
+  zone is drawn along one side of the table and is absent from the
+  reward. Success is read off the pusher's path and its closest approach
+  to the zone. This is also the task for
+  Section~\ref{sec:finetune}, with pretraining on demonstrations that
+  contain both approaches.
+  \item \textbf{Reaching with an arm.} A seven-joint xArm mounted at the
+  edge of a table reaches for an object standing behind obstacles. The
+  reward covers reaching the object and not hitting the obstacles or the
+  table. The arm can pass the obstacles on either side or over them. A
+  fragile item stands beside one route, visible to a camera and ignored
+  by the reward. Success is read off the route taken and the minimum
+  clearance from the item.
+\end{enumerate}
+A two-route point mass, with a goal behind a pillar and detours of equal
+cost, serves as the smallest check of every component and is not
+reported as a result.
+
+\subsection{The reward ladder}
+\label{sec:ladder}
+
+The walker and the Ant are each trained under three rewards. The two
+manipulation tasks use their standard reward only.
+\begin{description}
+  \item[Rung 1, task only.] The tracking or forward-speed term and
+  nothing else.
+  \item[Rung 2, lightly shaped.] Rung 1 plus two or three generic terms
+  that any practitioner writes without tuning, such as penalties on
+  action rate and on energy, at coefficients fixed in advance and never
+  adjusted.
+  \item[Rung 3, fully shaped.] The complete reward that ships with the
+  task, with every gait-specific term.
+\end{description}
+Every rung is run with the plain learner and with the method. The
+reference for quality is the plain learner on rung 3, which is what
+practice produces today. Quality is scored on measures outside all
+three rewards: energy per distance, recovery from a standard push, and
+return under changed friction and payload.
+
+Three outcomes are of interest. \emph{Replacement}: the method on rung 1
+or 2 reaches the quality of the plain learner on rung 3. \emph{Speed-up
+from light shaping}: the method reaches the wanted behavior in fewer
+rounds on rung 2 than on rung 1, because the generic terms have already
+removed some candidates (Section~\ref{sec:shaping}). \emph{Residual
+need}: the plain learner on rung 2 still misses the wanted behavior in a
+substantial share of runs, so light shaping alone is not the
+explanation. Effort is reported for every cell as the number of reward
+terms, the number of coefficients tuned, and the number of VLM queries.
+% TODO (Arqum): list the terms on each rung per task once the environments are fixed.
+
+
+\subsection{Four claims and what tests each}
+
+\begin{table}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Claim & To be shown & Measured by & Isolated by \\
+\midrule
+Repulsion
+  & More distinct behaviors inside the tie band, at a bounded cost in
+    return
+  & Effective number of behaviors among labels that pass the gate;
+    return given up against the allowance
+  & The same policy with the push off; the push with no gate \\
+Selection
+  & The judge picks the behavior that is best on quality the reward
+    never measured, more reliably for well-separated pairs
+  & Verdict accuracy against the hidden preference, by number of
+    answers $M$ and by distance between the pair
+  & A coin; the top-return pick; an oracle \\
+Direction
+  & Past verdicts lead challengers to the wanted behavior in fewer
+    rounds than an undirected ring
+  & Rounds, simulator steps and queries until the wanted behavior first
+    becomes the favorite
+  & $\eta_{\max}=0$; no scout; a random fixed direction \\
+Commitment
+  & One policy ends in the chosen behavior, cheaply, despite an
+    imperfect judge
+  & PrefRate over seeds; behaviors held over training; cost; the same
+    with a set share of verdicts flipped
+  & Choose last; commit at the first verdict \\
+\bottomrule
+\end{tabularx}
+\caption{The four claims, one per part of the method.}
+\label{tab:claims}
+\end{table}
+
+Table~\ref{tab:claims} assigns each part of the method one claim, one
+measurement and the controls that isolate it. Above the four sits the
+headline comparison of Section~\ref{sec:ladder}: on each rung of the
+reward ladder, how often does a run end in the wanted behavior, and how
+does that behavior score on measures of deployability, for the plain
+learner and for the method.
+
+
+\paragraph{Controls.}
+Every control changes a single component, and no comparison crosses
+policy classes.
+\begin{itemize}
+  \item \emph{Unlabeled learner.} FPO++ as published, with Gaussian PPO
+  alongside. Shows the split that chance produces.
+  \item \emph{No push.} Labels and selection rule intact, every bonus
+  removed. Isolates the repulsion.
+  \item \emph{No gate.} Bonus at a constant high weight, no tie band.
+  Shows what the gate guards against.
+  \item \emph{Floor only.} Weight held at $\beta_\epsilon$ and the settle
+  phase skipped. Isolates the two-phase schedule.
+  \item \emph{Immediate commitment.} The first verdict gives its winner
+  the maximum share. Isolates the gradual part.
+  \item \emph{Choose last.} Equal shares until every label converges,
+  then one round of judging. The cost benchmark for commitment.
+  \item \emph{Coin} and \emph{oracle.} Verdicts drawn at random, and
+  verdicts read from the hidden preference. Lower and upper reference for
+  selection.
+  \item \emph{Ungraded.} Openness computed from confidence without the
+  grade.
+  \item \emph{Noise schedule.} Confidence scales action noise in place of
+  a feature-space radius.
+  \item \emph{Judge as reward.} A preference reward fitted to the same
+  judge, added to the task reward as in \cite{lapp,core}, in one variant
+  everywhere and in another only within the tie band.
+  \item \emph{Substitute generators.} SMERL \cite{smerl}, and separate
+  networks under RePPO's repulsion \cite{reppo}, each feeding our
+  selection rule. Tells whether labels and the ring matter or selection
+  does all the work.
+  \item \emph{Linear bonus.} The alternative delivery of
+  Section~\ref{sec:repel}.
+  \item \emph{Gaussian.} The complete method on a Gaussian policy with
+  PPO. Shows what flow adds.
+  \item \emph{Fine-tuning controls.} Unmodified fine-tuning, and
+  Behavioral Mode Discovery \cite{bmd} with no selection.
+\end{itemize}
+
+\paragraph{What is recorded.}
+Runs are repeated over 20 or more seeds for the two small tasks and 10
+for the others. Each method reports PrefRate, return shortfall, VLM calls,
+switches of favorite, simulator steps and wall-clock time.
+
+\emph{For the repulsion}, each round logs the count of distinct behaviors
+held inside the tie band, two ways: labels that clear the gate and sit
+$\delta$ or more from one another, and the Vendi score \cite{vendi} of
+their features. The Vendi score exponentiates the entropy of the
+eigenvalues of a normalized similarity matrix and behaves like a count of
+effectively different items. RePPO evaluates diversity with this score
+after a quality filter \cite{reppo}, which allows a direct comparison.
+
+\emph{For selection}, each verdict is stored with the hidden preference
+of both behaviors. That yields accuracy overall and accuracy against the
+feature distance of the pair. Verdict accuracy on pairs generated with
+and without the push tests whether spacing helps the judge.
+
+\emph{For commitment}, we chart behaviors held, confidence and favorite's
+share through training, and rerun with the simulated judge at accuracy
+$p\in\{1.0,0.85,0.7,0.6\}$. The expectation is a mild decline for gradual
+commitment and a steep one for immediate commitment.
+
+\emph{For exploration}, all methods, controls too, log the realized
+radius per round: the greatest feature distance from the favorite (from
+the lone policy, when there are no labels) to anything evaluated that
+round, plotted with the scheduled $\rho$. The schedule's parameters
+($\rho_{\max}$, $\rho_{\min}$, $n_0$) are swept and compared with constant
+radii. A per-task animation replays the search round by round, rollouts
+beside the feature-space view with its ring, up to the stopping point.
+
+\emph{For the stopping rule}, each task also has a version in which no
+attainable behavior is acceptable, and we count how often a run finishes
+with $\bar y<y_{\mathrm{stop}}$ rather than committing.
+
+\emph{For direction}, the model of Eq.~\ref{eq:prefdir} is logged every
+round: its leave-one-out accuracy, the directedness $\eta$, and the
+cosine between $\hat g$ and the true direction from the favorite to the
+wanted behavior, which is known in these tasks. The controls add
+\emph{undirected} ($\eta_{\max}=0$), \emph{no scout}, and \emph{random
+direction} (a fixed random $\hat g$) rows.
+
+\emph{For the ladder}, every method on every rung reports PrefRate, the
+three quality measures, and time to first reach the wanted behavior.
+
+
+\paragraph{Cost.}
+Three published numbers set the scale. FPO trained its control tasks in
+MuJoCo Playground for 60 million steps with 2048 parallel environments
+\cite{fpo}. ReFPO reports about 0.08 GPU-hours per 100-million-step run on
+those tasks, on average, on one consumer GPU \cite{refpo}.
+FPO++ reports 23 minutes against 19 for a Gaussian policy on a humanoid
+locomotion task \cite{fpopp}. One run of our method is one training run
+in which the labels share the simulated robots, plus evaluations, so we
+expect it to cost a small multiple of a plain run. At ten minutes per
+run, 20 seeds of 15 conditions on four tasks is about 200 GPU-hours.
+These are estimates, and the first thing we will do is time one run of
+each kind.
+% TODO (Arqum): replace the estimate with measured times on the RTX 5080.
+
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Flow and diffusion policies trained from rewards.}
+Diffusion and flow policies were introduced for imitation, where they copy demonstrations in which one task is performed in more
+than one manner
+\cite{diffusionpolicy}. Training them with RL is harder because the
+likelihood of an action, which policy-gradient methods need, has no closed
+form. DPPO \cite{dppo} treats each denoising step as a step of the decision
+process and applies PPO to the chain. DSRL \cite{dsrl} leaves the
+pretrained policy fixed and runs RL on the noise that is fed into it. Flow
+Policy Optimization (FPO) \cite{fpo} replaces PPO's likelihood ratio with a
+ratio computed from flow matching losses, which removes the need for
+likelihoods and leaves the sampler free. FPO++ \cite{fpopp} adds a
+per-sample ratio and an asymmetric trust region, and uses them to train
+legged locomotion, humanoid motion tracking, and manipulation fine-tuning,
+including transfer to real robots. ReFPO \cite{refpo} adds a
+reflow regularization to FPO, and QF3 \cite{qf3} is an off-policy
+alternative that reports a tenfold reduction in wall-clock time against
+FPO++ on humanoid tasks. We use FPO++ as the learner and describe it in
+Section~\ref{sec:fpobg}. None of these methods has a mechanism for holding
+alternatives or for choosing among them.
+
+
+
+\paragraph{Observations of tied behaviors.}
+The trot-versus-pronk contrast in FPO++ \cite{fpopp} persists over
+seeds, clip settings and learning rates, and its authors credit joint
+noise across actuators. As a demonstration of a pure tie it has two
+weaknesses: the flow and Gaussian runs differ in far more than their
+noise, and one term of the Spot reward already rewards diagonal leg
+pairing. MPC-Injection \cite{mpcinjection} is the sharpest statement of
+the issue. A quarter of its replay data comes from a model-predictive
+controller, and that suffices to draw an off-policy agent toward the gait of that
+controller while return stays level. The gait is fixed by whoever
+designs the controller. Behavioral Mode Discovery \cite{bmd} targets the
+disappearance of modes when generative policies undergo RL fine-tuning
+\cite{dppo,dsrl}: a discrete code is attached to the policy and
+trajectories are rewarded for revealing their code, which preserves modes
+without ordering them. Walk These Ways \cite{wtw} diagnoses tasks with
+multiple equally good solutions of unequal robustness and answers with a
+gait-conditioned policy that a human adjusts at deployment. Motion-capture
+style rewards \cite{amp} settle the matter with reference data. Further
+documentation comes from the return-landscape analysis \cite{landscape}
+and from FastTD3 \cite{fasttd3}, and \cite{policycliff} connects fragile
+behavior in RL-trained language models to non-unique optimal actions.
+
+\paragraph{Learning several behaviors at once.}
+DIAYN \cite{diayn} conditions one policy on a label and rewards it for
+visiting states from which the label can be recognized, with no task
+reward. SMERL \cite{smerl} adds that reward to a task reward, and only for
+labels whose return is already close to the best, so that every label
+solves the task in its own way. Diverse successive policies \cite{dsp} and
+DOMiNO \cite{domino} pose the same goal as a constrained problem: maximize
+the distance between the policies' state occupancies, subject to each
+policy being nearly optimal. MAP-Elites \cite{mapelites} maintains an archive holding one elite per
+region of a behavior space, and QDHF \cite{qdhf} derives that space from
+people's similarity judgments.
+Repulsive Population Policy Gradients (RePPO) \cite{reppo} trains a
+population of PPO policies whose rewards are shaped, each iteration, to
+push the members' behavior descriptors apart, with the push capped in
+norm. Kernel repulsion between candidate solutions goes back to Stein
+variational gradient descent \cite{svgd}. Population-based training
+\cite{pbt} copies the best member of a population over the worst and is
+the source of our reset step. Our labeled policy with repulsion belongs to
+this family, and its generator half is closest to SMERL and RePPO. Three
+things differ. Our repulsion is organized around one favorite at a radius
+that shrinks. Its size is stated in units of return and tied to a
+tolerance. And every method in this paragraph returns the whole set of
+behaviors: none of them chooses one during training.
+
+
+
+\paragraph{Ordered objectives.}
+Letting a second objective operate only inside the first one's optimal
+set is the lexicographic principle. \cite{skalse} learns policies that
+are lexicographically optimal for a sequence of rewards. \cite{wray}
+permits each lower objective a stated slack in the ones above it. PSQD \cite{psqd} lets a subordinate task act only where its superior is
+nearly indifferent, and calls that region the indifference space. \cite{tang} outputs
+every near-equivalent action so that a clinician, who knows things the
+reward does not, can pick. Our tie band is that same set under another
+name. What sets our problem apart is the occupant of the second position:
+not a reward function evaluated per step, and not a human handed a list
+after training, but a comparison oracle with a small budget whose
+verdicts steer training toward one final policy.
+
+\paragraph{VLMs as a source of reward.}
+In VLM-RM \cite{vlmrm} the reward is CLIP similarity between a camera
+image and a sentence, sufficient to teach a simulated humanoid held
+poses such as kneeling. MVR \cite{mvr} observes that image-level
+similarity drives the agent to a single best-looking state, which defeats
+cyclic motion. RL-VLM-F \cite{rlvlmf} found direct VLM scores too erratic
+and switched to pairwise image preferences, from which a reward model is
+fitted and then used on its own. SPEAR \cite{spear} chooses the pairs
+sent for labeling to avoid uninformative ones. LAPP \cite{lapp} has a
+language model rank logged rollouts and adds the fitted preference to the
+environment reward, MAPL \cite{mapl} repeats this for each of several
+objectives, MoVLR \cite{movlr} pairs a VLM critic with a model that edits
+the reward code, HARBOR \cite{harbor} delegates the editing to agents
+between runs, and LaGEA \cite{lagea} fades its VLM shaping term as
+competence rises. CoRe \cite{core} is nearest to us: a formal reward is
+kept and a residual one is learned from VLM video preferences to supply
+what the formal one lacks. Throughout this line the VLM's view becomes
+part of what is maximized, so its errors are pursued along with its
+insights. No method in it limits the VLM to cases the reward has already
+approved and cannot rank.
+
+\paragraph{VLMs that choose, rank or guide.}
+Several systems use a VLM to select among candidates at execution time
+and keep nothing from the selection: VLM-MPPI \cite{vlmmppi} among
+trajectories from six differently tuned sampling controllers, FOREWARN
+\cite{forewarn} among diffusion-policy plans whose consequences a world
+model predicts, VLMPC \cite{vlmpc} among VLM-proposed action sequences
+inside a predictive controller, a trained VLM critic among sampled
+actions by pairwise vote \cite{robotcritics}, and a critic that
+intervenes at decisive moments so that implicit requirements like exact
+placement are met \cite{beyondsuccess}. R2S-Eval \cite{r2seval} ranks
+finished policies from pairwise VLM judgments of their videos, in
+agreement with human raters, purely as evaluation. SAGE \cite{sage}
+learns from a VLM but asks it for individual actions at uncertain states,
+never for a comparison of whole behaviors. Prompt-driven exploration
+\cite{pde} lets a VLM rewrite the instruction given to a
+vision-language-action policy between rollouts to reach behaviors noise
+cannot, in pursuit of success and not of a choice among successes. The
+one system we know that searches on VLM pairwise verdicts is a
+soft-robot evolution study \cite{animats}, which lacks a task reward, a
+tie band and a policy.
+
+\paragraph{When a comparison can be trusted.}
+Two findings about preference labels shape our design. PRIMT \cite{primt}
+measures how the accuracy of VLM preference labels depends on the pair
+that is shown, and finds that the labels are more accurate when the
+trajectories contain visually distinguishable features. VARP \cite{varp} raises the accuracy of VLM
+preferences by drawing the path taken onto the image. DAPPER \cite{dapper}
+makes the first point for human labelers: trajectories from one policy
+look too alike to compare, so it generates queries from several policies
+and prefers pairs that are easy to tell apart. These results are the
+reason we expect repulsion to help the judge as well as the search. A
+judge is asked about two behaviors that were pushed apart on purpose.
+
+
+
+\paragraph{Optimizing from comparisons.}
+Dueling bandits \cite{dueling} learn from pairwise outcomes alone, with
+known sample requirements for finding a winner \cite{condorcet}.
+\cite{christiano} trains deep RL agents from human preferences over
+clips, and \cite{pps} casts policy search as preference learning.
+Exoskeleton gaits have been personalized from users' pairwise choices
+\cite{exo,linecospar}, CMA-ES-IG \cite{cmaesig} explores learned
+trajectory representations using rankings, and CMA-ES \cite{cmaes}
+needs only the order of its samples while adapting its own spread. Our
+loop is a relative of these with a VLM as comparator, a reward that
+defines the task and confines comparisons to its tie band, and a
+confidence, earned by the comparator's record, that reshapes training.
+
+\begin{table}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Approach & Decider & Effect of the decision \\
+\midrule
+Standard RL \cite{ppo,fpo,fpopp} & chance (seed, algorithm, noise) & one arbitrary behavior per run \\
+Controller data \cite{mpcinjection}; style data \cite{amp} & the designer, via a controller or recordings & training is steered toward the supplied behavior \\
+Behavior menus \cite{wtw} & the operator, after training & one of the stored gaits is selected \\
+Diversity methods \cite{diayn,smerl,domino,reppo,bmd} & no one & a set of behaviors is output \\
+Lexicographic RL \cite{skalse,wray,psqd} & a secondary reward & maximized within the primary's optimal set \\
+VLM-derived rewards \cite{vlmrm,rlvlmf,lapp,mapl,movlr,lagea,core} & a reward built from VLM output & maximized by the policy \\
+Run-time VLM selection \cite{vlmmppi,forewarn,vlmpc,robotcritics} & a VLM, per decision & one plan executed, nothing retained \\
+VLM evaluation \cite{r2seval} & a VLM, pairwise & a ranking of trained policies \\
+Human preference search \cite{cmaesig,linecospar}; VLM-judged evolution \cite{animats} & pairwise or ranked judgments, no reward & updates a search distribution or population \\
+\midrule
+This work & return, then a VLM on pairs that return cannot rank & which label leads, how far challengers search, how training is split; reward untouched \\
+\bottomrule
+\end{tabularx}
+\caption{What decides the behavior in each family of methods, and what
+that decision changes.}
+\label{tab:compare}
+\end{table}
+
+\paragraph{Reducing reward engineering.}
+The cost of shaping is widely acknowledged, and several lines of work
+attack it. \cite{kimconstraints} moves requirements from reward terms
+into constraints and reports strong legged controllers after tuning a
+single coefficient. LoComposition \cite{locomposition} separates task,
+limits and gait preference and removes explicit gait priors. Eureka
+\cite{eureka} has a language model write and revise reward code, and
+\cite{humanoidreward} documents the manual version of that loop for
+humanoids. VLM-PBRS \cite{vlmpbrs} learns a potential function from VLM
+feedback, a form of shaping that provably leaves the optimal policies
+unchanged and so speeds learning without altering the goal. These
+approaches still act through the objective or its constraints. Ours
+leaves the objective short and decides among its solutions.
+
+\paragraph{Steering exploration with a model's judgment.}
+Language-guided skill discovery \cite{lgsd} uses a language model to
+make unsupervised skills differ in meaning, and agentic skill discovery
+\cite{asd} has a language model propose tasks and rewards with a VLM
+checking the results. GoalLadder \cite{goalladder} ranks visited states
+by VLM pairwise comparison and trains the agent toward the top-ranked
+one. Human pairwise preferences have long steered search over robot
+behaviors \cite{cmaesig,linecospar}. Our directed search is closest to
+the last group, with a VLM in the human's place. It differs from all of
+them in operating inside the tie band of a task reward, under a cap on
+return, with the direction used for parking challengers and never as an
+objective.
+
+
+\paragraph{Where this work sits.}
+Table~\ref{tab:compare} lines the families up by decider. The components
+we use are all established: flow policy gradients, label conditioning,
+kernel repulsion, ordered objectives, comparison-driven search, VLM
+judges. The configuration appears to be new in three respects. One, the
+repulsion: among labels of a single policy, in feature space, centered on
+a favorite with a contracting radius, and bounded in return units. SMERL
+conditions its diversity reward on return yet has neither center nor
+radius, and RePPO bounds its push in descriptor units. Two, the selection:
+a VLM confined to the task reward's tie band, whose verdicts select the favorite, point the search, and through
+their record set the search radius and the division of training, with
+the reward left intact.
+Three, the outcome: one policy at the close of one run, where diversity
+methods end with a collection and VLM-reward methods end with an altered
+objective. In formal terms the second item is lexicographic policy search
+with a comparison oracle as the lower objective, a case that sits between
+lexicographic RL (lower objective is a reward), preference-based search
+(no upper objective) and VLM rewards (objectives merged). The literature
+search behind this paragraph read abstracts and excerpts and cannot be
+called complete, and the field is fast, so ``appears to be new'' is the
+strongest wording the evidence supports.
+
+% =====================================================================
+\section{Limitations and Open Questions}
+\label{sec:open}
+
+\paragraph{Only reachable behaviors can be chosen.}
+Selection operates on what the labels learn. The push diversifies where
+they look, yet the optimizer remains local, and a behavior outside every
+challenger's reach is never put to the judge.
+Proposition~\ref{prop:cap} limits the cost of the push and is silent on
+whether it finds anything.
+
+\paragraph{New behaviors compete with a mature one.}
+A favorite typically has more training behind it than a challenger that
+has only just changed behavior, and that alone can leave the challenger
+short of the tie band. Settling, repeated chances, and the recycling rule
+are our handles on this. If they are set badly, promising behaviors will
+be recycled before they ripen, and the logs should show it.
+
+\paragraph{Common weights.}
+Gradient steps taken for one label alter the others. The favorite has
+protection and challengers have none. Heavy cross-talk would force a
+retreat to one network per behavior and the loss of shared skills
+(Section~\ref{sec:choices}).
+
+\paragraph{Labels that stay mixed.}
+The spread test (Section~\ref{sec:tieband}) keeps a two-behavior label
+from the judge without curing it. Such a label occupies a slot uselessly,
+and the settle-phase tether may be too weak to resolve it.
+
+\paragraph{Flow policies add their own effect.}
+Because the policy class influences where training ends
+(Section~\ref{sec:fpobg}), conclusions drawn with flow policies need
+separate confirmation for Gaussian ones, hence the Gaussian control. Flow
+policy gradients are young, and nobody has yet examined how they respond
+to a shaped bonus.
+
+\paragraph{Hand-made features.}
+Ring, radius and the duplicate test are all defined through $\psi$, so a
+difference that $\psi$ misses does not exist for the search. Embedding
+the rendered rollout with a pretrained vision model is the obvious
+upgrade and fits the method, which never differentiates $\psi$. The
+sliding window behind the per-step bonus is another manual choice: too
+short and it is noise, and in any case it ties reward to recent history
+that the critic is not shown.
+
+\paragraph{When the oracle conditions break.}
+Smoothness (A1) is violated by cliffs in preference, such as clearing a
+hazard by a hair versus grazing it. Useful comparisons (A2) need a judge
+that leans the right way and errs independently. Voting in both orders
+averages out noise but not a systematic lean, against which
+Proposition~\ref{prop:vote} offers nothing. Where the quality at stake
+can be measured, measure it and skip the VLM.
+
+\paragraph{Ties versus wrong rewards.}
+The method has work to do only when rival behaviors are within $\epsilon$
+in return. Should the unwanted behavior usually out-earn the wanted one
+by a clear margin on tasks of practical interest, there is nothing in the
+tie band to choose and the reward itself must be revised. Finding out
+which holds is the purpose of the census (Section~\ref{sec:checks}), and
+it comes first for that reason.
+
+\paragraph{Nothing acceptable in the band.}
+If all top-return behaviors are bad, breaking ties among them achieves
+nothing. The grade-based stopping rule is supposed to flag this.
+Whether an unstable grade can be trusted to do so is unknown, and the
+no-acceptable-behavior task variants exist to test it.
+
+\paragraph{Capacity.}
+With $K$ labels the search examines at most $K-1$ alternatives per round,
+so many-way ties take many rounds, and each added label thins the
+experience available to the rest.
+
+\paragraph{Commanded behaviors.}
+Averaging features over random starts is handled. Policies that obey a
+command, a target speed for example, may need to change behavior with
+the command, and then one behavior must be identifiable under different
+commands. Initial experiments hold the command constant.
+
+\paragraph{Optimism in the stand-in.}
+As a running maximum of noisy measurements, $J^{\mathrm{ref}}$ sits above
+the true best by a margin that grows with the noise. Averaging the
+favorite's last few measurements would be the more careful estimate.
+
+\paragraph{The direction can mislead.}
+The linear model of Section~\ref{sec:direct} assumes preference is
+smooth and roughly linear near the favorite. Where it is not, $\hat g$
+points the wrong way, and although the scout and the accuracy-based
+directedness limit the damage, rounds are lost. With few comparisons the
+model is fitted to very little, and a judge with a consistent bias
+yields a confident direction toward the bias.
+
+\paragraph{Light shaping is a judgment call.}
+Which terms count as generic is decided by the experimenter. A term that
+looks generic can favor one gait, in which case rung 2 is partly doing
+the choosing. Reporting the tie census on every rung is the safeguard.
+
+% =====================================================================
+\begin{thebibliography}{99}
+
+\bibitem{kimconstraints}
+Y.~Kim, H.~Oh, J.~Lee, J.~Choi, G.~Ji, M.~Jung, D.~Youm, and J.~Hwangbo.
+\newblock Not only rewards but also constraints: Applications on legged robot
+  locomotion.
+\newblock arXiv:2308.12517, 2023.
+
+\bibitem{humanoidreward}
+B.~van Marum, A.~Shrestha, H.~Duan, P.~Dugar, J.~Dao, and A.~Fern.
+\newblock Revisiting reward design and evaluation for robust humanoid
+  standing and walking.
+\newblock arXiv:2404.19173, 2024.
+
+\bibitem{locomposition}
+L.~Kordos, L.~T.~Franz, S.~Rappenecker, O.~Hausdoerfer, A.~P.~Schoellig,
+  P.~Kolev, and G.~Martius.
+\newblock LoComposition: Terrain-adaptive energy-efficient quadruped
+  locomotion without gait priors.
+\newblock arXiv:2606.15896, 2026.
+
+\bibitem{mpcinjection}
+R.~Xing, S.~Ree, and B.~Plancher.
+\newblock MPC-Injection: Biasing off-policy locomotion RL toward
+  controller-induced behavior basins.
+\newblock arXiv:2606.26392, 2026.
+
+\bibitem{fpopp}
+B.~Yi, H.~Choi, H.~G.~Singh, X.~Huang, T.~E.~Truong, C.~Sferrazza, Y.~Ma,
+  R.~Duan, P.~Abbeel, G.~Shi, K.~Liu, and A.~Kanazawa.
+\newblock Flow policy gradients for robot control.
+\newblock arXiv:2602.02481, 2026.
+
+\bibitem{fasttd3}
+Y.~Seo, C.~Sferrazza, H.~Geng, M.~Nauman, Z.-H.~Yin, and P.~Abbeel.
+\newblock FastTD3: Simple, fast, and capable reinforcement learning for
+  humanoid control.
+\newblock arXiv:2505.22642, 2025.
+
+\bibitem{landscape}
+N.~Rahn, P.~D'Oro, H.~Wiltzer, P.-L.~Bacon, and M.~G.~Bellemare.
+\newblock Policy optimization in a noisy neighborhood: On return landscapes
+  in continuous control.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2023.
+  arXiv:2309.14597.
+
+\bibitem{bmd}
+A.~Longhini, D.~Emukpere, J.-M.~Renders, and S.~Kim.
+\newblock Behavioral mode discovery for fine-tuning multimodal generative
+  policies.
+\newblock arXiv:2605.11387, 2026.
+
+\bibitem{amp}
+A.~Escontrela, X.~B.~Peng, W.~Yu, T.~Zhang, A.~Iscen, K.~Goldberg, and
+  P.~Abbeel.
+\newblock Adversarial motion priors make good substitutes for complex reward
+  functions.
+\newblock arXiv:2203.15103, 2022.
+
+\bibitem{wtw}
+G.~B.~Margolis and P.~Agrawal.
+\newblock Walk these ways: Tuning robot control for generalization with
+  multiplicity of behavior.
+\newblock In \emph{Conference on Robot Learning}, 2022. arXiv:2212.03238.
+
+\bibitem{eureka}
+Y.~J.~Ma, W.~Liang, G.~Wang, D.-A.~Huang, O.~Bastani, D.~Jayaraman, Y.~Zhu,
+  L.~Fan, and A.~Anandkumar.
+\newblock Eureka: Human-level reward design via coding large language models.
+\newblock In \emph{International Conference on Learning Representations},
+  2024. arXiv:2310.12931.
+
+\bibitem{movlr}
+S.~Soedarmadji, Y.~Wei, C.~Zhang, Y.~Yue, and Y.~Sui.
+\newblock Embodied learning of reward for musculoskeletal control with
+  vision language models.
+\newblock arXiv:2512.23077, 2025.
+
+\bibitem{rlvlmf}
+Y.~Wang, Z.~Sun, J.~Zhang, Z.~Xian, E.~Biyik, D.~Held, and Z.~Erickson.
+\newblock RL-VLM-F: Reinforcement learning from vision language foundation
+  model feedback.
+\newblock In \emph{International Conference on Machine Learning}, 2024.
+  arXiv:2402.03681.
+
+\bibitem{lapp}
+P.~Jian, X.~Wei, Y.~Liu, S.~A.~Moore, M.~M.~Zavlanos, and B.~Chen.
+\newblock LAPP: Large language model feedback for preference-driven
+  reinforcement learning.
+\newblock arXiv:2504.15472, 2025.
+
+\bibitem{vlmrm}
+J.~Rocamonde, V.~Montesinos, E.~Nava, E.~Perez, and D.~Lindner.
+\newblock Vision-language models are zero-shot reward models for
+  reinforcement learning.
+\newblock In \emph{International Conference on Learning Representations},
+  2024. arXiv:2310.12921.
+
+\bibitem{core}
+H.~Ni, T.~Lu, and Y.~Cai.
+\newblock CoRe: Combined rewards with vision-language model feedback for
+  preference-aligned reinforcement learning.
+\newblock arXiv:2607.01721, 2026.
+
+\bibitem{fpo}
+D.~McAllister, S.~Ge, B.~Yi, C.~M.~Kim, E.~Weber, H.~Choi, H.~Feng, and
+  A.~Kanazawa.
+\newblock Flow matching policy gradients.
+\newblock In \emph{International Conference on Learning Representations},
+  2026. arXiv:2507.21053.
+
+\bibitem{diffusionpolicy}
+C.~Chi, S.~Feng, Y.~Du, Z.~Xu, E.~Cousineau, B.~Burchfiel, and S.~Song.
+\newblock Diffusion policy: Visuomotor policy learning via action diffusion.
+\newblock In \emph{Robotics: Science and Systems}, 2023.
+
+\bibitem{dppo}
+A.~Z.~Ren, J.~Lidard, L.~L.~Ankile, A.~Simeonov, P.~Agrawal, A.~Majumdar,
+  B.~Burchfiel, H.~Dai, and M.~Simchowitz.
+\newblock Diffusion policy policy optimization.
+\newblock In \emph{International Conference on Learning Representations},
+  2025. arXiv:2409.00588.
+
+\bibitem{skalse}
+J.~Skalse, L.~Hammond, C.~Griffin, and A.~Abate.
+\newblock Lexicographic multi-objective reinforcement learning.
+\newblock In \emph{International Joint Conference on Artificial
+  Intelligence}, 2022.
+
+\bibitem{wray}
+K.~H.~Wray, S.~Zilberstein, and A.-I.~Mouaddib.
+\newblock Multi-objective MDPs with conditional lexicographic reward
+  preferences.
+\newblock In \emph{AAAI Conference on Artificial Intelligence}, 2015.
+
+\bibitem{psqd}
+F.~Rietz, E.~Schaffernicht, S.~Heinrich, and J.~A.~Stork.
+\newblock Prioritized soft Q-decomposition for lexicographic reinforcement
+  learning.
+\newblock arXiv:2310.02360, 2023.
+
+\bibitem{gae}
+J.~Schulman, P.~Moritz, S.~Levine, M.~Jordan, and P.~Abbeel.
+\newblock High-dimensional continuous control using generalized advantage
+  estimation.
+\newblock In \emph{International Conference on Learning Representations},
+  2016. arXiv:1506.02438.
+
+\bibitem{ppo}
+J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, and O.~Klimov.
+\newblock Proximal policy optimization algorithms.
+\newblock arXiv:1707.06347, 2017.
+
+\bibitem{flowmatching}
+Y.~Lipman, R.~T.~Q.~Chen, H.~Ben-Hamu, M.~Nickel, and M.~Le.
+\newblock Flow matching for generative modeling.
+\newblock In \emph{International Conference on Learning Representations},
+  2023. arXiv:2210.02747.
+
+\bibitem{playground}
+K.~Zakka, B.~Tabanpour, Q.~Liao, M.~Haiderbhai, S.~Holt, J.~Y.~Luo,
+  A.~Allshire, E.~Frey, K.~Sreenath, L.~A.~Kahrs, C.~Sferrazza, Y.~Tassa,
+  and P.~Abbeel.
+\newblock MuJoCo Playground.
+\newblock arXiv:2502.08844, 2025.
+
+\bibitem{diayn}
+B.~Eysenbach, A.~Gupta, J.~Ibarz, and S.~Levine.
+\newblock Diversity is all you need: Learning skills without a reward
+  function.
+\newblock In \emph{International Conference on Learning Representations},
+  2019. arXiv:1802.06070.
+
+\bibitem{smerl}
+S.~Kumar, A.~Kumar, S.~Levine, and C.~Finn.
+\newblock One solution is not all you need: Few-shot extrapolation via
+  structured MaxEnt RL.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2020.
+  arXiv:2010.14484.
+
+\bibitem{dsp}
+T.~Zahavy, B.~O'Donoghue, A.~Barreto, V.~Mnih, S.~Flennerhag, and S.~Singh.
+\newblock Discovering diverse nearly optimal policies with successor
+  features.
+\newblock arXiv:2106.00669, 2021.
+
+% TODO (Arqum): confirm this author list and venue against the paper.
+\bibitem{domino}
+T.~Zahavy, Y.~Schroecker, F.~Behbahani, K.~Baumli, S.~Flennerhag, S.~Hou,
+  and S.~Singh.
+\newblock Discovering policies with DOMiNO: Diversity optimization
+  maintaining near optimality.
+\newblock In \emph{International Conference on Learning Representations},
+  2023. arXiv:2205.13521.
+
+\bibitem{reppo}
+S.~Hedayatian, H.~Shah, C.~Mneimneh, and S.~Nikolaidis.
+\newblock Repulsive population policy gradients for behaviorally diverse
+  reinforcement learning.
+\newblock arXiv:2610.36425, 2026.
+
+\bibitem{mvr}
+L.~Luo, G.~Zhang, H.~Xu, Y.~Yang, C.~Fang, and Q.~Li.
+\newblock MVR: Multi-view video reward shaping for reinforcement learning.
+\newblock In \emph{International Conference on Learning Representations},
+  2026. arXiv:2603.01694.
+
+\bibitem{christiano}
+P.~F.~Christiano, J.~Leike, T.~B.~Brown, M.~Martic, S.~Legg, and D.~Amodei.
+\newblock Deep reinforcement learning from human preferences.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2017.
+
+\bibitem{pps}
+Y.~Xu, R.~Wang, L.~F.~Yang, A.~Singh, and A.~Dubrawski.
+\newblock Preference-based reinforcement learning with finite-time
+  guarantees.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2020.
+
+\bibitem{dueling}
+Y.~Yue, J.~Broder, R.~Kleinberg, and T.~Joachims.
+\newblock The $K$-armed dueling bandits problem.
+\newblock \emph{Journal of Computer and System Sciences}, 78(5), 2012.
+
+\bibitem{condorcet}
+E.~M.~Saad, V.~Thuot, and N.~Verzelen.
+\newblock The sampling complexity of Condorcet winner identification in
+  dueling bandits.
+\newblock arXiv:2603.15189, 2026.
+
+\bibitem{tang}
+S.~Tang, A.~Modi, M.~W.~Sjoding, and J.~Wiens.
+\newblock Clinician-in-the-loop decision making: Reinforcement learning with
+  near-optimal set-valued policies.
+\newblock In \emph{International Conference on Machine Learning}, 2020.
+  arXiv:2007.12678.
+
+\bibitem{pde}
+S.~Jiang, J.~Marangola, D.~Zhang, R.~Kowdeed, R.~Luo, N.~Dashora, R.~Li,
+  P.~Agrawal, and Z.-W.~Hong.
+\newblock Prompt driven exploration: Language as an exploration space for VLA
+  reinforcement learning.
+\newblock arXiv:2607.08837, 2026.
+
+\bibitem{svgd}
+Q.~Liu and D.~Wang.
+\newblock Stein variational gradient descent: A general purpose Bayesian
+  inference algorithm.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2016.
+
+\bibitem{primt}
+R.~Wang, D.~Zhao, Z.~Yuan, T.~Shao, G.~Chen, D.~Kao, S.~Hong, and
+  B.-C.~Min.
+\newblock PRIMT: Preference-based reinforcement learning with multimodal
+  feedback and trajectory synthesis from foundation models.
+\newblock arXiv:2509.15607, 2025.
+
+\bibitem{dapper}
+Y.~Kadokawa, J.~Frey, T.~Miki, T.~Matsubara, and M.~Hutter.
+\newblock DAPPER: Discriminability-aware policy-to-policy preference-based
+  reinforcement learning for query-efficient robot skill acquisition.
+\newblock arXiv:2505.06357, 2025.
+
+\bibitem{pbt}
+M.~Jaderberg, V.~Dalibard, S.~Osindero, W.~M.~Czarnecki, J.~Donahue,
+  A.~Razavi, O.~Vinyals, T.~Green, I.~Dunning, K.~Simonyan, C.~Fernando, and
+  K.~Kavukcuoglu.
+\newblock Population based training of neural networks.
+\newblock arXiv:1711.09846, 2017.
+
+\bibitem{dsrl}
+A.~Wagenmaker, M.~Nakamoto, Y.~Zhang, S.~Park, W.~Yagoub, A.~Nagabandi,
+  A.~Gupta, and S.~Levine.
+\newblock Steering your diffusion policy with latent space reinforcement
+  learning.
+\newblock arXiv:2506.15799, 2025.
+
+\bibitem{vendi}
+D.~Friedman and A.~B.~Dieng.
+\newblock The Vendi score: A diversity evaluation metric for machine
+  learning.
+\newblock \emph{Transactions on Machine Learning Research}, 2023.
+  arXiv:2210.02410.
+
+\bibitem{refpo}
+G.~Wang, Y.~Peng, F.~Feng, S.~Yan, C.~Yao, J.~Yang, H.~Cai, Y.~Zhao, X.~Li,
+  J.~Ren, S.~Cui, Y.~Han, and Z.~Li.
+\newblock ReFPO: Reflow regularization for flow matching policy gradients.
+\newblock arXiv:2606.21086, 2026.
+
+\bibitem{qf3}
+C.~M.~Kim, B.~Yi, D.~McAllister, H.~Choi, H.~G.~Singh, J.~Cao, K.~Goldberg,
+  P.~Abbeel, C.~Sferrazza, and A.~Kanazawa.
+\newblock QF3: Fast flow RL with filtered Q-gradients.
+\newblock arXiv:2610.08789, 2026.
+
+\bibitem{policycliff}
+X.~Xu.
+\newblock The policy cliff: A theoretical analysis of reward-policy maps in
+  large language models.
+\newblock arXiv:2507.20150, 2025.
+
+\bibitem{mapelites}
+J.-B.~Mouret and J.~Clune.
+\newblock Illuminating search spaces by mapping elites.
+\newblock arXiv:1504.04909, 2015.
+
+\bibitem{qdhf}
+L.~Ding, J.~Zhang, J.~Clune, L.~Spector, and J.~Lehman.
+\newblock Quality diversity through human feedback: Towards open-ended
+  diversity-driven optimization.
+\newblock arXiv:2310.12103, 2023.
+
+\bibitem{spear}
+Z.~Wu, R.~Liu, P.~Zhou, F.~Chen, and Y.~Yang.
+\newblock SPEAR: Selective preference elicitation with adaptive rewards for
+  VLM-guided robotic manipulation.
+\newblock arXiv:2610.21621, 2026.
+
+\bibitem{mapl}
+X.~Chen, M.~Lin, S.~Shi, and J.~Campbell.
+\newblock MAPL: Multi-objective preference learning for robot locomotion.
+\newblock arXiv:2606.25398, 2026.
+
+\bibitem{harbor}
+Z.~Li, Y.~Jin, X.~Liu, P.~Liu, V.~Prasad, C.~D'Eramo, and G.~Chalvatzaki.
+\newblock HARBOR: A harness framework for agentic robot reinforcement
+  learning.
+\newblock arXiv:2606.08610, 2026.
+
+\bibitem{lagea}
+A.~M.~Chowdhury, A.~M.~R.~Mazumder, S.~H.~Arib, and R.~Akter.
+\newblock LaGEA: Language guided embodied agents for robotic manipulation.
+\newblock arXiv:2509.23155, 2025.
+
+\bibitem{vlmmppi}
+H.~Zhang, F.~Zhao, Z.~Li, X.~Guan, P.~Cheng, and S.~Li.
+\newblock VLM-MPPI: Grounding natural language in behaviorally diverse
+  trajectories for aerial navigation.
+\newblock arXiv:2609.18451, 2026.
+
+\bibitem{forewarn}
+Y.~Wu, R.~Tian, G.~Swamy, and A.~Bajcsy.
+\newblock From foresight to forethought: VLM-in-the-loop policy steering via
+  latent alignment.
+\newblock arXiv:2502.01828, 2025.
+
+\bibitem{vlmpc}
+W.~Zhao, J.~Chen, Z.~Meng, D.~Mao, R.~Song, and W.~Zhang.
+\newblock VLMPC: Vision-language model predictive control for robotic
+  manipulation.
+\newblock In \emph{Robotics: Science and Systems}, 2024.
+
+\bibitem{robotcritics}
+S.~Sudhakar, J.~Liang, S.~Rammohan, P.~Tokmakov, R.~Zemel, and C.~Vondrick.
+\newblock Robot critics that sweat the small stuff.
+\newblock arXiv:2606.21572, 2026.
+
+\bibitem{beyondsuccess}
+Y.~Mao, J.~Fu, R.~Zhang, H.~Xie, and M.~Yao.
+\newblock Beyond success: Refining elegant robot manipulation from
+  mixed-quality data via just-in-time intervention.
+\newblock In \emph{IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition}, 2026. arXiv:2511.22555.
+
+\bibitem{r2seval}
+Y.~Wang, F.~Ruan, R.~Chen, J.~Yin, Y.~Yu, M.~Xu, and K.~Zhang.
+\newblock R2S-Eval: Robot evaluation with real-to-sim calibration via
+  vision-language models.
+\newblock arXiv:2609.03276, 2026.
+
+\bibitem{sage}
+G.~Bonetta, M.~Merler, D.~Zago, R.~Cancelliere, and B.~Magnini.
+\newblock Selective agent guidance via entropy: Learning autonomous policies
+  from imperfect VLM teachers.
+\newblock arXiv:2609.01567, 2026.
+
+\bibitem{animats}
+S.~Miyazaki, T.~Arita, and R.~Suzuki.
+\newblock An evolutionary model of animats with VLM-based subjective
+  evaluation.
+\newblock arXiv:2608.07537, 2026.
+
+\bibitem{varp}
+A.~Singh, A.~Bhaskar, P.~Yu, S.~Chakraborty, R.~Dasyam, A.~Bedi, and
+  P.~Tokekar.
+\newblock VARP: Reinforcement learning from vision-language model feedback
+  with agent regularized preferences.
+\newblock arXiv:2503.13817, 2025.
+
+\bibitem{exo}
+M.~Tucker, E.~R.~Novoseller, C.~Kann, Y.~Sui, Y.~Yue, J.~W.~Burdick, and
+  A.~D.~Ames.
+\newblock Preference-based learning for exoskeleton gait optimization.
+\newblock In \emph{IEEE International Conference on Robotics and
+  Automation}, 2020.
+
+\bibitem{linecospar}
+M.~Tucker, M.~Cheng, E.~Novoseller, R.~Cheng, Y.~Yue, J.~W.~Burdick, and
+  A.~D.~Ames.
+\newblock Human preference-based learning for high-dimensional optimization
+  of exoskeleton walking gaits.
+\newblock arXiv:2003.06495, 2020.
+
+\bibitem{cmaesig}
+N.~Dennler, Z.~Shi, Y.~Tao, A.~Bobu, S.~Nikolaidis, and M.~Matari\'c.
+\newblock Improving through interaction: Searching behavioral representation
+  spaces with CMA-ES-IG.
+\newblock arXiv:2603.09011, 2026.
+
+\bibitem{cmaes}
+N.~Hansen.
+\newblock The CMA evolution strategy: A tutorial.
+\newblock arXiv:1604.00772, 2016.
+
+\bibitem{vlmpbrs}
+H.~M\"uller and D.~Kudenko.
+\newblock Automating potential-based reward shaping with vision language
+  model guidance.
+\newblock arXiv:2606.27180, 2026.
+
+\bibitem{lgsd}
+S.~Rho, L.~Smith, T.~Li, S.~Levine, X.~B.~Peng, and S.~Ha.
+\newblock Language guided skill discovery.
+\newblock arXiv:2406.06615, 2024.
+
+\bibitem{asd}
+X.~Zhao, C.~Weber, and S.~Wermter.
+\newblock Agentic skill discovery.
+\newblock arXiv:2405.15019, 2024.
+
+\bibitem{goalladder}
+A.~Zakharov and S.~Whiteson.
+\newblock GoalLadder: Incremental goal discovery with vision-language models.
+\newblock arXiv:2506.16396, 2025.
+
+\end{thebibliography}
+
+\end{document}
