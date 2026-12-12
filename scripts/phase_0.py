@@ -3,7 +3,6 @@
 import argparse
 import functools
 import json
-import resource
 import time
 from pathlib import Path
 
@@ -52,7 +51,7 @@ def train_ppo(env_name, impl, num_timesteps, seed):
     if factory:
         settings["network_factory"] = functools.partial(ppo_networks.make_ppo_networks, **factory)
     load = lambda: registry.load(env_name, config_overrides={"impl": impl})
-    curve, start = [], time.perf_counter()
+    curve, start, cpu_start = [], time.perf_counter(), time.process_time()
 
     def progress(steps, metrics):
         curve.append({"steps": int(steps), "seconds": time.perf_counter() - start,
@@ -63,10 +62,8 @@ def train_ppo(env_name, impl, num_timesteps, seed):
     with GpuMemory() as memory:
         ppo.train(environment=load(), eval_env=load(), progress_fn=progress, seed=seed,
                   wrap_env_fn=wrapper.wrap_for_brax_training, **settings)
-    usage = resource.getrusage(resource.RUSAGE_SELF)
     return {"curve": curve, "wall_seconds": time.perf_counter() - start,
-            "gpu_memory_mib": memory.peak - memory.baseline,
-            "cpu_seconds": usage.ru_utime + usage.ru_stime}
+            "gpu_memory_mib": memory.peak, "cpu_seconds": time.process_time() - cpu_start}
 
 
 def write_report(path, config, timing, result, run_dir):
@@ -93,7 +90,7 @@ def write_report(path, config, timing, result, run_dir):
               f"| Simulator steps to convergence | {hit['steps']:,} |",
               f"| Total | {curve[-1]['steps']:,} steps in {result['wall_seconds']:.0f} s |",
               f"| Peak GPU memory | {result['gpu_memory_mib']:,} MiB |",
-              f"| CPU time (whole script) | {result['cpu_seconds']:.0f} s |", "",
+              f"| CPU time | {result['cpu_seconds']:.0f} s |", "",
               "| Simulator steps | Seconds | Return |", "|---|---|---|"]
     lines += [f"| {p['steps']:,} | {p['seconds']:.0f} | {p['return']:.1f} |" for p in curve]
     path.write_text("\n".join(lines) + "\n")
@@ -105,13 +102,14 @@ def main():
     config = yaml.safe_load(parser.parse_args().config.read_text())
     wp.config.quiet = True
     run_dir = start_run("phase_0", config, config["seed"])
+    # Training goes first so its peak memory does not include the timing runs.
+    result = train_ppo(config["env"], config["ppo"]["impl"], config["ppo"]["num_timesteps"], config["seed"])
     t = config["timing"]
     timing = []
     for impl in t["impls"]:
         for num_envs in t["num_envs"]:
             timing.append(time_simulator(config["env"], impl, num_envs, t["control_steps"], config["seed"]))
             print(timing[-1], flush=True)
-    result = train_ppo(config["env"], config["ppo"]["impl"], config["ppo"]["num_timesteps"], config["seed"])
     (run_dir / "results.json").write_text(json.dumps({"timing": timing, "ppo": result}, indent=2))
     write_report(REPO / "reports" / "phase_0.md", config, timing, result, run_dir)
 

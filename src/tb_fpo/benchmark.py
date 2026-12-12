@@ -1,5 +1,6 @@
 """Quantities every phase's report uses (Section 4 of the instructions)."""
 
+import os
 import subprocess
 import threading
 
@@ -19,32 +20,37 @@ def convergence_index(returns, tolerance=0.02):
 
 
 class GpuMemory:
-    """Peak memory in use on the GPU while the block runs, in MiB.
+    """Peak GPU memory held by this process while the block runs, in MiB.
 
     Read from nvidia-smi and not from JAX, because Warp allocates outside JAX's
-    allocator. It counts the whole card, so `baseline` is kept for the desktop.
+    allocator. JAX keeps memory it has finished with, so this includes whatever
+    the process used earlier: measure a training run first, or in a new process.
     """
 
     def __init__(self, interval=0.5):
+        self.peak = 0
         self._interval = interval
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._poll, daemon=True)
 
-    @staticmethod
-    def _used():
-        query = ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
-        return int(subprocess.check_output(query, text=True).split()[0])
+    def _sample(self):
+        query = ["nvidia-smi", "--query-compute-apps=pid,used_memory",
+                 "--format=csv,noheader,nounits"]
+        for line in subprocess.check_output(query, text=True).splitlines():
+            pid, used = line.split(",")
+            if int(pid) == os.getpid():
+                self.peak = max(self.peak, int(used))
 
     def _poll(self):
         while not self._stop.wait(self._interval):
-            self.peak = max(self.peak, self._used())
+            self._sample()
 
     def __enter__(self):
-        self.baseline = self.peak = self._used()
+        self._sample()
         self._thread.start()
         return self
 
     def __exit__(self, *_):
         self._stop.set()
         self._thread.join()
-        self.peak = max(self.peak, self._used())
+        self._sample()
