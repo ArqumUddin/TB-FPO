@@ -1,0 +1,57 @@
+"""One finished policy in, its behavior and quality measures out."""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from tb_fpo import evaluation, measure, tasks
+
+SETTINGS = {"episodes": 4, "payload": 0.2, "friction": 0.5,
+            "recovery": {"push_step": 20, "within": 0.5, "averaged_over": 0.25}}
+
+
+def test_a_scene_policy_gets_its_route_clearance_and_behavior():
+    env = tasks.load("point_mass")
+
+    def left(obs, key):
+        turn = jnp.where(obs[:, 0] < -0.2, 1.0, jnp.where(obs[:, 0] > 0.2, -2 * obs[:, 1], 0.0))
+        return jnp.stack([jnp.where(obs[:, 0] < 0.55, 0.6, 0.0), turn], axis=1)
+
+    scale = np.full(16, 0.5)
+    m = measure.policy("point_mass", env, lambda env: left, jax.random.PRNGKey(0), 100, SETTINGS, scale)
+    assert m["routes"] == {"left": 4} and m["clearance"] > 0.5
+    assert len(m["z"]) == 16 and m["spread"] < 0.2
+    assert m["return"] == pytest.approx(float(evaluation.returns(env, left, jax.random.PRNGKey(0), 4, 100).mean()), rel=1e-3)
+    # z is in the stored units: the mass ends at x = 0.6 m.
+    assert m["z"][-2] == pytest.approx(0.6 / 0.5, abs=0.1)
+
+
+def test_a_robot_policy_gets_every_measure_the_proposal_lists():
+    env = tasks.load("walker", 1, impl="jax")
+    seen = []
+
+    def make(env):
+        seen.append(env)
+        return lambda obs, key: jnp.tanh(obs[:, :6])
+
+    m = measure.policy("walker", env, make, jax.random.PRNGKey(0), 60, SETTINGS, np.ones(11),
+                       push=evaluation.Push(dof=1, speed=-1.0, every=200))
+    assert {"return", "z", "spread", "energy_per_distance", "recovery", "friction_return", "payload_return"} == set(m)
+    assert 0 <= m["recovery"] <= 1
+    assert m["payload_return"] != m["return"] != m["friction_return"]
+    # The policy is rebuilt for every changed robot, so that it acts on the right one.
+    assert len({float(e.mj_model.body_mass.sum()) for e in seen}) == 2
+
+
+def test_power_counts_braking_as_effort():
+    data = type("Data", (), {"qfrc_actuator": jnp.array([0.0, 2.0, -3.0]), "qvel": jnp.array([5.0, 1.0, 1.0])})
+    assert float(measure.power(data)) == 5.0
+
+
+def test_a_window_long_enough_for_a_second_push_is_refused():
+    env = tasks.load("walker", 1, impl="jax")
+    late = {**SETTINGS, "recovery": {"push_step": 20, "within": 0.6, "averaged_over": 0.25}}
+    with pytest.raises(ValueError, match="second push"):
+        measure.policy("walker", env, lambda env: lambda obs, key: jnp.tanh(obs[:, :6]), jax.random.PRNGKey(0), 30,
+                       late, np.ones(11), push=evaluation.Push(dof=1, speed=-1.0, every=200))
