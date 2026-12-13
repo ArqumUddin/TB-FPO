@@ -3,12 +3,15 @@ policies: phase_1.yaml  # trained with exactly these settings, only with more se
 seeds: 20
 start_seed: 2000000  # every policy is measured from the same start states, none from training
 
-# The two thresholds, fixed on 2026-12-13 before any policy was compared.
+# The two thresholds, fixed on 2026-12-13 before any policy was compared. The rule behind
+# delta has not changed since. Its numbers for the two robots were worked out again the
+# same day, when a trial on 45 PPO policies showed that the first steps of an episode had
+# to be left out (`settle` in feature_scales.yaml) and the units changed with that.
 tolerance: 0.03  # epsilon, as a share of the top return
 # The smallest distance that counts as a change of behavior: half the distance of the two
 # closest reference motions of the task (src/tb_fpo/references.py), in the units of
 # feature_scales.json. A policy whose spread is above half of it has no single behavior.
-delta: {walker: 1.73, quadruped: 10.7, push_t: 2.19, xarm_reach: 0.562, point_mass: 0.832}
+delta: {walker: 1.66, quadruped: 9.57, push_t: 2.19, xarm_reach: 0.562, point_mass: 0.832}
 
 # How every final policy is measured. The push is that of phase_1.yaml, given once.
 episodes: 64

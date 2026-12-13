@@ -152,13 +152,20 @@ Each entry of the features is divided by its standard deviation over random epis
 (`configs/feature_scales.json`). Random episodes that end early are left out: 8% of Spot's
 end in a fall, and those few made up to 91% of an entry's variance.
 
+The statistics of a gait leave out the first 200 steps. The walker starts in a random pose
+and often has to get up first. This was added after a trial on 45 PPO policies: with the
+start included, all five walkers on rung 3 counted as having no single behavior (spread 1.1
+to 1.3), although each has one steady gait (0.02 to 0.03 without it). Policies that really
+switch between two gaits stayed at 2 or more either way. `reports/phase_2.md` gives the
+result for both.
+
 The threshold delta was fixed before any trained policy was compared. It is half the
 distance of the two closest of a few drawn motions that a person would call different.
 
 | Task | Reference motions | Closest pair | delta |
 |---|---|---|---|
-| Walking | feet in turn, feet together | 3.46 | 1.73 |
-| Quadruped | trot, pace, bound | 21.4 | 10.7 |
+| Walking | feet in turn, feet together | 3.32 | 1.66 |
+| Quadruped | trot, pace, bound | 19.1 | 9.57 |
 | Push-T | block turned clockwise, counterclockwise | 4.38 | 2.19 |
 | xArm7 reaching | left of the posts, right of them, over them | 1.12 | 0.562 |
 | Point mass | left of the pillar, right of it | 1.66 | 0.832 |
