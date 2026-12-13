@@ -10,10 +10,13 @@ from mujoco_playground import registry
 _EXPECTED = OverflowType.ITERATIONS | OverflowType.LS_ITERATIONS
 
 
-def load(name, impl="warp", **overrides):
-    env = registry.load(name, config_overrides={"impl": impl, **overrides})
-    if impl == "warp":
+def quiet(env):
+    if env.mjx_model.impl.value == "warp":
         mask = env.mjx_model.opt._impl.warn_overflow & ~int(_EXPECTED)
         # Environments expose the model read-only and offer no setting for this.
         env._mjx_model = env.mjx_model.tree_replace({"opt._impl.warn_overflow": mask})
     return env
+
+
+def load(name, impl="warp", **overrides):
+    return quiet(registry.load(name, config_overrides={"impl": impl, **overrides}))

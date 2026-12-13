@@ -25,7 +25,7 @@ from brax.training.acme import running_statistics, specs
 from brax.training.agents.ppo.losses import compute_gae
 from mujoco_playground import wrapper
 
-from tb_fpo import flow
+from tb_fpo import flow, fpo
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,6 +53,15 @@ def policy_loss(old_loss, new_loss, advantage, limits):
     return -jnp.mean(jnp.where(advantage > 0, better, worse))
 
 
+def sample_tau(key, shape, settings):
+    # The authors stay off the two ends of flow time, where the loss is unstable.
+    return jax.random.uniform(key, shape, minval=0.005, maxval=0.995)
+
+
+OBJECTIVES = {"fpopp": (flow.matching_loss, policy_loss, sample_tau),
+              "fpo": (fpo.matching_loss, fpo.policy_loss, fpo.sample_tau)}
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     flow: flow.FlowSettings
@@ -77,10 +86,13 @@ class Config:
     # Set when observations are a dictionary, as on Spot.
     policy_obs: str | None = None
     critic_obs: str | None = None
+    objective: str = "fpopp"
 
     def __post_init__(self):
         if self.batch_size * self.num_minibatches % self.num_envs:
             raise ValueError("batch_size * num_minibatches must be a multiple of num_envs")
+        if self.objective not in OBJECTIVES:
+            raise ValueError(f"unknown objective {self.objective}")
 
     @property
     def steps_per_iteration(self):
@@ -133,24 +145,26 @@ def act(params, normalizer, config, obs, noise):
     return flow.integrate(params["policy"], config.flow, obs, noise)
 
 
-def evaluate(env, config, params, normalizer, key):
-    """Returns of zero-sampled episodes, one per start state."""
-    state = jax.vmap(env.reset)(jax.random.split(key, config.num_eval_envs))
-    noise = jnp.zeros((config.num_eval_envs, env.action_size))
+def evaluate(env, config, params, normalizer, key, noise_scale=0.0):
+    """Returns of whole episodes, one per start state. Zero-sampled by default."""
+    key_reset, key_noise = jax.random.split(key)
+    state = jax.vmap(env.reset)(jax.random.split(key_reset, config.num_eval_envs))
 
-    def step(carry, _):
+    def step(carry, key):
         state, alive = carry
+        noise = noise_scale * jax.random.normal(key, (config.num_eval_envs, env.action_size))
         action = jnp.tanh(act(params, normalizer, config, state.obs, noise))
         state = jax.vmap(env.step)(state, action)
         # The reward of the step that ends an episode still counts.
         return (state, alive * (1 - state.done)), alive * state.reward
 
     start = (state, jnp.ones(config.num_eval_envs))
-    return jax.lax.scan(step, start, length=config.episode_length)[1].sum(axis=0)
+    return jax.lax.scan(step, start, jax.random.split(key_noise, config.episode_length))[1].sum(axis=0)
 
 
 def _make_iteration(env, config, optimizer):
     steps_per_env = config.steps_per_iteration // config.num_envs
+    matching_loss, policy_loss, sample_tau = OBJECTIVES[config.objective]
 
     def value(params, obs):
         obs = _pick(obs, config.critic_obs)
@@ -163,12 +177,11 @@ def _make_iteration(env, config, optimizer):
             action = act(state.params, state.normalizer, config, env_state.obs,
                          jax.random.normal(key_noise, shape))
             pairs = (config.num_envs, config.num_pairs)
-            # The authors stay off the two ends of flow time, where the loss is unstable.
-            tau = jax.random.uniform(key_tau, pairs, minval=0.005, maxval=0.995)
+            tau = sample_tau(key_tau, pairs, config.flow)
             eps = jax.random.normal(key_eps, (*pairs, env.action_size))
             obs = running_statistics.normalize(env_state.obs, state.normalizer)
-            old_loss = flow.matching_loss(state.params["policy"], config.flow,
-                                          _pick(obs, config.policy_obs), action, tau, eps)
+            old_loss = matching_loss(state.params["policy"], config.flow,
+                                     _pick(obs, config.policy_obs), action, tau, eps)
             nxt = env.step(env_state, jnp.tanh(action))
             truncation = nxt.info["truncation"]
             return nxt, {"obs": env_state.obs, "action": action, "tau": tau, "eps": eps,
@@ -178,8 +191,8 @@ def _make_iteration(env, config, optimizer):
 
     def loss(params, normalizer, batch, after):
         obs = running_statistics.normalize(batch["obs"], normalizer)
-        new_loss = flow.matching_loss(params["policy"], config.flow, _pick(obs, config.policy_obs),
-                                      batch["action"], batch["tau"], batch["eps"])
+        new_loss = matching_loss(params["policy"], config.flow, _pick(obs, config.policy_obs),
+                                 batch["action"], batch["tau"], batch["eps"])
         values = value(params, obs)
         # compute_gae wants time first.
         targets, advantage = compute_gae(
@@ -244,15 +257,17 @@ def train(env, config, seed, progress=lambda point: None):
     state = TrainState(params, optimizer.init(params), normalizer, env_state, key)
 
     iteration = jax.jit(_make_iteration(training_env, config, optimizer))
-    returns = jax.jit(lambda p, n, k: evaluate(env, config, p, n, k))
+    # FPO's published scores come from sampled actions, FPO++'s from zero-sampling.
+    returns = jax.jit(lambda p, n, k: [evaluate(env, config, p, n, k, scale) for scale in (0.0, 1.0)])
     total = config.num_timesteps // config.steps_per_iteration
     curve, done = [], 0
     for target in np.linspace(0, total, config.num_evals).round().astype(int):
         for _ in range(target - done):
             state = iteration(state)
         done = int(target)
-        episode = np.asarray(returns(state.params, state.normalizer, jax.random.fold_in(key_eval, done)))
+        episode, sampled = map(np.asarray, returns(state.params, state.normalizer, jax.random.fold_in(key_eval, done)))
         curve.append({"steps": done * config.steps_per_iteration, "seconds": time.perf_counter() - start,
-                      "return": float(episode.mean()), "return_std": float(episode.std())})
+                      "return": float(episode.mean()), "return_std": float(episode.std()),
+                      "sampled_return": float(sampled.mean())})
         progress(curve[-1])
     return Result(curve, state.params, state.normalizer)

@@ -9,7 +9,7 @@ Rebuild the environment from nothing, from the repository root:
 conda env remove -n tb-fpo -y     # only if it already exists
 conda env create -f environment.yml
 conda activate tb-fpo
-make sync                         # installs uv.lock into the active environment
+make sync                         # installs uv.lock, then fetches the robot models (2 GB)
 make test
 ```
 

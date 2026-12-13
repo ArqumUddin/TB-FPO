@@ -224,3 +224,6 @@ __marimo__/
 
 # Training outputs. Reports are committed, raw runs are not.
 runs/
+
+# MuJoCo writes its warnings here, in whatever directory it runs from.
+MUJOCO_LOG.TXT

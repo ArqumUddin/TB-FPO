@@ -1,5 +1,5 @@
 # Run these with the tb-fpo conda environment active (docs/SETUP.md).
-.PHONY: sync test phase0 fpopp-check
+.PHONY: sync test phase0 fpopp-check fpo-check
 
 # Warp allocates GPU memory outside JAX. With JAX's default of reserving 75% of
 # the card up front, the two compete, and peak memory cannot be measured either.
@@ -9,6 +9,9 @@ export XLA_PYTHON_CLIENT_PREALLOCATE := false
 sync:
 	@test "$$CONDA_DEFAULT_ENV" = tb-fpo || { echo "activate tb-fpo first"; exit 1; }
 	UV_PROJECT_ENVIRONMENT="$$CONDA_PREFIX" uv sync --locked --inexact
+	# Robot models, 2 GB, at the commit Playground pins. It would otherwise fetch
+	# them in the middle of the first run that needs one.
+	python -c "from mujoco_playground._src import mjx_env; mjx_env.ensure_menagerie_exists()"
 
 test:
 	python -m pytest
@@ -19,3 +22,7 @@ phase0:
 # About as long as 50 training runs. Safe to stop and start again.
 fpopp-check:
 	python scripts/fpopp_check.py --config configs/fpopp_check.yaml
+
+# The same for plain FPO, to tell a trainer fault from a property of FPO++.
+fpo-check:
+	python scripts/fpopp_check.py --config configs/fpo_check.yaml

@@ -1,4 +1,4 @@
-"""Trains our FPO++ on the ten tasks of FPO's Table 1 and averages the result.
+"""Trains one learner on the ten tasks of FPO's Table 1 and averages the result.
 
 Finished runs are skipped, so an interrupted check continues where it stopped.
 """
@@ -19,14 +19,14 @@ from tb_fpo.runlog import REPO, start_run
 PUBLISHED = 759.3  # FPO, arXiv:2507.21053, Table 1
 
 
-def run_one(config, task, seed):
+def run_one(name, config, task, seed):
     import jax
 
     from tb_fpo import envs, fpopp
     from tb_fpo.benchmark import GpuMemory, convergence_index
 
     learner = {**config["learner"], **config["overrides"].get(task, {})}
-    run_dir = start_run("fpopp_check", {"task": task, "impl": config["impl"], "learner": learner}, seed)
+    run_dir = start_run(name, {"task": task, "impl": config["impl"], "learner": learner}, seed)
     cpu = time.process_time()
     with GpuMemory() as memory:
         result = fpopp.train(envs.load(task, config["impl"]), fpopp.config_from_dict(learner), seed,
@@ -41,13 +41,13 @@ def run_one(config, task, seed):
         "cpu_seconds": time.process_time() - cpu}, indent=2))
 
 
-def finished():
-    results = [json.loads(p.read_text()) for p in (REPO / "runs" / "fpopp_check").glob("*/result.json")]
+def finished(name):
+    results = [json.loads(p.read_text()) for p in (REPO / "runs" / name).glob("*/result.json")]
     return {(r["task"], r["seed"]): r for r in results}
 
 
-def summarize(config):
-    done, means = finished(), []
+def summarize(name, config):
+    done, means = finished(name), []
     for task in config["tasks"]:
         returns = [done[task, s]["final_return"] for s in config["seeds"] if (task, s) in done]
         if returns:
@@ -66,15 +66,15 @@ def main():
     args = parser.parse_args()
     config = yaml.safe_load(args.config.read_text())
     if args.task:
-        return run_one(config, args.task, args.seed)
+        return run_one(args.config.stem, config, args.task, args.seed)
     # Seed by seed, so a partial check already covers every task. Each run gets
     # its own process, which is what makes its peak memory its own.
     for seed in config["seeds"]:
         for task in config["tasks"]:
-            if (task, seed) not in finished():
+            if (task, seed) not in finished(args.config.stem):
                 subprocess.run([sys.executable, __file__, "--config", args.config, "--task", task,
                                 "--seed", str(seed)], check=True)
-    summarize(config)
+    summarize(args.config.stem, config)
 
 
 if __name__ == "__main__":
