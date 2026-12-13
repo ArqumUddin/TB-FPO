@@ -22,6 +22,7 @@ PUSH_T_GOAL = (0.0, 0.12, 0.0)  # x, y, angle of the outline
 PUSH_T_SUCCESS = 0.90  # ManiSkill's share of the outline that must be covered
 ARM_START = (0.0, -0.5, 0.0, 0.1, 0.0, 0.6, 0.0)
 ARM_TARGET = (0.54, 0.0, 0.12)
+POST_X, POST_HEIGHT = 0.36, 0.35  # of the middle post, as in xarm_reach.xml
 
 
 class Scene(mjx_env.MjxEnv):
