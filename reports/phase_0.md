@@ -1,6 +1,6 @@
 # Phase 0: setup
 
-Device: NVIDIA GeForce RTX 5080. Run: `runs/phase_0/seed0-20261212-185058-acm0fmwm`.
+Device: NVIDIA GeForce RTX 5080. Run: `runs/phase_0/seed0-20261212-191104-g33la2hj`.
 
 ## Installed versions
 
@@ -23,14 +23,14 @@ One control step is one policy action and several physics steps.
 
 | Physics backend | Parallel robots | Control steps/s | Physics steps/s |
 |---|---|---|---|
-| jax | 1024 | 186,589 | 1,865,886 |
-| jax | 2048 | 177,777 | 1,777,775 |
-| jax | 4096 | 223,475 | 2,234,749 |
-| jax | 8192 | 260,892 | 2,608,921 |
-| warp | 1024 | 188,566 | 1,885,656 |
-| warp | 2048 | 238,551 | 2,385,509 |
-| warp | 4096 | 288,347 | 2,883,468 |
-| warp | 8192 | 300,072 | 3,000,719 |
+| jax | 1024 | 187,749 | 1,877,491 |
+| jax | 2048 | 179,499 | 1,794,991 |
+| jax | 4096 | 228,716 | 2,287,157 |
+| jax | 8192 | 264,522 | 2,645,225 |
+| warp | 1024 | 353,903 | 3,539,032 |
+| warp | 2048 | 688,890 | 6,888,905 |
+| warp | 4096 | 1,158,341 | 11,583,411 |
+| warp | 8192 | 1,647,708 | 16,477,082 |
 
 ## Playground PPO example
 
@@ -38,22 +38,22 @@ WalkerWalk, warp backend, Playground's own settings, 1 seed. This checks that tr
 
 | Quantity | Value |
 |---|---|
-| Final return | 969.0 (std over evaluation episodes 12.5) |
-| Time to convergence | 275 s |
+| Final return | 969.8 (std over evaluation episodes 12.0) |
+| Time to convergence | 143 s |
 | Simulator steps to convergence | 39,321,600 |
-| Total | 88,473,600 steps in 563 s |
-| Peak GPU memory | 2,046 MiB |
-| CPU time | 592 s |
+| Total | 88,473,600 steps in 275 s |
+| Peak GPU memory | 2,042 MiB |
+| CPU time | 295 s |
 
 | Simulator steps | Seconds | Return |
 |---|---|---|
-| 0 | 18 | 32.7 |
-| 9,830,400 | 112 | 205.7 |
-| 19,660,800 | 166 | 637.9 |
-| 29,491,200 | 220 | 933.9 |
-| 39,321,600 | 275 | 958.5 |
-| 49,152,000 | 330 | 962.6 |
-| 58,982,400 | 388 | 961.9 |
-| 68,812,800 | 445 | 965.7 |
-| 78,643,200 | 503 | 968.1 |
-| 88,473,600 | 562 | 969.0 |
+| 0 | 14 | 33.2 |
+| 9,830,400 | 65 | 193.1 |
+| 19,660,800 | 91 | 537.4 |
+| 29,491,200 | 117 | 865.4 |
+| 39,321,600 | 143 | 957.8 |
+| 49,152,000 | 170 | 962.5 |
+| 58,982,400 | 196 | 966.1 |
+| 68,812,800 | 222 | 968.4 |
+| 78,643,200 | 248 | 969.0 |
+| 88,473,600 | 274 | 969.8 |
