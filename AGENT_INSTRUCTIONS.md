@@ -57,7 +57,7 @@ Report the mean and standard deviation over seeds, and state the number of seeds
 **Phase 1. The two plain learners.** Gaussian PPO from Playground, and FPO++ (Section 3.4: stored pairs, one ratio per pair, the two-sided objective, zero-sampling at evaluation). Look for the FPO and FPO++ authors' released code first. If the license allows, reuse the loss and record the commit. Otherwise implement it from Section 3.4. Check your FPO++ against a published result on one Playground control task before using it. Then build the four test tasks of Section 7.2, plus the two-route point mass as a quick check of every component:
 
 - **Walking.** The two-legged walker. A humanoid comes later and needs Arqum's go-ahead.
-- **Quadruped.** Use a quadruped that ships with Playground, tracking a commanded speed on flat ground, and report which one you used.
+- **Quadruped.** Use Playground's Spot (`SpotFlatTerrainJoystick`), tracking a commanded speed on flat ground.
 - **Push-T.** The planar Push-T task: round pusher, T-shaped block, target outline, and a fragile zone that is drawn but not rewarded. If no GPU version exists, build it on Playground's interface.
 - **xArm7 reaching.** Use the UFACTORY xArm7 model from MuJoCo Menagerie. Do not write the robot model yourself. Mount it at the edge of a table with correct geometry and joint limits, place a target object behind obstacles, and add a fragile item beside one route that is visible and not rewarded. The reward covers reaching the object and avoiding collisions with obstacles and table. State-based observations first.
 
