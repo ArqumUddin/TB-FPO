@@ -30,8 +30,12 @@ def with_friction(env, scale):
     return env
 
 
-def returns(env, act, key, num_envs, length, push=None):
-    """One return per start state, for `act(obs, key)` giving a batch of actions."""
+def rollout(env, act, key, num_envs, length, push=None, record=lambda data: ()):
+    """Whole episodes for `act(obs, key)`, which gives a batch of actions.
+
+    Returns per step, time first: the reward, whether the episode was still running,
+    and what `record` took from each robot's physics state.
+    """
     key_reset, key_act = jax.random.split(key)
     state = jax.vmap(env.reset)(jax.random.split(key_reset, num_envs))
 
@@ -40,8 +44,14 @@ def returns(env, act, key, num_envs, length, push=None):
         if push:
             state = state.replace(data=push.apply(state.data, index))
         state = jax.vmap(env.step)(state, act(state.obs, key))
-        # The reward of the step that ends an episode still counts.
-        return (state, alive * (1 - state.done)), alive * state.reward
+        # The step that ends an episode still counts.
+        return (state, alive * (1 - state.done)), (state.reward, alive, jax.vmap(record)(state.data))
 
     steps = (jnp.arange(length), jax.random.split(key_act, length))
-    return jax.lax.scan(step, (state, jnp.ones(num_envs)), steps)[1].sum(axis=0)
+    return jax.lax.scan(step, (state, jnp.ones(num_envs)), steps)[1]
+
+
+def returns(env, act, key, num_envs, length, push=None):
+    """One return per start state."""
+    reward, alive, _ = rollout(env, act, key, num_envs, length, push)
+    return (reward * alive).sum(axis=0)

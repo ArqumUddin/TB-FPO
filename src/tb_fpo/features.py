@@ -1,0 +1,103 @@
+"""How a task was done: the feature vector psi of an episode and the distance D.
+
+Section 4.2 of the proposal. docs/TASKS.md lists the entries for every task.
+"""
+
+import itertools
+
+import jax
+import jax.numpy as jnp
+
+from tb_fpo import evaluation
+
+
+def distance(z, other):
+    return jnp.sqrt(jnp.mean((z - other) ** 2, axis=-1))
+
+
+def behavior(psi):
+    """A policy's behavior z and its spread, from one row per episode."""
+    z = psi.mean(axis=0)
+    return z, jnp.sqrt(jnp.mean(distance(psi, z) ** 2))
+
+
+def snapshots(m):
+    """For start-to-finish tasks: g at m evenly spaced instants, the last at the end."""
+    def summarize(g, alive):
+        # The start is left out. It is the same for every policy.
+        return g[jnp.arange(1, m + 1) * g.shape[0] // m - 1].reshape(-1)
+    return summarize
+
+
+def motion(g, alive):
+    """For repeating motions: statistics over time, which do not depend on the phase."""
+    def mean(x):
+        return jnp.tensordot(alive, x, axes=1) / alive.sum()
+
+    def deviation(x):
+        # Never negative, but rounding can take it just below 0.
+        return jnp.sqrt(jnp.maximum(mean(x**2) - mean(x) ** 2, 0.0))
+
+    feet = g["foot_height"].shape[-1]
+    # What each foot does alone is the same in a trot and a pace, or in walking and
+    # hopping. Only the timing between feet separates them.
+    together = jnp.stack([g["foot_down"][:, i] == g["foot_down"][:, j]
+                          for i, j in itertools.combinations(range(feet), 2)], axis=-1).astype(float)
+    parts = [mean(g["height"]), deviation(g["height"]), mean(g["tilt"]), mean(g["speed"])]
+    parts += [mean(g["heading"])] if "heading" in g else []
+    parts += [mean(g["foot_height"]), deviation(g["foot_height"]), mean(g["foot_down"]), mean(together)]
+    return jnp.concatenate([jnp.atleast_1d(p) for p in parts])
+
+
+def _walker(env):
+    model = env.mj_model
+    torso = model.body("torso").id
+    feet = jnp.array([model.geom("right_foot").id, model.geom("left_foot").id])
+    radius, half_length = model.geom_size[model.geom("right_foot").id, :2]
+    speed = model.sensor("torso_subtreelinvel").adr[0]
+
+    def measure(data):
+        # The lowest point of each foot, which is a capsule along its own z axis.
+        low = data.geom_xpos[feet, 2] - jnp.abs(data.geom_xmat[feet, 2, 2]) * half_length - radius
+        return {"height": data.xpos[torso, 2], "tilt": _angle(data.xmat[torso, 2, 2]),
+                "speed": data.sensordata[speed : speed + 1], "foot_height": low,
+                # The model has no contact sensor. 1 cm allows for soft contact.
+                "foot_down": (low < 0.01).astype(float)}
+    return measure
+
+
+def _spot(env):
+    model = env.mj_model
+    contact = jnp.array([model.sensor(i).adr[0] for i in env._feet_floor_found_sensor])
+
+    def measure(data):
+        speed = env.get_local_linvel(data)[:2]
+        return {"height": data.qpos[2], "tilt": _angle(env.get_gravity(data)[-1]), "speed": speed,
+                "heading": speed[0] / (jnp.linalg.norm(speed) + 1e-6),
+                "foot_height": data.site_xpos[env._feet_site_id, 2],
+                "foot_down": (data.sensordata[contact] > 0).astype(float)}
+    return measure
+
+
+def _angle(cosine):
+    return jnp.arccos(jnp.clip(cosine, -1.0, 1.0))
+
+
+def _push_t(env):
+    return lambda data: jnp.concatenate([data.qpos[:4], jnp.cos(data.qpos[4:5]), jnp.sin(data.qpos[4:5])])
+
+
+def _hand(env):
+    site = env.mj_model.site("attachment_site").id
+    return lambda data: data.site_xpos[site]
+
+
+TASKS = {"walker": (_walker, motion), "quadruped": (_spot, motion), "push_t": (_push_t, snapshots(5)),
+         "xarm_reach": (_hand, snapshots(8)), "point_mass": (lambda env: lambda data: data.qpos, snapshots(8))}
+
+
+def episodes(name, env, act, key, num_envs, length, push=None):
+    """Return and unscaled psi of whole episodes, one row per start state."""
+    measure, summarize = TASKS[name]
+    reward, alive, g = evaluation.rollout(env, act, key, num_envs, length, push, measure(env))
+    return (reward * alive).sum(axis=0), jax.vmap(summarize, in_axes=1)(g, alive)

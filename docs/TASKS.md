@@ -31,9 +31,10 @@ target speed is 1 m/s.
 Rung 1 is the reward of the MPC-Injection experiment. Both penalties on rung 2 have a
 mean between 0 and 1, so neither can take more than 5% of the largest reward.
 
-**Features (10):** mean and variability of torso height, mean torso tilt, mean forward
-speed, and for each foot its mean height, the variability of that height, and its duty
-factor.
+**Features (11):** mean and variability of torso height, mean torso tilt, mean forward
+speed, for each foot its mean height, the variability of that height, and its duty factor,
+and the share of time both feet are in the same state, ground or air. Without the last one,
+walking and hopping would look the same.
 
 ## Quadruped
 
