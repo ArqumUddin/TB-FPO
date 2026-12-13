@@ -1,5 +1,5 @@
 # Run these with the tb-fpo conda environment active (docs/SETUP.md).
-.PHONY: sync test phase0
+.PHONY: sync test phase0 fpopp-check
 
 # Warp allocates GPU memory outside JAX. With JAX's default of reserving 75% of
 # the card up front, the two compete, and peak memory cannot be measured either.
@@ -15,3 +15,7 @@ test:
 
 phase0:
 	python scripts/phase_0.py --config configs/phase_0.yaml
+
+# About as long as 50 training runs. Safe to stop and start again.
+fpopp-check:
+	python scripts/fpopp_check.py --config configs/fpopp_check.yaml
