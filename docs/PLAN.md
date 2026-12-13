@@ -29,6 +29,7 @@ numbers, without a simulator. `rounds.py` is the one place where the two meet.
 | What does the scout do? | It keeps the undirected ring term | That is what zero directedness means for everybody else. |
 | How do draws count in leave-one-out accuracy? | They are skipped, but still used in the fit | A draw has no winner to predict. |
 | What counts against Q? | Every call, comparisons and grades | Section 4.5 meters both. A round only starts if its worst case still fits. |
+| Can the critic foresee a charge that comes at the end of an episode? | It is told the snapshots so far and how much of the episode is over (`inform_critic`, only for the three snapshot tasks). The policy is never told. This goes beyond the proposal's V(s, k) and waits for Arqum's approval | At the goal the state no longer shows the route. In a toy task whose first 10 of 100 steps decide the behavior, the labels hardly separated without it (3 of 3 seeds) and did with it (3 of 3). The objective stays the same. |
 | What grade does the simulated judge give? | The hidden utility, scaled to [0, 1] per task | A3 only asks that grades rise with it. |
 
 ## Tasks

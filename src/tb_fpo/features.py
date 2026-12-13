@@ -4,10 +4,12 @@ Section 4.2 of the proposal. docs/TASKS.md lists the entries for every task.
 """
 
 import itertools
+import typing
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from mujoco_playground import wrapper
 
 from tb_fpo import evaluation
 
@@ -29,12 +31,42 @@ def behavior(psi):
     return z, jnp.where(shown.any(), spread, jnp.inf)
 
 
+def _instants(m, length):
+    """After how many steps each of the m snapshots is taken.
+
+    The start is left out, as it is the same for every policy. The last one is the end.
+    """
+    return jnp.arange(1, m + 1) * length // m
+
+
 def snapshots(m):
     """For start-to-finish tasks: g at m evenly spaced instants, the last at the end."""
     def summarize(g, alive, settle=0):
-        # The start is left out. It is the same for every policy.
-        return g[jnp.arange(1, m + 1) * g.shape[0] // m - 1].reshape(-1)
+        return g[_instants(m, g.shape[0]) - 1].reshape(-1)
     return summarize
+
+
+def signals(g):
+    """What a gait is averaged over, step by step. `finish` turns the averages into the feature."""
+    feet = g["foot_height"].shape[-1]
+    # What each foot does alone is the same in a trot and a pace, or in walking and
+    # hopping. Only the timing between feet separates them.
+    together = jnp.stack([g["foot_down"][..., i] == g["foot_down"][..., j]
+                          for i, j in itertools.combinations(range(feet), 2)], axis=-1).astype(float)
+    # The squares are there for the deviations.
+    return {**g, "together": together, "height^2": g["height"] ** 2, "foot_height^2": g["foot_height"] ** 2}
+
+
+def finish(mean):
+    """The feature vector of a gait, from the mean of every signal."""
+    def deviation(name):
+        # Never negative, but rounding can take it just below 0.
+        return jnp.sqrt(jnp.maximum(mean[f"{name}^2"] - mean[name] ** 2, 0.0))
+
+    parts = [mean["height"], deviation("height"), mean["tilt"], mean["speed"]]
+    parts += [mean["heading"]] if "heading" in mean else []
+    parts += [mean["foot_height"], deviation("foot_height"), mean["foot_down"], mean["together"]]
+    return jnp.concatenate([jnp.atleast_1d(p) for p in parts])
 
 
 def motion(g, alive, settle=0):
@@ -44,23 +76,95 @@ def motion(g, alive, settle=0):
     has to get up first, which says how the episode began and not how the robot walks.
     """
     g, alive = jax.tree.map(lambda x: x[settle:], g), alive[settle:]
+    return finish(jax.tree.map(lambda x: jnp.tensordot(alive, x, axes=1) / alive.sum(), signals(g)))
 
-    def mean(x):
-        return jnp.tensordot(alive, x, axes=1) / alive.sum()
 
-    def deviation(x):
-        # Never negative, but rounding can take it just below 0.
-        return jnp.sqrt(jnp.maximum(mean(x**2) - mean(x) ** 2, 0.0))
+class Seen(typing.NamedTuple):
+    """What a streamed feature remembers about the episode that each robot is in."""
 
-    feet = g["foot_height"].shape[-1]
-    # What each foot does alone is the same in a trot and a pace, or in walking and
-    # hopping. Only the timing between feet separates them.
-    together = jnp.stack([g["foot_down"][:, i] == g["foot_down"][:, j]
-                          for i, j in itertools.combinations(range(feet), 2)], axis=-1).astype(float)
-    parts = [mean(g["height"]), deviation(g["height"]), mean(g["tilt"]), mean(g["speed"])]
-    parts += [mean(g["heading"])] if "heading" in g else []
-    parts += [mean(g["foot_height"]), deviation(g["foot_height"]), mean(g["foot_down"]), mean(together)]
-    return jnp.concatenate([jnp.atleast_1d(p) for p in parts])
+    age: jax.Array  # steps since the robot's last reset
+    kept: typing.Any
+
+
+def _older(seen, done):
+    """The robots' ages at this step, and at the start of the next one."""
+    # The wrappers have a clock too, but a staggered robot starts with that one moved.
+    age = seen.age + 1
+    return age, jnp.where(done > 0, 0, age)
+
+
+class Window:
+    """The feature of a gait over the last `size` steps, for training (z_t in Section 5.2).
+
+    Ready at every step from the moment the window is full of steps after `settle`.
+    `count` is how many such steps a whole episode has.
+    """
+
+    def __init__(self, size, length, settle=0):
+        if settle + size > length:
+            raise ValueError(f"a window of {size} steps after {settle} does not fit in an episode of {length}")
+        self.size, self.settle, self.count = size, settle, length - settle - size + 1
+
+    def start(self, g):
+        robots = len(jax.tree.leaves(g)[0])
+        return Seen(jnp.zeros(robots, int), jax.tree.map(lambda x: jnp.zeros((self.size, *x.shape)), signals(g)))
+
+    def step(self, seen, g, done):
+        """Takes one step of every robot. Returns the memory, psi, and who has a psi."""
+        age, next_age = _older(seen, done)
+        # Steps of the last episode stay in here after a reset. They are all pushed out
+        # by the time the robot is old enough. The means are taken anew at every step,
+        # so that one broken step is forgotten once it has left the window.
+        kept = jax.tree.map(lambda x, new: jnp.concatenate([x[1:], new[None]]), seen.kept, signals(g))
+        psi = jax.vmap(finish)(jax.tree.map(lambda x: x.mean(axis=0), kept))
+        return Seen(next_age, kept), psi, age >= self.settle + self.size
+
+
+class Snapshots:
+    """The feature of a start-to-finish task, filled in as the episode passes its instants.
+
+    Ready on the last step only, and only if the robot was seen from its first step on.
+    """
+
+    count = 1
+
+    def __init__(self, m, length):
+        self.length, self.instants = length, _instants(m, length)
+
+    def start(self, g):
+        return Seen(jnp.zeros(len(g), int), jnp.zeros((len(g), len(self.instants), g.shape[-1])))
+
+    def step(self, seen, g, done):
+        """Takes one step of every robot. Returns the memory, psi, and who has a psi."""
+        age, next_age = _older(seen, done)
+        kept = jnp.where((age[:, None] == self.instants)[..., None], g[:, None], seen.kept)
+        return Seen(next_age, kept), kept.reshape(len(g), -1), (done > 0) & (age == self.length)
+
+    def so_far(self, seen):
+        """psi as far as this episode has filled it, with 0 for the rest, and the share of the episode that is over."""
+        taken = (seen.age[:, None] >= self.instants)[..., None]  # what is kept beyond these is of the last episode
+        return jnp.where(taken, seen.kept, 0.0).reshape(len(seen.age), -1), seen.age / self.length
+
+
+class Recorder(wrapper.Wrapper):
+    """Keeps g(s) of every step in `info`.
+
+    On the step that ends an episode, the training wrappers replace the physics state by
+    the start of the next one, but leave `info` alone. So this goes inside them.
+    """
+
+    def __init__(self, env, measure):
+        super().__init__(env)
+        self._measure = measure
+
+    def reset(self, rng):
+        return self._record(self.env.reset(rng))
+
+    def step(self, state, action):
+        return self._record(self.env.step(state, action))
+
+    def _record(self, state):
+        return state.replace(info={**state.info, "g": self._measure(state.data)})
 
 
 def _walker(env):
@@ -106,8 +210,20 @@ def _hand(env):
     return lambda data: data.site_xpos[site]
 
 
-TASKS = {"walker": (_walker, motion), "quadruped": (_spot, motion), "push_t": (_push_t, snapshots(5)),
-         "xarm_reach": (_hand, snapshots(8)), "point_mass": (lambda env: lambda data: data.qpos, snapshots(8))}
+SNAPSHOTS = {"push_t": 5, "xarm_reach": 8, "point_mass": 8}  # m
+TASKS = {"walker": (_walker, motion), "quadruped": (_spot, motion),
+         "push_t": (_push_t, snapshots(SNAPSHOTS["push_t"])), "xarm_reach": (_hand, snapshots(SNAPSHOTS["xarm_reach"])),
+         "point_mass": (lambda env: lambda data: data.qpos, snapshots(SNAPSHOTS["point_mass"]))}
+
+
+def recorded(name, env):
+    """The task with what its feature is made of kept in `info`, ready for training."""
+    return Recorder(env, TASKS[name][0](env))
+
+
+def stream(name, length, window=None, settle=0):
+    """The task's feature for training on episodes of `length` steps. `window` is W, for gaits only."""
+    return Snapshots(SNAPSHOTS[name], length) if name in SNAPSHOTS else Window(window, length, settle)
 
 
 def episodes(name, env, act, key, num_envs, length, push=None, settle=0):
