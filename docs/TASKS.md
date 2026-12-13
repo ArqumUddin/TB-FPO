@@ -145,3 +145,23 @@ A quick check of every component. It is not reported as a result.
 - **Reward:** `1 - min(d / 1.2, 1)`, with `d` the distance to the goal.
 - **Quality, not rewarded:** the side of the pillar, and the distance to the fragile spot.
 - **Features (16):** position at 8 evenly spaced instants.
+
+## When two behaviors count as different
+
+Each entry of the features is divided by its standard deviation over random episodes
+(`configs/feature_scales.json`). Random episodes that end early are left out: 8% of Spot's
+end in a fall, and those few made up to 91% of an entry's variance.
+
+The threshold delta was fixed before any trained policy was compared. It is half the
+distance of the two closest of a few drawn motions that a person would call different.
+
+| Task | Reference motions | Closest pair | delta |
+|---|---|---|---|
+| Walking | feet in turn, feet together | 3.46 | 1.73 |
+| Quadruped | trot, pace, bound | 21.4 | 10.7 |
+| Push-T | block turned clockwise, counterclockwise | 4.38 | 2.19 |
+| xArm7 reaching | left of the posts, right of them, over them | 1.12 | 0.562 |
+| Point mass | left of the pillar, right of it | 1.66 | 0.832 |
+
+Deltas of different tasks cannot be compared, as the random episodes that set the units
+differ. Spot hardly moves under random actions, so its distances are large numbers.

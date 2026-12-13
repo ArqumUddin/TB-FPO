@@ -1,0 +1,6 @@
+# The two thresholds of the census, fixed on 2026-12-13 before any policy was compared.
+tolerance: 0.03  # epsilon, as a share of the top return
+# The smallest distance that counts as a change of behavior: half the distance of the two
+# closest reference motions of the task (src/tb_fpo/references.py), in the units of
+# feature_scales.json. A policy whose spread is above half of it has no single behavior.
+delta: {walker: 1.73, quadruped: 10.7, push_t: 2.19, xarm_reach: 0.562, point_mass: 0.832}
