@@ -1728,10 +1728,12 @@ that the reward omits.
   that produced scooting and walking at similar return. Upright walking
   is the hidden target and average torso height is the test. A humanoid
   follows once the walker has results.
-  \item \textbf{Ant.} A four-legged body that can travel upright on its
-  feet or by rolling and tumbling. The hidden target is upright travel,
-  tested by the share of time the torso is upright and the share of
-  ground contact made by the feet.
+  \item \textbf{Quadruped.} Speed tracking on level ground. Without the
+  reward terms that favor a particular gait, trot, pronk and bound are
+  all viable. Gaits are identified from footfall timing. The hidden
+  target is whichever gait scores best on measures absent from the
+  reward, namely energy per distance and push recovery, evaluated for
+  every gait that turns up in the census.
   \item \textbf{Push-T.} The planar task used by \cite{diffusionpolicy}:
   a round pusher slides a T-shaped block onto a target outline, and the
   block can be approached and turned in more than one way. A fragile
@@ -1755,7 +1757,7 @@ reported as a result.
 \subsection{The reward ladder}
 \label{sec:ladder}
 
-The walker and the Ant are each trained under three rewards. The two
+The walker and the quadruped are each trained under three rewards. The two
 manipulation tasks use their standard reward only.
 \begin{description}
   \item[Rung 1, task only.] The tracking or forward-speed term and
