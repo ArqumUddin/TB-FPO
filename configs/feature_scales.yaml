@@ -1,0 +1,12 @@
+# The random episodes that put the entries of every task's feature vector on one scale
+# (Section 4.2 of the proposal). Run once. The result is feature_scales.json beside this
+# file, and everything that compares behaviors reads it from there.
+#
+# Push-T takes more episodes than the rest, as random pushes seldom touch the block.
+seed: 0
+tasks:
+  walker: {rung: 1, episodes: 4096, length: 1000}  # the rung does not matter, no reward is used
+  quadruped: {rung: 1, episodes: 4096, length: 1000}
+  push_t: {episodes: 32768, length: 100}
+  xarm_reach: {episodes: 8192, length: 100}
+  point_mass: {episodes: 8192, length: 100}
