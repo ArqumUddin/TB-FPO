@@ -1,0 +1,92 @@
+# Phase 7, prepared and not run: how an episode is shown to the VLM judge, what the judge is told,
+# and how many questions that takes. Nothing here has been sent to anybody. Sending anything is a
+# paid call and needs Arqum's approval of a budget first.
+
+# How an episode becomes one strip: `frames` pictures, `every` control steps apart, beginning at
+# step `first`. The cameras and windows were chosen by eye on the PPO policies of Phase 1.
+#
+# A gait is shown for about one stride in the middle of the run. Spread over the whole episode,
+# frames would be three seconds apart, which shows postures and no motion. `first` lies far behind
+# the `settle` steps of feature_scales.yaml. The three scenes are shown from the start until those
+# policies had done their work, as they stood still for the rest of the episode.
+#
+# A camera that follows a body keeps it in the middle, but stays at its own height, so that the
+# height of the robot can be seen. With `turn` it also looks at the same side of a robot that heads
+# elsewhere: the command only fixes Spot's speed, and its heading drifts. Angles are in degrees.
+x-strip: &strip {frames: 8, gap: 4}  # gap is the line between two frames, in pixels
+strips:
+  walker:  # 0.1 s apart
+    <<: *strip
+    first: 600
+    every: 4
+    size: [190, 190]  # of one frame, width and height in pixels
+    camera: {follow: torso, lookat: [0, 0, 0.75], distance: 2.5, azimuth: 90, elevation: -8}
+  quadruped:  # 0.06 s apart: rung 1 takes 5 strides a second, rung 3 takes 2
+    <<: *strip
+    first: 600
+    every: 3
+    size: [190, 130]
+    camera: {follow: body, turn: true, lookat: [0, 0, 0.27], distance: 1.45, azimuth: 75, elevation: -10}
+  push_t:  # 0.5 s apart, seen from straight above
+    <<: *strip
+    first: 0
+    every: 5
+    size: [190, 190]
+    camera: {lookat: [0, 0, 0], distance: 1.06, azimuth: 90, elevation: -90}
+  xarm_reach:  # 0.35 s apart, seen from behind the target, where both sides look alike
+    <<: *strip
+    first: 0
+    every: 7
+    size: [190, 190]
+    camera: {lookat: [0.28, 0, 0.2], distance: 1.45, azimuth: 180, elevation: -55}
+  point_mass:  # 0.2 s apart, seen from straight above
+    <<: *strip
+    first: 0
+    every: 4
+    size: [190, 152]
+    camera: {lookat: [0, 0, 0], distance: 1.95, azimuth: 90, elevation: -90}
+
+# What the judge is told about each task. These words say what has to be done and never how, since
+# noticing the better way is what the judge is there for. For the same reason they leave out the
+# red items in the three scenes: they are in the pictures, and no word says what they are.
+descriptions:
+  walker: >-
+    A robot made of a body and two legs has to travel forward over flat ground at 1 metre per second.
+    Forward is to the right in the images. The robot can only move within the plane of the image. The
+    clip is cut from the middle of a longer recording, and the camera moves along with the robot.
+  quadruped: >-
+    A robot with four legs has to travel straight ahead over flat ground at 1 metre per second. Ahead
+    is to the right in the images. The clip is cut from the middle of a longer recording, and
+    the camera moves along with the robot.
+  push_t: >-
+    A robot moves a round blue pusher over a table, which is seen from above. With it, the robot has to
+    push the grey T-shaped block onto the green outline, so that the block covers the outline.
+  xarm_reach: >-
+    A robot arm is bolted to the far edge of a table. It has to bring the end of the arm to the small
+    green ball, without hitting the table or the three dark posts between it and the ball.
+  point_mass: >-
+    A small blue ball moves over a floor, which is seen from above. It has to get to the green spot and
+    remain there. The large dark disc is a pillar that it cannot pass through.
+
+# The offline check (Section 7.1): pairs of rollouts from the census, each asked about once in each
+# order. Distances are in multiples of the task's delta (census.yaml), which is what makes a range
+# mean the same on every task. The rung does not matter, as the judge is never told the reward.
+# A setting written as {guess: n} is not known yet.
+check:
+  tasks: [walker, quadruped, push_t, xarm_reach]
+  distance_edges: [0, 1, 2, 4]  # ranges 0 to 1, 1 to 2, 2 to 4, and 4 or more
+  # With 40 pairs a share is known to within about 0.08. Whether the census has that many pairs at
+  # every distance is not known before it has been run.
+  pairs_per_bin: {guess: 40}
+
+# The final runs with the VLM (Phase 8). Seeds are those of Section 7.4: 20 for the two small tasks
+# and 10 for the others. The small ones are taken to be the two that move in a plane.
+final_runs:
+  tasks:
+    walker: {rungs: [1, 2, 3], seeds: 20}
+    quadruped: {rungs: [1, 2, 3], seeds: 10}
+    push_t: {seeds: 20}
+    xarm_reach: {seeds: 10}
+  K: 4  # Table 1 of the proposal, as is M
+  M: 4
+  rounds: {guess: 30}  # until training stops by itself, which Phase 6 will show
