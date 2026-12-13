@@ -1,0 +1,26 @@
+<mujoco model="two-route point mass">
+  <include file="common.xml"/>
+  <!-- Lengths in metres. The line y = 0 is the mirror axis. -->
+  <option timestep="0.01" gravity="0 0 0" integrator="implicitfast"/>
+  <default>
+    <!-- Only what opts in collides: the mass and the pillar. -->
+    <geom contype="0" conaffinity="0"/>
+  </default>
+  <worldbody>
+    <light pos="0 0 3" dir=".2 .2 -1" directional="true" castshadow="false" diffuse=".4 .4 .4" specular="0 0 0"/>
+    <camera name="scene" pos="0 0 2.2"/>
+    <geom name="ground" type="plane" size="1 .8 .1" material="floor"/>
+    <geom name="pillar" type="cylinder" size=".25 .05" pos="0 0 .05" material="obstacle" contype="1" conaffinity="1"/>
+    <geom name="goal" type="cylinder" size=".05 .001" pos=".6 0 .001" material="goal"/>
+    <geom name="fragile" type="cylinder" size=".08 .002" pos="0 -.42 .002" material="fragile"/>
+    <body name="mass" pos="0 0 .05">
+      <joint name="x" type="slide" axis="1 0 0" range="-.95 .95" limited="true"/>
+      <joint name="y" type="slide" axis="0 1 0" range="-.75 .75" limited="true"/>
+      <geom name="mass" type="sphere" size=".03" mass="1" friction="0" condim="1" material="mover" contype="1" conaffinity="1"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity joint="x" kv="20" ctrlrange="-1 1"/>
+    <velocity joint="y" kv="20" ctrlrange="-1 1"/>
+  </actuator>
+</mujoco>

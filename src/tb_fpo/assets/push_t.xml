@@ -1,0 +1,41 @@
+<mujoco model="push-t">
+  <include file="common.xml"/>
+  <!-- The T and pusher of Diffusion Policy at the size ManiSkill uses: 30 pixels
+       there are 0.05 m here. The line x = 0 is the mirror axis. The block's frame
+       sits at its center of mass, with the bar at the top and the stem below. -->
+  <option timestep="0.01" gravity="0 0 0" integrator="implicitfast"/>
+  <default>
+    <geom contype="0" conaffinity="0"/>
+  </default>
+  <worldbody>
+    <light pos="0 0 3" dir=".2 .2 -1" directional="true" castshadow="false" diffuse=".4 .4 .4" specular="0 0 0"/>
+    <camera name="scene" pos="0 0 1.25"/>
+    <geom name="table" type="plane" size=".4267 .4267 .1" material="table"/>
+    <body name="outline" pos="0 .12 .0005">
+      <geom name="goal" type="box" size=".1 .025 .0005" pos="0 .042857 0" material="goal"/>
+      <geom name="goal_stem" type="box" size=".025 .075 .0005" pos="0 -.057143 0" material="goal"/>
+    </body>
+    <geom name="fragile" type="box" size=".1133 .4267 .0005" pos=".3133 0 .0008" material="fragile"/>
+    <body name="pusher" pos="0 0 .02">
+      <joint name="pusher_x" type="slide" axis="1 0 0" range="-.4 .4" limited="true"/>
+      <joint name="pusher_y" type="slide" axis="0 1 0" range="-.4 .4" limited="true"/>
+      <geom name="pusher" type="sphere" size=".025" mass="1" material="mover" contype="1" conaffinity="2"/>
+      <geom type="cylinder" size=".025 .02" mass="0" material="mover"/>
+    </body>
+    <body name="block" pos="0 0 .02">
+      <!-- The original block stops the moment it is no longer pushed. Drag does that
+           here. The turning drag is the sliding drag times the squared radius of
+           gyration, as for a pad dragged over its whole footprint. -->
+      <inertial pos="0 0 0" mass=".1" diaginertia=".000533 .000533 .000533"/>
+      <joint name="block_x" type="slide" axis="1 0 0" range="-.35 .35" limited="true" damping="5"/>
+      <joint name="block_y" type="slide" axis="0 1 0" range="-.35 .35" limited="true" damping="5"/>
+      <joint name="block_angle" type="hinge" axis="0 0 1" damping=".0267"/>
+      <geom name="bar" type="box" size=".1 .025 .02" pos="0 .042857 0" material="block" contype="2" conaffinity="1"/>
+      <geom name="stem" type="box" size=".025 .075 .02" pos="0 -.057143 0" material="block" contype="2" conaffinity="1"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <position joint="pusher_x" kp="400" kv="40"/>
+    <position joint="pusher_y" kp="400" kv="40"/>
+  </actuator>
+</mujoco>

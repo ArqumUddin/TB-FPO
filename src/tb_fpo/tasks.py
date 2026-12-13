@@ -1,4 +1,4 @@
-"""The walker and the quadruped on the three rungs of the reward ladder.
+"""Every task by name, and the two robots on the three rungs of the reward ladder.
 
 docs/TASKS.md lists every term and coefficient. They were fixed before any run and
 are never adjusted.
@@ -10,7 +10,7 @@ from mujoco_playground._src import mjx_env
 from mujoco_playground._src.dm_control_suite import walker
 from mujoco_playground._src.locomotion.spot import joystick
 
-from tb_fpo import envs
+from tb_fpo import envs, scenes
 
 WALKER_SPEED = walker.WALK_SPEED
 # The most each penalty can take from a reward whose maximum is 1 per step.
@@ -67,10 +67,15 @@ class Spot(joystick.Joystick):
         return jnp.array(SPOT_COMMAND)
 
 
-_TASKS = {"walker": Walker, "quadruped": Spot}
+_LADDER = {"walker": Walker, "quadruped": Spot}
+_SCENES = {"point_mass": scenes.PointMass, "push_t": scenes.PushT, "xarm_reach": scenes.XArmReach}
 
 
-def load(name, rung, impl="warp"):
+def load(name, rung=None, impl="warp"):
+    if name in _SCENES:
+        if rung is not None:
+            raise ValueError(f"{name} has one standard reward and no rung")
+        return envs.quiet(_SCENES[name](impl))
     if rung not in (1, 2, 3):
         raise ValueError(f"rung must be 1, 2 or 3, not {rung}")
-    return envs.quiet(_TASKS[name](rung, {"impl": impl}))
+    return envs.quiet(_LADDER[name](rung, {"impl": impl}))

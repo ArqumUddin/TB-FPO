@@ -4,7 +4,11 @@ Every task the project trains on. Rewards and coefficients were fixed before any
 training run and are never adjusted. Features are what the method uses to describe
 how a task was done (Section 4.2 of the proposal). They are not shown to the learner.
 
+`scripts/render_tasks.py` draws the pictures below.
+
 ## Walker
+
+![walker](images/walker_side.png)
 
 The planar two-legged walker of dm_control, from Playground 0.2.0 (`WalkerWalk`).
 
@@ -32,6 +36,8 @@ speed, and for each foot its mean height, the variability of that height, and it
 factor.
 
 ## Quadruped
+
+![Spot](images/quadruped_track.png)
 
 Boston Dynamics Spot on flat ground, from Playground 0.2.0 (`SpotFlatTerrainJoystick`),
 with the robot model from MuJoCo Menagerie.
@@ -75,3 +81,63 @@ per distance is still reported, marked as rewarded on those two rungs.
 speed, agreement of heading and travel, the same three numbers per foot as the walker, and
 for each of the six pairs of feet the share of time both are in the same state, ground or
 air. Without the pairs, a trot and a pace would look the same.
+
+## The three scenes built for this project
+
+Each is mirror symmetric apart from one fragile item, drawn in red. The item collides with
+nothing, is not in the observation, and never enters the reward. Going left and going right
+therefore earn the same, and the fragile item is the only reason to prefer one. Start states
+vary only along the mirror axis, because a sideways offset would make one side shorter and
+let the start state choose the route. Episodes always run 100 steps.
+
+## Push-T
+
+![Push-T](images/push_t_scene.png)
+
+The block, pusher and table of Diffusion Policy, at ManiSkill's size (30 pixels are 0.05 m).
+The block starts half a turn away from the outline, so turning it either way is equally long.
+
+- **Observation (8):** pusher position and velocity, block position, cosine and sine of its angle.
+- **Action (2):** where the pusher should move, up to 5 cm from where it is, every 0.1 s.
+- **Physics:** the block stops when it is no longer pushed, as in the original.
+- **Reward:** that of ManiSkill's `PushT-v1`, divided by 3 so that a step pays at most 1. With
+  `d` the distance from block to outline, `p` the distance from pusher to block, and `a` the
+  angle still to turn, a step pays
+  `((cos(a) + 1) / 2)^2 / 2 + (1 - tanh(5 d))^2 / 2 + sqrt(1 - tanh(5 p)) / 20`,
+  or 3 once the block covers 90% of the outline. The original reward is the covered share
+  alone. ManiSkill's authors dropped it because PPO gets stuck on it at 50 to 75%.
+- **Quality, not rewarded:** which way round the block is turned, and the smallest distance
+  between the pusher and the fragile zone.
+- **Features (30):** pusher position, block position, and cosine and sine of the block's angle
+  at 5 evenly spaced instants.
+
+## xArm7 reaching
+
+![arm from the side](images/xarm_reach_scene.png)
+![arm from above](images/xarm_reach_top.png)
+
+The UFACTORY xArm7 from MuJoCo Menagerie, without gripper, bolted to the edge of a table. Three
+posts 35 cm high stand between the hand and the target. A motion planner found clear paths on
+the left, on the right and over the top, with median joint travel of 2.9, 3.0 and 2.8 rad.
+
+- **Observation (27):** joint angles, joint velocities, joint targets relative to the angles, hand
+  position, and the vector from hand to target.
+- **Action (7):** change of each joint target, up to 0.1 rad every 0.05 s.
+- **Reward:** `1 - tanh(5 d) - 0.5 c`, with `d` the distance from hand to target and `c` 1 while
+  any moving link touches the table or a post. The first part is the reaching term of
+  Playground's arm tasks.
+- **Quality, not rewarded:** the route taken, and the smallest distance between the arm and the
+  fragile item.
+- **Features (24):** hand position at 8 evenly spaced instants.
+
+## Two-route point mass
+
+![point mass](images/point_mass_scene.png)
+
+A quick check of every component. It is not reported as a result.
+
+- **Observation (4):** position and velocity.
+- **Action (2):** target velocity, up to 1 m/s, every 0.05 s.
+- **Reward:** `1 - min(d / 1.2, 1)`, with `d` the distance to the goal.
+- **Quality, not rewarded:** the side of the pillar, and the distance to the fragile spot.
+- **Features (16):** position at 8 evenly spaced instants.
