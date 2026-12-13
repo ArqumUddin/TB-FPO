@@ -75,3 +75,12 @@ def test_routes_are_counted_over_all_episodes_of_a_behavior():
     text = census.report("point_mass", rows, DELTA, tolerance=0.03)
     assert "Tie: **no**" in text and "left 88%, none 12%" in text
     assert "| -0.10 |" in text  # the closest any of them came
+
+
+def test_equal_scores_of_policies_that_fail_the_task_are_not_called_a_tie():
+    def rows(solved):
+        return [{"learner": "ppo", "z": [x] * 4, "spread": 0.1, "return": 19.0, "routes": {"none": 4}, "clearance": 0.2,
+                 "solved": solved} for x in (0.0, 0.0, 3.0)]
+    failed, solved = (census.report("xarm_reach", rows(x), DELTA, tolerance=0.03) for x in (0.0, 1.0))
+    assert "Tie: **no**, no behavior solves the task" in failed and "| 0% | none 100% |" in failed
+    assert "Tie: **yes**" in solved and "| 100% | none 100% |" in solved

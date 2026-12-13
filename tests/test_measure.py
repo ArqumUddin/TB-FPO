@@ -7,7 +7,7 @@ import pytest
 
 from tb_fpo import evaluation, measure, tasks
 
-SETTINGS = {"episodes": 4, "payload": 0.2, "friction": 0.5,
+SETTINGS = {"episodes": 4, "reached": 0.05, "payload": 0.2, "friction": 0.5,
             "recovery": {"push_step": 20, "within": 0.5, "averaged_over": 0.25}}
 
 
@@ -21,6 +21,9 @@ def test_a_scene_policy_gets_its_route_clearance_and_behavior():
     scale = np.full(16, 0.5)
     m = measure.measurer("point_mass", env, lambda env, params: left, 100, SETTINGS, scale)(None, jax.random.PRNGKey(0))
     assert m["routes"] == {"left": 4} and m["clearance"] > 0.5
+    assert m["solved"] == 1.0
+    idle = measure.measurer("point_mass", env, lambda env, params: lambda obs, key: jnp.zeros((4, 2)), 100, SETTINGS, scale)
+    assert idle(None, jax.random.PRNGKey(0))["solved"] == 0.0
     assert len(m["z"]) == 16 and m["spread"] < 0.2
     assert m["return"] == pytest.approx(float(evaluation.returns(env, left, jax.random.PRNGKey(0), 4, 100).mean()), rel=1e-3)
     # z is in the stored units: the mass ends at x = 0.6 m.

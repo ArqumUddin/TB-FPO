@@ -66,6 +66,7 @@ def report(title, rows, delta, tolerance):
     quality = [(k, label, form) for k, label, form in _QUALITY if k in rows[0]]
     routes = "routes" in rows[0]
     header = ["Behavior", *learners, "Mean return", *(label for _, label, _ in quality)]
+    header += ["Solved"] if "solved" in rows[0] else []
     header += ["Routes", "Closest to the fragile item (m)"] if routes else []
 
     def line(name, members):
@@ -75,13 +76,19 @@ def report(title, rows, delta, tolerance):
             cells.append(f"{100 * n / of:.0f}% ({n} of {of})")
         cells.append(f"{np.mean([r['return'] for r in chosen]):.1f}")
         cells += [f"{np.nanmean([r[k] for r in chosen]):{form}}" for k, _, form in quality]
+        cells += [f"{100 * np.mean([r['solved'] for r in chosen]):.0f}%"] if "solved" in rows[0] else []
         cells += [_routes(chosen), f"{min(r['clearance'] for r in chosen):.2f}"] if routes else []
         return "| " + " | ".join(cells) + " |"
 
     grouped = [i for c in result.clusters for i in c.members]
     mixed = [i for i in range(len(rows)) if i not in grouped]
     names = [string.ascii_uppercase[i] if i < 26 else f"#{i + 1}" for i in range(len(result.clusters))]
-    lines = [f"### {title}", "", f"Tie: **{'yes' if result.tie else 'no'}**", "",
+    verdict = f"Tie: **{'yes' if result.tie else 'no'}**"
+    # Policies that all get stuck in the same trap also earn the same. The choice
+    # between them is of no interest.
+    if all(r.get("solved", 1) < 0.5 for r in rows):
+        verdict = "Tie: **no**, no behavior solves the task"
+    lines = [f"### {title}", "", verdict, "",
              "| " + " | ".join(header) + " |", "|---" * len(header) + "|",
              *(line(name, c.members) for name, c in zip(names, result.clusters))]
     return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + [""])

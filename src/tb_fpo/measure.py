@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tb_fpo import evaluation, features, quality
+from tb_fpo import evaluation, features, quality, scenes
 
 ROBOTS = ("walker", "quadruped")
 
@@ -14,6 +14,15 @@ ROBOTS = ("walker", "quadruped")
 def power(data):
     """Watts over all joints. Braking costs effort too, so it does not count as negative."""
     return jnp.abs(data.qfrc_actuator * data.qvel).sum(axis=-1)
+
+
+def _solved(name, env, reached):
+    """Whether the state an episode ends in counts as having done the task."""
+    if name == "push_t":
+        return lambda d: env.coverage(d) >= scenes.PUSH_T_SUCCESS
+    if name == "xarm_reach":
+        return lambda d: jnp.linalg.norm(env._to_target(d)) <= reached
+    return lambda d: jnp.linalg.norm(d.qpos - jnp.array(scenes.POINT_MASS_GOAL)) <= reached
 
 
 def _forward_speed(name, env):
@@ -32,7 +41,8 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
     record, summarize = features.TASKS[name]
     g_of = record(env)
     forward = _forward_speed(name, env) if robot else None
-    extra = (lambda d: (power(d), forward(d))) if robot else (lambda d: d.qpos)
+    solved = None if robot else _solved(name, env, settings["reached"])
+    extra = (lambda d: (power(d), forward(d))) if robot else (lambda d: (d.qpos, solved(d)))
 
     @jax.jit
     def plain(params, key):
@@ -60,8 +70,10 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
         z, spread = features.behavior(psi / scale)
         result = {"return": float(returns.mean()), "z": np.asarray(z).tolist(), "spread": float(spread)}
         if not robot:
-            routes, clearance = quality.route_and_clearance(name, env, np.asarray(more))
-            return {**result, "routes": dict(collections.Counter(routes)), "clearance": float(clearance.min())}
+            qpos, done = map(np.asarray, more)
+            routes, clearance = quality.route_and_clearance(name, env, qpos)
+            return {**result, "solved": float(done[-1].mean()), "routes": dict(collections.Counter(routes)),
+                    "clearance": float(clearance.min())}
         result["energy_per_distance"] = float(quality.energy_per_distance(*more, alive, env.dt))
         result.update({label: float(score(params, key).mean()) for label, score in changes.items()})
         alive, speed = pushed(params, key)

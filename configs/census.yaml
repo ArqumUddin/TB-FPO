@@ -17,6 +17,7 @@ delta: {walker: 1.66, quadruped: 9.57, push_t: 2.19, xarm_reach: 0.562, point_ma
 episodes: 64
 friction: 0.5  # times the normal one, as in phase_1.yaml
 payload: 0.2  # extra weight on the torso, as a share of the robot's mass
+reached: 0.05  # m from the target at the end, to count the arm's task or the point mass's as solved
 recovery:
   push_step: 400
   within: 2.0  # s, to be back at 80% of the old speed
