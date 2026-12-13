@@ -7,6 +7,7 @@ import itertools
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tb_fpo import evaluation
 
@@ -101,3 +102,37 @@ def episodes(name, env, act, key, num_envs, length, push=None):
     measure, summarize = TASKS[name]
     reward, alive, g = evaluation.rollout(env, act, key, num_envs, length, push, measure(env))
     return (reward * alive).sum(axis=0), jax.vmap(summarize, in_axes=1)(g, alive)
+
+
+def random_episodes(name, env, key, num_envs, length, batch=2048):
+    """Unscaled psi of episodes in which every action is drawn evenly from its range.
+
+    Episodes that end early are left out. Few of Spot's do, but a fall is so unlike the
+    rest that those few made up to 91% of an entry's variance.
+    """
+    measure, summarize = TASKS[name]
+
+    def run(key, n):
+        act = lambda obs, key: jax.random.uniform(key, (n, env.action_size), minval=-1, maxval=1)
+        _, alive, g = evaluation.rollout(env, act, key, n, length, record=measure(env))
+        return jax.vmap(summarize, in_axes=1)(g, alive), alive[-1] > 0
+
+    # In batches, as all robots share one contact buffer of limited size.
+    sizes = [min(batch, num_envs - start) for start in range(0, num_envs, batch)]
+    run, rows = jax.jit(run, static_argnums=1), []
+    for key, n in zip(jax.random.split(key, len(sizes)), sizes):
+        psi, finished = run(key, n)
+        rows.append(np.asarray(psi)[np.asarray(finished)])
+    return np.concatenate(rows)
+
+
+def scales(name, env, key, num_envs, length):
+    """What every entry of psi is divided by: its standard deviation over random rollouts.
+
+    Meant to be measured once per task and stored. Measured again on other rollouts, it
+    would shift every distance, and delta with it.
+    """
+    deviation = random_episodes(name, env, key, num_envs, length).std(axis=0)
+    if not deviation.all():
+        raise ValueError(f"{name}: entry {int(np.flatnonzero(deviation == 0)[0])} never changes")
+    return deviation

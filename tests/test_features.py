@@ -92,3 +92,30 @@ def test_recording_does_not_change_the_returns():
     # walker soon amplifies that on a GPU.
     plain = evaluation.returns(env, act, key, 3, 10)
     np.testing.assert_allclose(features.episodes("walker", env, act, key, 3, 10)[0], plain, rtol=1e-3)
+
+
+def test_random_rollouts_have_unit_variance_after_rescaling():
+    env, key = tasks.load("point_mass"), jax.random.PRNGKey(0)
+    scale = features.scales("point_mass", env, key, num_envs=64, length=100)
+    again = features.random_episodes("point_mass", env, key, num_envs=64, length=100)
+    np.testing.assert_allclose(np.std(again / scale, axis=0), 1.0, rtol=1e-3)
+
+
+def test_an_entry_that_random_rollouts_never_change_is_refused(monkeypatch):
+    # Dividing by 0 would make it the only entry that counts.
+    stuck = jnp.stack([jnp.arange(8.0), jnp.ones(8)], axis=1)
+    monkeypatch.setattr(features, "random_episodes", lambda *args: stuck)
+    with pytest.raises(ValueError, match="entry 1"):
+        features.scales("point_mass", None, None, 8, 100)
+
+
+def test_random_rollouts_that_end_early_do_not_set_the_scale():
+    # A few of Spot's random episodes end in a fall, and those few would otherwise
+    # make up most of the variance.
+    env = tasks.load("quadruped", 1)
+    key = jax.random.PRNGKey(0)
+    act = lambda obs, key: jax.random.uniform(key, (256, env.action_size), minval=-1, maxval=1)
+    alive = evaluation.rollout(env, act, jax.random.split(key, 1)[0], 256, 300)[1]
+    finished = int((alive[-1] > 0).sum())
+    assert 0 < finished < 256
+    assert len(features.random_episodes("quadruped", env, key, 256, 300)) == finished
