@@ -1,7 +1,10 @@
 # Checks our FPO++ against FPO's published average on ten Playground tasks:
 # 759.3 +- 45.3 (arXiv:2507.21053, Table 1). No FPO++ result on Playground has
-# been published. Everything here is the FPO authors' setting for that table,
-# except the objective and its limits, which are the FPO++ authors'.
+# been published. The simulator budget, networks, discounts and reward scale are the
+# FPO authors' for that table. The objective, its limits, the learning rate and the
+# update schedule are the FPO++ authors': 24 steps from 4096 robots per round, 4
+# minibatches, 16 passes. FPO's own schedule gives only 61 rounds in this budget.
+# FPO++ limits how far the policy moves in a round, so it averaged 484 that way.
 tasks: [BallInCup, CartpoleBalance, CheetahRun, FingerSpin, FingerTurnEasy,
         FingerTurnHard, FishSwim, PointMass, ReacherEasy, ReacherHard]
 seeds: [0, 1, 2, 3, 4]
@@ -11,16 +14,16 @@ learner:
   critic_hidden: [256, 256, 256, 256, 256]
   limits: {clip: 0.05, loss: 20.0, log_ratio: 10.0}
   num_pairs: 8
-  learning_rate: 0.0003
+  learning_rate: 0.0001
   max_grad_norm: 1.0
   discount: 0.995
   gae_lambda: 0.95
   reward_scaling: 10.0
   value_coef: 0.25
-  num_envs: 2048
-  unroll_length: 30
+  num_envs: 4096
+  unroll_length: 24
   batch_size: 1024
-  num_minibatches: 32
+  num_minibatches: 4
   num_updates: 16
   num_timesteps: 60000000
   num_evals: 10
