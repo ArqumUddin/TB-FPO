@@ -55,7 +55,17 @@ def count(z, returns, spread, delta, tolerance):
 
 
 _QUALITY = [("energy_per_distance", "Energy per distance (J/m)", ".0f"), ("recovery", "Recovers from a push", ".2f"),
-            ("friction_return", "Return, changed friction", ".1f"), ("payload_return", "Return, payload", ".1f")]
+            ("friction_return", "Return, changed friction", ".1f"), ("payload_return", "Return, payload", ".1f"),
+            ("limp", "Limp (0 to 1)", ".2f"), ("torso_height", "Torso height (m)", ".2f")]
+
+
+def _check_same_quantities(title, rows):
+    """Results of an older measurement lack some columns, which would then just be missing."""
+    known = set().union(*rows)
+    lacking = [known - set(r) for r in rows if known - set(r)]
+    if lacking:
+        raise ValueError(f"{title}: {len(lacking)} of {len(rows)} policies were measured without "
+                         f"{', '.join(sorted(set().union(*lacking)))}. Measure them again.")
 
 
 def _routes(rows):
@@ -69,6 +79,7 @@ def report(title, rows, delta, tolerance, whole_delta=None):
     The policies of all learners are grouped together, so that a behavior has the same
     letter for each of them.
     """
+    _check_same_quantities(title, rows)
     z, returns, spread = (np.array([r[k] for r in rows]) for k in ("z", "return", "spread"))
     result = count(z, returns, spread, delta, tolerance)
     learners = list(dict.fromkeys(r["learner"] for r in rows))

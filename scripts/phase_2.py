@@ -17,11 +17,18 @@ def policies(directory):
     return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
 
 
+def is_measured(run_dir, task, whole):
+    """Whether a policy has a result with everything in it that is measured today."""
+    path = run_dir / "measure.json"
+    return path.exists() and measure.quantities(task, whole) <= json.loads(path.read_text()).keys()
+
+
 def measure_missing(config, plan, directory, scales, settle, whole_scales):
-    """Writes measure.json next to every finished policy that has none."""
+    """Writes measure.json next to every finished policy that has none, or one from before
+    something was added to the measurement."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
-        if job.seed < config["seeds"] and not (run_dir / "measure.json").exists():
+        if job.seed < config["seeds"] and not is_measured(run_dir, job.task, job.task in whole_scales):
             cells.setdefault(job[:3], []).append(run_dir)
     key = jax.random.PRNGKey(config["start_seed"])
     for (task, rung, learner), run_dirs in cells.items():

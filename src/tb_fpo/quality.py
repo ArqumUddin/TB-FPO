@@ -1,9 +1,9 @@
 """Quality measures that no reward on any rung contains, except where docs/TASKS.md
 says that rungs 2 and 3 pay for energy.
 
-Walker and quadruped: energy per distance, recovery from one push, and return with a
-payload or changed friction. Scenes: the route taken and the smallest distance to the
-fragile item.
+Walker and quadruped: energy per distance, recovery from one push, return with a
+payload or changed friction, and how unevenly the feet are used. Scenes: the route taken
+and the smallest distance to the fragile item.
 """
 
 import copy
@@ -31,6 +31,56 @@ def recovered(speed, alive, push_step, window, second):
     end = push_step + window
     after = speed[end - second : end].mean(axis=0)
     return ((after >= 0.8 * before) & (alive[end - 1] > 0)).astype(float)
+
+
+def _over_episodes(gap, steps):
+    """One number from one per episode and pair of feet. Every step that counts weighs the same."""
+    known = ~jnp.isnan(gap)
+    weight = steps[:, None] * known
+    # Without a single known gap this is 0 / 0. That has to stay: a missing measurement
+    # must not look like an even gait.
+    return (jnp.where(known, gap, 0.0) * weight).sum() / weight.sum()
+
+
+def limp(down, lift, ahead, alive, settle, stride, foot):
+    """How unevenly the two feet of a pair are used: 0 is an even gait, 1 is hopping on one leg.
+
+    `down` (1 on the ground, else 0), `lift` (m above the ground) and `ahead` (m along the
+    robot's forward direction) have the shape (steps, episodes, pairs, 2), with the right
+    foot first. `stride` is a number of steps that is sure to hold one whole stride. The
+    first `settle` steps are left out. `foot` is the length of a foot in metres.
+
+    Each gap is taken per episode, since a policy that limps on either leg by turns would
+    look even on average.
+    """
+    down, lift, ahead, alive = (jnp.asarray(x)[settle:] for x in (down, lift, ahead, alive))
+    steps, on = alive.sum(axis=0), alive[..., None, None]
+    duty = (down * on).sum(axis=0) / on.sum(axis=0)
+    # Feet are never exactly level in a simulator. Without the length of a foot as the
+    # limit, a bound in which one foot always lands a little ahead would count as a limp.
+    apart = ahead[..., 0] - ahead[..., 1]
+    side = jnp.where(jnp.abs(apart) < foot, 0.0, jnp.sign(apart))
+    # The mean side is 2 * share - 1, and counts level feet half to each.
+    lead = (side * on[..., 0]).sum(axis=0) / on[..., 0].sum(axis=0)
+
+    # The highest point of a whole episode would be that of one stumble, so it is taken
+    # in one stretch after the other, and the median of those counts. Stretches of fixed
+    # length, and not from landing to landing, as a foot that is held up never lands and
+    # one that drags can touch the ground several times in a stride.
+    count = len(alive) // stride
+    cut = lambda x: x[: count * stride].reshape(count, stride, *x.shape[1:])
+    # A foot on the ground is not lifted. Contact is soft, so its height is not quite 0.
+    peaks = (cut(lift) * (1 - cut(down))).max(axis=1)
+    whole = cut(alive).min(axis=1) > 0
+    peaks = jnp.where(whole[..., None, None], peaks, jnp.nan)
+    peak = jnp.nanmedian(peaks, axis=0) if count else jnp.full(duty.shape, jnp.nan)
+    higher, gap = peak.max(axis=-1), jnp.abs(peak[..., 0] - peak[..., 1])
+    share = jnp.where(higher == 0, 0.0, gap / higher)  # 0 if neither foot leaves the ground
+
+    gaps = {"duty_gap": jnp.abs(duty[..., 0] - duty[..., 1]), "lift_gap": gap, "lift_gap_share": share,
+            "lead_gap": jnp.abs(lead)}
+    gaps = {name: _over_episodes(value, steps) for name, value in gaps.items()}
+    return {**gaps, "limp": (gaps["duty_gap"] + gaps["lift_gap_share"] + gaps["lead_gap"]) / 3}
 
 
 def with_payload(env, share):

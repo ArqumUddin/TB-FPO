@@ -24,6 +24,7 @@ episodes: 64
 friction: 0.5  # times the normal one, as in phase_1.yaml
 payload: 0.2  # extra weight on the torso, as a share of the robot's mass
 reached: 0.05  # m from the target at the end, to count the arm's task or the point mass's as solved
+stride: 1.2  # s, sure to hold one whole stride: foot lift is the highest point in each such stretch
 recovery:
   push_step: 400
   within: 2.0  # s, to be back at 80% of the old speed

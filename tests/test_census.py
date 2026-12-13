@@ -1,9 +1,14 @@
 """Final policies are grouped by behavior, and a tie is read off the groups."""
 
+import importlib.util
+import json
+
 import numpy as np
 import pytest
+import yaml
 
-from tb_fpo import census
+from tb_fpo import census, measure
+from tb_fpo.runlog import REPO
 
 DELTA = 1.0
 
@@ -106,3 +111,50 @@ def test_the_report_also_says_what_the_first_measurement_would_have_found():
     text = census.report("walker, rung 3", rows, DELTA, tolerance=0.03, whole_delta=DELTA)
     assert "Tie: **yes**" in text
     assert "With the first steps included: no tie, 0 behaviors, 100% of policies with no single behavior." in text
+
+
+def test_the_report_shows_how_much_a_behavior_limps_and_how_high_it_holds_the_torso():
+    rows = [{**r, "limp": limp, "torso_height": 1.2} for limp in (0.1, 0.6) for r in measured("ppo", 0.0, 100.0, 0.5)]
+    text = census.report("walker, rung 3", rows, DELTA, tolerance=0.03)
+    assert "| Limp (0 to 1) | Torso height (m) |" in text and "| 0.35 | 1.20 |" in text
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_policies_measured_in_different_ways_do_not_share_a_table(order):
+    # Whichever comes first, the column must not just be missing.
+    old = measured("ppo", 0.0, 100.0, 0.5, n=3)
+    rows = (old + [{**r, "limp": 0.1} for r in measured("fpopp", 0.0, 100.0, 0.5, n=2)])[::order]
+    with pytest.raises(ValueError, match="walker, rung 3: 3 of 5 policies were measured without limp"):
+        census.report("walker, rung 3", rows, DELTA, tolerance=0.03)
+
+
+def test_the_census_config_says_how_long_a_stride_may_take():
+    config = yaml.safe_load((REPO / "configs/census.yaml").read_text())
+    assert 1.1 < config["stride"] < config["recovery"]["within"]  # the longest one seen took 1.1 s
+
+
+def phase_2():
+    spec = importlib.util.spec_from_file_location("phase_2", REPO / "scripts/phase_2.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_result_that_lacks_a_quantity_is_measured_again(tmp_path, monkeypatch):
+    script = phase_2()
+    full = dict.fromkeys(measure.quantities("walker", whole=True), 0)
+    stored = {"complete": full, "old": {k: v for k, v in full.items() if k != "limp"}, "none": None, "spare": None,
+              "no_whole": {k: v for k, v in full.items() if k != "whole_episode"}}
+    for i, (name, result) in enumerate(stored.items()):
+        (tmp_path / name).mkdir()
+        job = {"task": "walker", "rung": 3, "learner": "ppo", "seed": 99 if name == "spare" else i}
+        (tmp_path / name / "result.json").write_text(json.dumps({"job": job}))
+        if result is not None:
+            (tmp_path / name / "measure.json").write_text(json.dumps(result))
+    monkeypatch.setattr(script.tasks, "load", lambda *args: None)
+    monkeypatch.setattr(script.experiment, "restore", lambda path: path.parent.name)
+    monkeypatch.setattr(script.measure, "measurer", lambda *args: lambda params, key: {**full, "return": params})
+    plan = {"tasks": {"walker": {"learners": {"ppo": {"episode_length": 10}}}}}
+    script.measure_missing({"seeds": 20, "start_seed": 0}, plan, tmp_path, {"walker": 1}, {"walker": 0}, {"walker": 1})
+    after = {p.parent.name: json.loads(p.read_text())["return"] for p in tmp_path.glob("*/measure.json")}
+    assert after == {"complete": 0, "old": "old", "none": "none", "no_whole": "no_whole"}

@@ -86,6 +86,20 @@ speed, agreement of heading and travel, the same three numbers per foot as the w
 for each of the six pairs of feet the share of time both are in the same state, ground or
 air. Without the pairs, a trot and a pace would look the same.
 
+## Limping, measured on both robots
+
+No reward on any rung contains this. It was added on 2026-12-13, after the owner saw a video
+of rung 3 walkers that limp: one leg lifts far too high while the other drags. For the right
+and the left foot of a pair (Spot has two pairs, whose numbers are averaged) it takes three
+gaps: the difference in the share of time on the ground, the difference in how high the foot
+lifts per stride as a share of the higher one, and how far the right foot is from being ahead
+half of the time. Two feet less than one foot length apart count as level: 0.30 m on the
+walker and 0.072 m on Spot, taken from the models. So feet that move together are no limp,
+also if one of them always lands a little ahead. `limp` is the mean of the three. 0 is an even
+gait and 1 is hopping on one leg. An even gait is not the same as an upright one, since
+scooting on the back can be perfectly even. So `limp` has to be read next to the mean torso
+height and tilt, which are measured over the same steps.
+
 ## The three scenes built for this project
 
 Each is mirror symmetric apart from one fragile item, drawn in red. The item collides with
