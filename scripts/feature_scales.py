@@ -24,7 +24,8 @@ def main():
     key, result = jax.random.PRNGKey(config["seed"]), {}
     for name, c in config["tasks"].items():
         env = tasks.load(name, c.get("rung"))
-        result[name] = features.scales(name, env, key, c["episodes"], c["length"]).tolist()
+        result[name] = features.scales(name, env, key, c["episodes"], c["length"],
+                                        c.get("settle", 0)).tolist()
         print(name, [f"{x:.4g}" for x in result[name]], flush=True)
     text = json.dumps(result, indent=1)
     (run_dir / "result.json").write_text(text)

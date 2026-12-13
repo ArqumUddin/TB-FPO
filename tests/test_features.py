@@ -119,3 +119,22 @@ def test_random_rollouts_that_end_early_do_not_set_the_scale():
     finished = int((alive[-1] > 0).sum())
     assert 0 < finished < 256
     assert len(features.random_episodes("quadruped", env, key, 256, 300)) == finished
+
+
+def test_how_an_episode_began_does_not_count_once_the_robot_has_settled():
+    g = gait(TROT)
+    fallen = {**g, "height": g["height"].at[:60].set(0.1)}
+    with_start = features.motion(fallen, ALIVE), features.motion(g, ALIVE)
+    assert np.abs(np.asarray(with_start[0] - with_start[1])).max() > 0.05
+    np.testing.assert_allclose(features.motion(fallen, ALIVE, settle=60), features.motion(g, ALIVE, settle=60), atol=1e-6)
+
+
+def test_an_episode_that_ends_before_the_robot_settles_shows_no_behavior():
+    psi = jnp.stack([features.motion(gait(TROT), ALIVE.at[n:].set(0.0), settle=60) for n in (200, 150, 40)])
+    assert np.isnan(psi[2]).any()
+    z, spread = features.behavior(psi)
+    np.testing.assert_allclose(z, psi[:2].mean(axis=0), atol=1e-6)
+    assert float(spread) < 0.1
+    # With no episode left there is no behavior, so it can never join a cluster.
+    z, spread = features.behavior(psi[2:])
+    assert np.isinf(spread) and np.isfinite(z).all()

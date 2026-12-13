@@ -21,7 +21,7 @@ def _forward_speed(name, env):
     return lambda data: record(data)["speed"][0]
 
 
-def measurer(name, env, make_act, length, settings, scale, push=None):
+def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
     """Compiles the measurements of one task once. Returns `measure(params, key)`.
 
     `make_act(env, params)` gives the policy for a task, also for one whose robot was
@@ -38,7 +38,7 @@ def measurer(name, env, make_act, length, settings, scale, push=None):
     def plain(params, key):
         reward, alive, (g, more) = evaluation.rollout(env, make_act(env, params), key, n, length,
                                                       record=lambda d: (g_of(d), extra(d)))
-        return (reward * alive).sum(axis=0), jax.vmap(summarize, in_axes=1)(g, alive), alive, more
+        return (reward * alive).sum(axis=0), jax.vmap(lambda g, a: summarize(g, a, settle), in_axes=1)(g, alive), alive, more
 
     if robot:
         r = settings["recovery"]
