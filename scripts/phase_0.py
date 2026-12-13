@@ -12,9 +12,10 @@ import warp as wp
 import yaml
 from brax.training.agents.ppo import networks as ppo_networks
 from brax.training.agents.ppo import train as ppo
-from mujoco_playground import registry, wrapper
+from mujoco_playground import wrapper
 from mujoco_playground.config import dm_control_suite_params
 
+from tb_fpo import envs
 from tb_fpo.benchmark import GpuMemory, convergence_index
 from tb_fpo.runlog import REPO, package_versions, start_run
 
@@ -23,7 +24,7 @@ REPORTED = ["mujoco", "mujoco-mjx", "warp-lang", "playground", "brax", "jax", "j
 
 
 def time_simulator(env_name, impl, num_envs, control_steps, seed):
-    env = registry.load(env_name, config_overrides={"impl": impl})
+    env = envs.load(env_name, impl)
     step = jax.vmap(env.step)
 
     @jax.jit
@@ -50,7 +51,7 @@ def train_ppo(env_name, impl, num_timesteps, seed):
     factory = settings.pop("network_factory", None)
     if factory:
         settings["network_factory"] = functools.partial(ppo_networks.make_ppo_networks, **factory)
-    load = lambda: registry.load(env_name, config_overrides={"impl": impl})
+    load = lambda: envs.load(env_name, impl)
     curve, start, cpu_start = [], time.perf_counter(), time.process_time()
 
     def progress(steps, metrics):
