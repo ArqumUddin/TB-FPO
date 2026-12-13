@@ -36,9 +36,16 @@ class Scene(mjx_env.MjxEnv):
                                  naccdmax=c.naccdmax, njmax=c.njmax, **fields)
         return mjx.forward(self._mjx_model, data)
 
-    def _state(self, data, reward, **metrics):
+    def _first(self, data, *metrics):
+        zero = jnp.zeros(())
+        return mjx_env.State(data, self._obs(data), zero, zero, {name: zero for name in metrics}, {})
+
+    def _next(self, state, data, reward, **metrics):
         broken = jnp.isnan(data.qpos).any() | jnp.isnan(data.qvel).any()
-        return mjx_env.State(data, self._obs(data), reward, broken.astype(float), metrics, {})
+        # Updated in place of a new state: the training wrappers keep the episode
+        # clock and their own metrics in it.
+        return state.replace(data=data, obs=self._obs(data), reward=reward,
+                             done=broken.astype(float), metrics={**state.metrics, **metrics})
 
     @property
     def xml_path(self):
@@ -71,12 +78,12 @@ class PointMass(Scene):
 
     def reset(self, rng):
         x = jax.random.uniform(rng, (), minval=-0.7, maxval=-0.5)
-        return self._state(self._start(jnp.array([x, 0.0])), jnp.zeros(()))
+        return self._first(self._start(jnp.array([x, 0.0])))
 
     def step(self, state, action):
         data = mjx_env.step(self._mjx_model, state.data, action, self.n_substeps)
         distance = jnp.linalg.norm(data.qpos - jnp.array(POINT_MASS_GOAL))
-        return self._state(data, 1 - jnp.clip(distance / 1.2, 0, 1))
+        return self._next(state, data, 1 - jnp.clip(distance / 1.2, 0, 1))
 
     def _obs(self, data):
         return jnp.concatenate([data.qpos, data.qvel])
@@ -114,13 +121,13 @@ class PushT(Scene):
         block, pusher = jax.random.uniform(rng, (2,), minval=-0.03, maxval=0.03)
         qpos = jnp.array([0.0, -0.32 + pusher, 0.0, -0.12 + block, jnp.pi])
         data = self._start(qpos, ctrl=qpos[:2])
-        return self._state(data, jnp.zeros(()), success=jnp.zeros(()))
+        return self._first(data, "success")
 
     def step(self, state, action):
         target = state.data.qpos[:2] + 0.05 * action
         data = mjx_env.step(self._mjx_model, state.data, target, self.n_substeps)
         success = (self.coverage(data) >= PUSH_T_SUCCESS).astype(float)
-        return self._state(data, self.reward(data), success=success)
+        return self._next(state, data, self.reward(data), success=success)
 
     def coverage(self, data):
         """The share of the outline that the block covers."""
@@ -178,7 +185,7 @@ class XArmReach(Scene):
         shift = jax.random.uniform(key_target, (2,), minval=-0.02, maxval=0.02)
         target = jnp.array(ARM_TARGET).at[jnp.array([0, 2])].add(shift)
         data = self._start(qpos, ctrl=qpos, mocap_pos=target)
-        return self._state(data, jnp.zeros(()), collision=jnp.zeros(()))
+        return self._first(data, "collision")
 
     def step(self, state, action):
         low, high = self._mj_model.actuator_ctrlrange.T
@@ -186,7 +193,7 @@ class XArmReach(Scene):
         data = mjx_env.step(self._mjx_model, state.data, target, self.n_substeps)
         collision = (data.sensordata[self._hits] > 0).any().astype(float)
         reach = 1 - jnp.tanh(5 * jnp.linalg.norm(self._to_target(data)))
-        return self._state(data, reach - 0.5 * collision, collision=collision)
+        return self._next(state, data, reach - 0.5 * collision, collision=collision)
 
     def _to_target(self, data):
         return data.mocap_pos[0] - data.site_xpos[self._hand]

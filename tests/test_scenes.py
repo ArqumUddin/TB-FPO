@@ -166,3 +166,17 @@ def test_touching_a_post_or_the_table_costs_half_a_point(joint, direction, touch
         assert np.asarray(states.data.sensordata[:, sensor]).any()
     distance = np.linalg.norm(np.asarray(states.obs[:, -3:]), axis=1)
     np.testing.assert_allclose(states.reward, 1 - np.tanh(5 * distance) - 0.5 * hit, atol=1e-5)
+
+
+@pytest.mark.parametrize("name", SCENES)
+def test_episodes_end_on_time_under_the_training_wrappers(name):
+    from mujoco_playground import wrapper
+
+    env = wrapper.wrap_for_brax_training(load(name), episode_length=3)
+    state = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(0), 2))
+    start, step, done = state.data.qpos, jax.jit(env.step), []
+    for _ in range(3):
+        state = step(state, jnp.ones((2, load(name).action_size)))
+        done.append(float(state.done[0]))
+    assert done == [0, 0, 1]
+    np.testing.assert_allclose(state.data.qpos, start)  # back at the start

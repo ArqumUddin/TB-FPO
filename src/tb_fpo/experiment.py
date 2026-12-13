@@ -1,0 +1,161 @@
+"""Runs a grid of tasks, rungs, learners and seeds, and summarizes it.
+
+Every run gets its own process, so its peak memory is its own, and a grid that was
+interrupted continues with the runs that are missing.
+"""
+
+import json
+import pickle
+import statistics
+import subprocess
+import sys
+import time
+import typing
+
+import jax
+
+from tb_fpo import evaluation, fpopp, ppo, tasks
+from tb_fpo.benchmark import GpuMemory, convergence_index
+from tb_fpo.runlog import start_run
+
+
+class Job(typing.NamedTuple):
+    task: str
+    rung: int | None
+    learner: str
+    seed: int
+
+
+class Learner(typing.NamedTuple):
+    train: typing.Callable  # (env, settings, seed, progress) -> curve, params
+    policy: typing.Callable  # (env, settings, params) -> act(obs, key)
+    steps_per_iteration: typing.Callable  # settings -> simulator steps
+
+
+def _train_fpopp(env, settings, seed, progress):
+    result = fpopp.train(env, fpopp.config_from_dict(settings), seed, progress)
+    return result.curve, (result.params, result.normalizer)
+
+
+LEARNERS = {
+    "ppo": Learner(ppo.train, ppo.policy,
+                   lambda s: s["batch_size"] * s["num_minibatches"] * s["unroll_length"]),
+    "fpopp": Learner(_train_fpopp,
+                     lambda env, s, params: fpopp.policy(*params, fpopp.config_from_dict(s), env),
+                     lambda s: fpopp.config_from_dict(s).steps_per_iteration),
+}
+
+
+def jobs(config):
+    # Seed by seed, so that a partial grid already covers every cell.
+    return [Job(task, rung, learner, seed) for seed in config["seeds"]
+            for task, cell in config["tasks"].items()
+            for rung in cell.get("rungs", [None]) for learner in cell["learners"]]
+
+
+def save(path, params):
+    path.write_bytes(pickle.dumps(jax.device_get(params)))
+
+
+def restore(path):
+    return pickle.loads(path.read_bytes())
+
+
+def run(name, config, job):
+    """Trains one policy, scores it, and writes both next to its config."""
+    cell, learner = config["tasks"][job.task], LEARNERS[job.learner]
+    settings, test = cell["learners"][job.learner], config["evaluation"]
+    run_dir = start_run(name, {"job": job._asdict(), "settings": settings, "push": cell.get("push"),
+                               "evaluation": test}, job.seed)
+    env, cpu = tasks.load(job.task, job.rung), time.process_time()
+    with GpuMemory() as memory:
+        curve, params = learner.train(env, settings, job.seed, lambda p: print(*job, p, flush=True))
+    result = {"job": job._asdict(), "curve": curve, "gpu_memory_mib": memory.peak,
+              "cpu_seconds": time.process_time() - cpu,
+              "steps_per_iteration": learner.steps_per_iteration(settings)}
+    save(run_dir / "params.pkl", params)
+
+    variants = {"held_out": (env, None)}
+    if cell.get("push"):
+        variants["push"] = (env, evaluation.Push(**cell["push"]))
+        variants["friction"] = (evaluation.with_friction(env, test["friction"]), None)
+    # The same start states for every variant and learner, and none from training.
+    key = jax.random.PRNGKey(1_000_000 + job.seed)
+    for variant, (changed, push) in variants.items():
+        act = learner.policy(changed, settings, params)
+        score = jax.jit(lambda k: evaluation.returns(changed, act, k, test["num_envs"],
+                                                     settings["episode_length"], push))
+        result[variant] = float(score(key).mean())
+    # Written last: its presence is what marks the run as finished.
+    (run_dir / "result.json").write_text(json.dumps(result, indent=2))
+
+
+def finished(directory):
+    results = (json.loads(p.read_text()) for p in directory.glob("*/result.json"))
+    return {Job(**r["job"]): r for r in results}
+
+
+def run_missing(script, config_path, config, directory):
+    for job in jobs(config):
+        if job not in finished(directory):
+            subprocess.run([sys.executable, script, "--config", config_path, "--job", json.dumps(job)], check=True)
+
+
+def _spread(values):
+    if any(v is None for v in values):
+        return None
+    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else float("nan")
+
+
+def summarize(results):
+    """Mean and standard deviation over seeds of every benchmark quantity, per cell."""
+    cells, best = {}, {}
+    for job, r in results.items():
+        final = r["curve"][-1]["return"]
+        hit = r["curve"][convergence_index([p["return"] for p in r["curve"]])]
+        cells.setdefault(job[:3], []).append({
+            "final_return": final, "convergence_seconds": hit["seconds"], "convergence_steps": hit["steps"],
+            "convergence_iterations": hit["steps"] / r["steps_per_iteration"],
+            "held_out": r["held_out"], "push": r.get("push"), "friction": r.get("friction"),
+            "gpu_memory_mib": r["gpu_memory_mib"], "gpu_hours": r["curve"][-1]["seconds"] / 3600,
+            "cpu_seconds": r["cpu_seconds"]})
+        best[job[:2]] = max(final, best.get(job[:2], float("-inf")))
+    rows = {}
+    for cell, runs in cells.items():
+        for r in runs:
+            r["distance_from_best"] = best[cell[:2]] - r["final_return"]
+        rows[cell] = {"seeds": len(runs), **{k: _spread([r[k] for r in runs]) for k in runs[0]}}
+    return rows
+
+
+_LINES = [("final_return", "Final return", ",.1f"), ("convergence_seconds", "Time to convergence (s)", ",.0f"),
+          ("convergence_iterations", "Iterations to convergence", ",.0f"),
+          ("convergence_steps", "Simulator steps to convergence", ",.0f"),
+          ("held_out", "Return on held-out starts", ",.1f"), ("push", "Return under a push", ",.1f"),
+          ("friction", "Return under changed friction", ",.1f"),
+          ("distance_from_best", "Distance from the best", ",.1f"),
+          ("gpu_memory_mib", "Peak GPU memory (MiB)", ",.0f"), ("gpu_hours", "GPU-hours per run", ".3f"),
+          ("cpu_seconds", "CPU time per run (s)", ",.0f")]
+
+
+def _show(value, seeds, form):
+    if value is None:
+        return "not measured"
+    mean, deviation = value
+    return f"{mean:{form}} (1 seed)" if seeds == 1 else f"{mean:{form}} ± {deviation:{form}}"
+
+
+def benchmark_tables(rows):
+    """Section 4's table for every task and rung, one column per learner."""
+    cells = {}
+    for (task, rung, learner), row in rows.items():
+        cells.setdefault((task, rung), {})[learner] = row
+    text = []
+    for (task, rung), learners in cells.items():
+        text += [f"### {task}" + (f", rung {rung}" if rung else ""), "",
+                 "| Quantity | " + " | ".join(learners) + " |", "|---" * (len(learners) + 1) + "|",
+                 "| Seeds | " + " | ".join(str(r["seeds"]) for r in learners.values()) + " |"]
+        text += [f"| {label} | " + " | ".join(_show(r[k], r["seeds"], form) for r in learners.values()) + " |"
+                 for k, label, form in _LINES]
+        text.append("")
+    return "\n".join(text)

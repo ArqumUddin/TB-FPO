@@ -25,7 +25,7 @@ from brax.training.acme import running_statistics, specs
 from brax.training.agents.ppo.losses import compute_gae
 from mujoco_playground import wrapper
 
-from tb_fpo import flow, fpo
+from tb_fpo import evaluation, flow, fpo
 
 
 @dataclasses.dataclass(frozen=True)
@@ -145,21 +145,13 @@ def act(params, normalizer, config, obs, noise):
     return flow.integrate(params["policy"], config.flow, obs, noise)
 
 
-def evaluate(env, config, params, normalizer, key, noise_scale=0.0):
-    """Returns of whole episodes, one per start state. Zero-sampled by default."""
-    key_reset, key_noise = jax.random.split(key)
-    state = jax.vmap(env.reset)(jax.random.split(key_reset, config.num_eval_envs))
-
-    def step(carry, key):
-        state, alive = carry
-        noise = noise_scale * jax.random.normal(key, (config.num_eval_envs, env.action_size))
-        action = jnp.tanh(act(params, normalizer, config, state.obs, noise))
-        state = jax.vmap(env.step)(state, action)
-        # The reward of the step that ends an episode still counts.
-        return (state, alive * (1 - state.done)), alive * state.reward
-
-    start = (state, jnp.ones(config.num_eval_envs))
-    return jax.lax.scan(step, start, jax.random.split(key_noise, config.episode_length))[1].sum(axis=0)
+def policy(params, normalizer, config, env, noise_scale=0.0):
+    """The trained policy as a function. Zero-sampled unless given a noise scale."""
+    def squashed(obs, key):
+        batch = jax.tree.leaves(obs)[0].shape[:-1]
+        noise = noise_scale * jax.random.normal(key, (*batch, env.action_size))
+        return jnp.tanh(act(params, normalizer, config, obs, noise))
+    return squashed
 
 
 def _make_iteration(env, config, optimizer):
@@ -258,7 +250,9 @@ def train(env, config, seed, progress=lambda point: None):
 
     iteration = jax.jit(_make_iteration(training_env, config, optimizer))
     # FPO's published scores come from sampled actions, FPO++'s from zero-sampling.
-    returns = jax.jit(lambda p, n, k: [evaluate(env, config, p, n, k, scale) for scale in (0.0, 1.0)])
+    returns = jax.jit(lambda params, normalizer, key: [
+        evaluation.returns(env, policy(params, normalizer, config, env, scale), key,
+                           config.num_eval_envs, config.episode_length) for scale in (0.0, 1.0)])
     total = config.num_timesteps // config.steps_per_iteration
     curve, done = [], 0
     for target in np.linspace(0, total, config.num_evals).round().astype(int):
