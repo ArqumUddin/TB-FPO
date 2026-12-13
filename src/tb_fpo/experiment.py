@@ -46,11 +46,13 @@ LEARNERS = {
 }
 
 
-def jobs(config):
+def jobs(config, learner=None):
+    if learner not in (None, *LEARNERS):
+        raise ValueError(f"unknown learner {learner}")
     # Seed by seed, so that a partial grid already covers every cell.
-    return [Job(task, rung, learner, seed) for seed in config["seeds"]
+    return [Job(task, rung, name, seed) for seed in config["seeds"]
             for task, cell in config["tasks"].items()
-            for rung in cell.get("rungs", [None]) for learner in cell["learners"]]
+            for rung in cell.get("rungs", [None]) for name in cell["learners"] if learner in (None, name)]
 
 
 def save(path, params):
@@ -95,8 +97,8 @@ def finished(directory):
     return {Job(**r["job"]): r for r in results}
 
 
-def run_missing(script, config_path, config, directory):
-    for job in jobs(config):
+def run_missing(script, config_path, config, directory, learner=None):
+    for job in jobs(config, learner):
         if job not in finished(directory):
             subprocess.run([sys.executable, script, "--config", config_path, "--job", json.dumps(job)], check=True)
 

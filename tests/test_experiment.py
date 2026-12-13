@@ -86,3 +86,10 @@ def test_the_report_shows_every_cell_and_marks_what_was_not_measured():
     assert "| Return under a push | not measured |" in text
     # One seed has no spread, and the table must not suggest otherwise.
     assert "| Final return | 50.0 (1 seed) |" in text
+
+
+def test_the_grid_can_be_limited_to_one_learner():
+    assert {j.learner for j in experiment.jobs(CONFIG, learner="ppo")} == {"ppo"}
+    assert len(experiment.jobs(CONFIG, learner="ppo")) == 6
+    with pytest.raises(ValueError, match="learner"):
+        experiment.jobs(CONFIG, learner="pppo")

@@ -29,12 +29,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--job", help="train only this one, as JSON")
+    parser.add_argument("--learner", help="train only this learner's runs")
     args = parser.parse_args()
     config, name = yaml.safe_load(args.config.read_text()), args.config.stem
     directory = REPO / "runs" / name
     if args.job:
         return experiment.run(name, config, experiment.Job(*json.loads(args.job)))
-    experiment.run_missing(__file__, args.config, config, directory)
+    experiment.run_missing(__file__, args.config, config, directory, args.learner)
     write_report(REPO / "reports" / f"{name}.md", config, experiment.finished(directory))
 
 
