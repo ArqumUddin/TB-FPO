@@ -21,6 +21,11 @@ def write_report(path, config, results):
              "run in this report. Held-out starts are drawn from a separate random stream. The push is a "
              "sudden change of body speed that repeats through the episode, and the changed friction is "
              f"{config['evaluation']['friction']} times the normal one.", "",
+             "## Is our FPO++ sound?", "",
+             "FPO's ten Playground tasks, zero-sampled, mean ± standard deviation over seeds. With FPO's own number "
+             "of simulator steps FPO++ falls short on six of them, so those six were trained again with three times "
+             "as many and nothing else changed.", "",
+             experiment.learner_check(REPO / "runs", config["learner_check"]), "", "## Benchmark", "",
              experiment.benchmark_tables(experiment.summarize({j: results[j] for j in planned if j in results}))]
     path.write_text("\n".join(lines))
 

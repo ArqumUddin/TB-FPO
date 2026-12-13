@@ -7,6 +7,9 @@
 seeds: [0, 1, 2, 3, 4]
 evaluation: {num_envs: 128, friction: 0.5}
 
+# Folders under runs/ that hold the comparison of FPO++ with FPO, shown in the report.
+learner_check: {fpo: fpo_check, equal: fpopp_check, longer: fpopp_check_long, published: 759.3}
+
 x-ppo-control: &ppo_control  # Playground's dm_control settings
   num_timesteps: 60000000
   num_evals: 20
