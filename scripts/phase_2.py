@@ -1,0 +1,80 @@
+"""Phase 2: trains more seeds of the plain learners, measures every final policy, counts ties."""
+
+import argparse
+import json
+from pathlib import Path
+
+import jax
+import numpy as np
+import yaml
+
+from tb_fpo import census, evaluation, experiment, measure, tasks
+from tb_fpo.runlog import REPO, start_run
+
+
+def policies(directory):
+    """The finished runs, by job."""
+    return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
+
+
+def measure_missing(config, plan, directory, scales):
+    """Writes measure.json next to every finished policy that has none."""
+    cells = {}
+    for job, run_dir in sorted(policies(directory).items(), key=str):
+        if job.seed < config["seeds"] and not (run_dir / "measure.json").exists():
+            cells.setdefault(job[:3], []).append(run_dir)
+    key = jax.random.PRNGKey(config["start_seed"])
+    for (task, rung, learner), run_dirs in cells.items():
+        env, cell = tasks.load(task, rung), plan["tasks"][task]
+        settings, make = cell["learners"][learner], experiment.LEARNERS[learner].policy
+        measured = measure.measurer(task, env, lambda env, params: make(env, settings, params),
+                                    settings["episode_length"], config, scales[task],
+                                    evaluation.Push(**cell["push"]) if "push" in cell else None)
+        for run_dir in run_dirs:
+            result = measured(experiment.restore(run_dir / "params.pkl"), key)
+            (run_dir / "measure.json").write_text(json.dumps(result, indent=1))
+        print(task, rung, learner, len(run_dirs), "measured", flush=True)
+
+
+def write_report(path, config, plan, directory):
+    cells = {}
+    for job, run_dir in sorted(policies(directory).items(), key=str):
+        if job.seed < config["seeds"] and (run_dir / "measure.json").exists():
+            row = {"learner": job.learner, **json.loads((run_dir / "measure.json").read_text())}
+            cells.setdefault((job.task, job.rung), []).append(row)
+    planned = len(experiment.jobs({**plan, "seeds": range(config["seeds"])}))
+    lines = ["# Phase 2: the census of ties", "",
+             f"Policies measured: {sum(map(len, cells.values()))} of {planned}. Each is scored on {config['episodes']} "
+             "episodes from the same start states.", "",
+             "A row is one behavior. Its share is the share of a learner's seeds that ended in it. There is a tie "
+             f"when two behaviors at least delta apart have mean returns within {100 * config['tolerance']:.0f}% of the "
+             "best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). A policy whose episodes differ "
+             "by too much among themselves has no single behavior.", ""]
+    for (task, rung), rows in sorted(cells.items(), key=str):
+        title = task + (f", rung {rung}" if rung else "")
+        lines.append(census.report(title, rows, config["delta"][task], config["tolerance"]))
+    path.write_text("\n".join(lines))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--learner", help="train only this learner's runs")
+    parser.add_argument("--no-train", action="store_true", help="use only the runs that have finished")
+    parser.add_argument("--report", type=Path, default=REPO / "reports" / "phase_2.md")
+    args = parser.parse_args()
+    config = yaml.safe_load(args.config.read_text())
+    plan_path = args.config.parent / config["policies"]
+    plan, directory = yaml.safe_load(plan_path.read_text()), REPO / "runs" / plan_path.stem
+    if not args.no_train:
+        # The runs of Phase 1 are the first seeds of the census.
+        experiment.run_missing(str(REPO / "scripts" / "phase_1.py"), str(plan_path),
+                               {**plan, "seeds": range(config["seeds"])}, directory, args.learner)
+    start_run(args.config.stem, config, config["start_seed"])
+    scales = {k: np.array(v) for k, v in json.loads((args.config.parent / "feature_scales.json").read_text()).items()}
+    measure_missing(config, plan, directory, scales)
+    write_report(args.report, config, plan, directory)
+
+
+if __name__ == "__main__":
+    main()

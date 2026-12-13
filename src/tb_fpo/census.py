@@ -1,5 +1,7 @@
 """The census of ties (Section 7.1): which behaviors chance alone ends in."""
 
+import collections
+import string
 import typing
 
 import numpy as np
@@ -41,3 +43,45 @@ def count(z, returns, spread, delta, tolerance):
         level = [c for c in clusters if c.mean_return >= top - tolerance * abs(top)]
         tied = any(float(features.distance(a.z, b.z)) >= delta for a in level for b in level)
     return Census(clusters, 1 - len(consistent) / len(z), tied)
+
+
+_QUALITY = [("energy_per_distance", "Energy per distance (J/m)", ".0f"), ("recovery", "Recovers from a push", ".2f"),
+            ("friction_return", "Return, changed friction", ".1f"), ("payload_return", "Return, payload", ".1f")]
+
+
+def _routes(rows):
+    total = sum((collections.Counter(r["routes"]) for r in rows), collections.Counter())
+    return ", ".join(f"{route} {100 * n / total.total():.0f}%" for route, n in total.most_common())
+
+
+def report(title, rows, delta, tolerance):
+    """The census of one task and rung as a table, with one row per behavior.
+
+    The policies of all learners are grouped together, so that a behavior has the same
+    letter for each of them.
+    """
+    z, returns, spread = (np.array([r[k] for r in rows]) for k in ("z", "return", "spread"))
+    result = count(z, returns, spread, delta, tolerance)
+    learners = list(dict.fromkeys(r["learner"] for r in rows))
+    quality = [(k, label, form) for k, label, form in _QUALITY if k in rows[0]]
+    routes = "routes" in rows[0]
+    header = ["Behavior", *learners, "Mean return", *(label for _, label, _ in quality)]
+    header += ["Routes", "Closest to the fragile item (m)"] if routes else []
+
+    def line(name, members):
+        chosen, cells = [rows[i] for i in members], [name]
+        for learner in learners:
+            n, of = (sum(r["learner"] == learner for r in group) for group in (chosen, rows))
+            cells.append(f"{100 * n / of:.0f}% ({n} of {of})")
+        cells.append(f"{np.mean([r['return'] for r in chosen]):.1f}")
+        cells += [f"{np.nanmean([r[k] for r in chosen]):{form}}" for k, _, form in quality]
+        cells += [_routes(chosen), f"{min(r['clearance'] for r in chosen):.2f}"] if routes else []
+        return "| " + " | ".join(cells) + " |"
+
+    grouped = [i for c in result.clusters for i in c.members]
+    mixed = [i for i in range(len(rows)) if i not in grouped]
+    names = [string.ascii_uppercase[i] if i < 26 else f"#{i + 1}" for i in range(len(result.clusters))]
+    lines = [f"### {title}", "", f"Tie: **{'yes' if result.tie else 'no'}**", "",
+             "| " + " | ".join(header) + " |", "|---" * len(header) + "|",
+             *(line(name, c.members) for name, c in zip(names, result.clusters))]
+    return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + [""])

@@ -52,3 +52,26 @@ def test_members_point_back_to_the_policies():
     z, returns, spread = policies((2, 3.0, 90.0, 0.1), (3, 0.0, 100.0, 0.1))
     clusters = census.count(z, returns, spread, DELTA, tolerance=0.03).clusters
     assert [sorted(c.members) for c in clusters] == [[2, 3, 4], [0, 1]]
+
+
+def measured(learner, position, score, recovery, spread=0.1, n=1):
+    return [{"learner": learner, "z": [position] * 4, "spread": spread, "return": score, "recovery": recovery}] * n
+
+
+def test_the_report_gives_each_learners_share_of_every_behavior():
+    rows = (measured("ppo", 0.0, 100.0, 0.5, n=3) + measured("ppo", 3.0, 99.0, 1.0, n=1)
+            + measured("fpopp", 3.0, 99.0, 0.8, n=1) + measured("fpopp", 0.0, 100.0, 0.5, spread=0.9, n=1))
+    text = census.report("walker, rung 1", rows, DELTA, tolerance=0.03)
+    assert "Tie: **yes**" in text
+    # The spread of the last policy is too large for it to have a behavior.
+    assert "| A | 75% (3 of 4) | 0% (0 of 2) | 100.0 | 0.50 |" in text
+    assert "| B | 25% (1 of 4) | 50% (1 of 2) | 99.0 | 0.90 |" in text
+    assert "| no single behavior | 0% (0 of 4) | 50% (1 of 2) | 100.0 | 0.50 |" in text
+
+
+def test_routes_are_counted_over_all_episodes_of_a_behavior():
+    rows = [{"learner": "ppo", "z": [0.0] * 4, "spread": 0.1, "return": 1.0, "routes": r, "clearance": c}
+            for r, c in (({"left": 4}, 0.3), ({"left": 3, "none": 1}, -0.1))]
+    text = census.report("point_mass", rows, DELTA, tolerance=0.03)
+    assert "Tie: **no**" in text and "left 88%, none 12%" in text
+    assert "| -0.10 |" in text  # the closest any of them came
