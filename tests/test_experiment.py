@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from tb_fpo import evaluation, experiment, tasks
+from tb_fpo.scenes import PointMass
 
 CONFIG = {
     "seeds": [0, 1],
@@ -17,6 +18,16 @@ CONFIG = {
         "push_t": {"learners": {"ppo": {"num_timesteps": 3}}},
     },
 }
+
+PPO = dict(num_timesteps=2_000, num_evals=2, num_envs=16, batch_size=16, num_minibatches=2, unroll_length=5,
+           num_updates_per_batch=1, episode_length=20, num_eval_envs=4, normalize_observations=True,
+           policy_hidden=[8], value_hidden=[8])
+FPOPP = dict(flow=dict(hidden=[8], activation="elu", output_scale=0.25, flow_steps=4), critic_hidden=[8],
+             limits=dict(clip=0.05, loss=20.0, log_ratio=10.0), num_pairs=2, learning_rate=1e-3,
+             max_grad_norm=1.0, discount=0.9, gae_lambda=0.95, reward_scaling=1.0, value_coef=0.5,
+             num_envs=16, unroll_length=5, batch_size=16, num_minibatches=2, num_updates=1,
+             num_timesteps=2_000, num_evals=2, num_eval_envs=4, episode_length=20)
+SMALL = {"ppo": PPO, "fpopp": FPOPP}
 
 
 def test_every_cell_is_visited_once_per_seed_and_all_cells_before_the_next_seed():
@@ -58,15 +69,7 @@ def test_summary_of_a_cell():
 
 def test_a_saved_policy_acts_exactly_as_it_did_after_training(tmp_path):
     env = tasks.load("point_mass")
-    ppo = dict(num_timesteps=2_000, num_evals=2, num_envs=16, batch_size=16, num_minibatches=2, unroll_length=5,
-               num_updates_per_batch=1, episode_length=20, num_eval_envs=4, normalize_observations=True,
-               policy_hidden=[8], value_hidden=[8])
-    fpopp = dict(flow=dict(hidden=[8], activation="elu", output_scale=0.25, flow_steps=4), critic_hidden=[8],
-                 limits=dict(clip=0.05, loss=20.0, log_ratio=10.0), num_pairs=2, learning_rate=1e-3,
-                 max_grad_norm=1.0, discount=0.9, gae_lambda=0.95, reward_scaling=1.0, value_coef=0.5,
-                 num_envs=16, unroll_length=5, batch_size=16, num_minibatches=2, num_updates=1,
-                 num_timesteps=2_000, num_evals=2, num_eval_envs=4, episode_length=20)
-    for learner, settings in (("ppo", ppo), ("fpopp", fpopp)):
+    for learner, settings in SMALL.items():
         curve, params = experiment.LEARNERS[learner].train(env, settings, 0, lambda point: None)
         experiment.save(tmp_path / learner, params)
         scores = [evaluation.returns(env, experiment.LEARNERS[learner].policy(env, settings, p),
@@ -93,3 +96,20 @@ def test_the_grid_can_be_limited_to_one_learner():
     assert len(experiment.jobs(CONFIG, learner="ppo")) == 6
     with pytest.raises(ValueError, match="learner"):
         experiment.jobs(CONFIG, learner="pppo")
+
+
+class Paying(PointMass):
+    """The point mass, but every step earns the same fixed amount."""
+
+    def __init__(self, amount):
+        super().__init__("jax")
+        self._amount = amount
+
+    def step(self, state, action):
+        return super().step(state, action).replace(reward=jax.numpy.asarray(self._amount, float))
+
+
+@pytest.mark.parametrize("learner", ["ppo", "fpopp"])
+def test_the_curve_is_scored_on_the_evaluation_task_and_not_the_training_task(learner):
+    curve, _ = experiment.LEARNERS[learner].train(Paying(1.0), SMALL[learner], 0, lambda point: None, eval_env=Paying(3.0))
+    assert [p["return"] for p in curve] == pytest.approx([60.0] * len(curve))  # 20 steps

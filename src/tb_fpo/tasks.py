@@ -50,7 +50,8 @@ class Walker(walker.PlanarWalker):
 
 
 class Spot(joystick.Joystick):
-    def __init__(self, rung, config_overrides):
+    def __init__(self, rung, config_overrides, vary_command=False):
+        self._vary_command = vary_command
         config = locomotion.get_default_config("SpotFlatTerrainJoystick")
         used = {1: _SPOT_TASK, 2: _SPOT_TASK + _SPOT_GENERIC, 3: tuple(config.reward_config.scales)}[rung]
         for term in config.reward_config.scales:
@@ -63,19 +64,24 @@ class Spot(joystick.Joystick):
 
     def sample_command(self, rng):
         # The shipped task draws a new command every 200 steps, one in ten of
-        # them "stand still". One episode would then mix several behaviors.
-        return jnp.array(SPOT_COMMAND)
+        # them "stand still". Scoring on those would mix several behaviors in one
+        # episode. Training needs them: from a standstill the reward for speed is
+        # almost flat at 1 m/s, and PPO on rung 3 then never starts to walk.
+        return super().sample_command(rng) if self._vary_command else jnp.array(SPOT_COMMAND)
 
 
 _LADDER = {"walker": Walker, "quadruped": Spot}
 _SCENES = {"point_mass": scenes.PointMass, "push_t": scenes.PushT, "xarm_reach": scenes.XArmReach}
 
 
-def load(name, rung=None, impl="warp"):
+def load(name, rung=None, impl="warp", vary_command=False):
+    if vary_command and name != "quadruped":
+        raise ValueError(f"{name} has no command to vary")
     if name in _SCENES:
         if rung is not None:
             raise ValueError(f"{name} has one standard reward and no rung")
         return envs.quiet(_SCENES[name](impl))
     if rung not in (1, 2, 3):
         raise ValueError(f"rung must be 1, 2 or 3, not {rung}")
-    return envs.quiet(_LADDER[name](rung, {"impl": impl}))
+    options = {"vary_command": True} if vary_command else {}
+    return envs.quiet(_LADDER[name](rung, {"impl": impl}, **options))

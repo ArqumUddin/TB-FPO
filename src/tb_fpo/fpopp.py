@@ -244,7 +244,9 @@ def first_states(env, config, key):
     return state
 
 
-def train(env, config, seed, progress=lambda point: None):
+def train(env, config, seed, progress=lambda point: None, eval_env=None):
+    """Trains on `env`. The learning curve is scored on `eval_env` if one is given."""
+    scored = eval_env or env
     key_policy, key_critic, key_reset, key_eval, key = jax.random.split(jax.random.PRNGKey(seed), 5)
     start = time.perf_counter()
     wrapped = training_env(env, config)
@@ -269,7 +271,7 @@ def train(env, config, seed, progress=lambda point: None):
     iteration = jax.jit(_make_iteration(wrapped, config, optimizer))
     # FPO's published scores come from sampled actions, FPO++'s from zero-sampling.
     returns = jax.jit(lambda params, normalizer, key: [
-        evaluation.returns(env, policy(params, normalizer, config, env, scale), key,
+        evaluation.returns(scored, policy(params, normalizer, config, scored, scale), key,
                            config.num_eval_envs, config.episode_length) for scale in (0.0, 1.0)])
     total = config.num_timesteps // config.steps_per_iteration
     curve, done = [], 0

@@ -27,13 +27,13 @@ class Job(typing.NamedTuple):
 
 
 class Learner(typing.NamedTuple):
-    train: typing.Callable  # (env, settings, seed, progress) -> curve, params
+    train: typing.Callable  # (env, settings, seed, progress, eval_env) -> curve, params
     policy: typing.Callable  # (env, settings, params) -> act(obs, key)
     steps_per_iteration: typing.Callable  # settings -> simulator steps
 
 
-def _train_fpopp(env, settings, seed, progress):
-    result = fpopp.train(env, fpopp.config_from_dict(settings), seed, progress)
+def _train_fpopp(env, settings, seed, progress, eval_env=None):
+    result = fpopp.train(env, fpopp.config_from_dict(settings), seed, progress, eval_env)
     return result.curve, (result.params, result.normalizer)
 
 
@@ -68,10 +68,12 @@ def run(name, config, job):
     cell, learner = config["tasks"][job.task], LEARNERS[job.learner]
     settings, test = cell["learners"][job.learner], config["evaluation"]
     run_dir = start_run(name, {"job": job._asdict(), "settings": settings, "push": cell.get("push"),
+                               "vary_command": cell.get("vary_command", False),
                                "evaluation": test}, job.seed)
     env, cpu = tasks.load(job.task, job.rung), time.process_time()
+    training = tasks.load(job.task, job.rung, vary_command=True) if cell.get("vary_command") else env
     with GpuMemory() as memory:
-        curve, params = learner.train(env, settings, job.seed, lambda p: print(*job, p, flush=True))
+        curve, params = learner.train(training, settings, job.seed, lambda p: print(*job, p, flush=True), eval_env=env)
     result = {"job": job._asdict(), "curve": curve, "gpu_memory_mib": memory.peak,
               "cpu_seconds": time.process_time() - cpu,
               "steps_per_iteration": learner.steps_per_iteration(settings)}

@@ -18,8 +18,8 @@ def _factory(settings):
     return functools.partial(networks.make_ppo_networks, **shapes)
 
 
-def train(env, settings, seed, progress=lambda point: None):
-    """Returns the learning curve and the trained parameters."""
+def train(env, settings, seed, progress=lambda point: None, eval_env=None):
+    """Returns the learning curve, scored on `eval_env` if given, and the trained parameters."""
     curve, start = [], time.perf_counter()
 
     def record(steps, metrics):
@@ -29,7 +29,7 @@ def train(env, settings, seed, progress=lambda point: None):
         progress(curve[-1])
 
     _, params, _ = brax_ppo.train(
-        environment=env, eval_env=env, seed=seed, progress_fn=record,
+        environment=env, eval_env=eval_env or env, seed=seed, progress_fn=record,
         wrap_env_fn=wrapper.wrap_for_brax_training, network_factory=_factory(settings),
         **{k: v for k, v in settings.items() if k not in _NETWORK})
     return curve, params

@@ -71,6 +71,7 @@ tasks:
     learners: {ppo: *ppo_control, fpopp: *fpopp}
   quadruped:
     rungs: [1, 2, 3]
+    vary_command: true  # in training only, see docs/TASKS.md
     push: {dof: 1, speed: 1.0, every: 200}  # sideways
     learners:
       ppo:  # Playground's settings for Spot

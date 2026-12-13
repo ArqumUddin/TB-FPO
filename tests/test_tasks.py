@@ -90,3 +90,19 @@ def test_spot_command_never_changes():
 def test_an_unknown_rung_is_refused():
     with pytest.raises(ValueError, match="rung"):
         tasks.load("walker", rung=4, impl=IMPL)
+
+
+def test_spot_can_train_on_the_shipped_random_commands():
+    env = tasks.load("quadruped", rung=3, impl=IMPL, vary_command=True)
+    commands = np.array(jax.vmap(env.sample_command)(jax.random.split(jax.random.PRNGKey(0), 500)))
+    forward = commands[:, 0]
+    assert forward.min() < -0.8 and forward.max() > 0.8
+    assert 0.03 < (np.abs(commands).sum(axis=1) == 0).mean() < 0.2  # "stand still"
+    # Only the command differs from the task that is scored.
+    scored = tasks.load("quadruped", rung=3, impl=IMPL)
+    assert env._config.reward_config.to_dict() == scored._config.reward_config.to_dict()
+
+
+def test_only_spot_has_a_command_to_vary():
+    with pytest.raises(ValueError, match="command"):
+        tasks.load("walker", rung=1, impl=IMPL, vary_command=True)

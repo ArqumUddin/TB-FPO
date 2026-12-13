@@ -47,8 +47,11 @@ with the robot model from MuJoCo Menagerie.
   foot positions, a short history of joint errors, the last action, and the command. The
   critic also sees the noiseless state, contacts and forces.
 - **Action (12):** joint targets, as offsets from the standing pose.
-- **Command:** 1 m/s forward, no sideways motion, no turning. The shipped task draws a new
-  command every 200 steps, which would mix several behaviors in one episode.
+- **Command:** every score and behavior is measured at 1 m/s forward, no sideways motion, no
+  turning. Training draws the shipped random commands, a new one every 200 steps: up to
+  1 m/s forward or backward, 0.8 m/s sideways and 1 rad/s turning, and one in ten "stand
+  still". The first five PPO seeds per rung trained at 1 m/s only. On rung 3 all five
+  learned to stand still, although walking pays more there.
 - **End:** after 1000 steps of 0.02 s, or when the body tilts past about 32 degrees.
 
 The reward is the sum of the terms below times 0.02, and never less than 0. Coefficients
@@ -71,8 +74,8 @@ are the shipped ones on every rung.
 | feet_height | -0.1 | | | x |
 | feet_air_time | 0.1 | | | x |
 
-`posture` only acts when the command is to stand still. Under a constant forward command
-it is always 1.
+`posture` only acts when the command is to stand still. Under the forward command that is
+scored it is always 1.
 
 Rungs 2 and 3 pay for saving energy, so energy cannot decide which gait is preferred. That
 is decided by recovery from a push and by return under changed friction and payload. Energy

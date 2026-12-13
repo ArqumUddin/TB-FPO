@@ -1,0 +1,31 @@
+# Is FPO++ slower than FPO, or does it stop short of it? With FPO's budget of 60M steps
+# (fpopp_check.yaml) it averaged 675 against the published 759, and was still improving
+# on these six tasks. Here they get three times the steps. Nothing else is changed, and
+# the curve is sampled at the same spacing so that it can be read at 60M as well.
+tasks: [BallInCup, CheetahRun, FingerSpin, FingerTurnEasy, FingerTurnHard, FishSwim]
+seeds: [0, 1, 2, 3, 4]
+impl: warp
+learner:
+  flow: {hidden: [32, 32, 32, 32], activation: silu, output_scale: 0.25, flow_steps: 10}
+  critic_hidden: [256, 256, 256, 256, 256]
+  limits: {clip: 0.05, loss: 20.0, log_ratio: 10.0}
+  num_pairs: 8
+  learning_rate: 0.0001
+  max_grad_norm: 1.0
+  discount: 0.995
+  gae_lambda: 0.95
+  reward_scaling: 10.0
+  value_coef: 0.25
+  num_envs: 2048
+  staggered: true
+  unroll_length: 30
+  batch_size: 1024
+  num_minibatches: 8
+  num_updates: 16
+  num_timesteps: 180000000
+  num_evals: 28
+  num_eval_envs: 128
+  episode_length: 1000
+overrides:
+  BallInCup: {discount: 0.95}
+  FingerSpin: {discount: 0.95}
