@@ -7,7 +7,20 @@ import typing
 import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 
-from tb_fpo import features
+
+def distance(z, other):
+    """`features.distance` without JAX, for the rules that decide between rounds."""
+    return np.sqrt(np.mean((z - other) ** 2, axis=-1))
+
+
+def group(z, delta):
+    """One number per row of z, the same for rows that are one behavior: no more than delta apart."""
+    if len(z) < 2:  # too few for a linkage
+        return np.ones(len(z), int)
+    points = z / np.sqrt(z.shape[1])  # plain distance is now D
+    # Average linkage. Single linkage would follow a chain of small steps and join
+    # behaviors that are far apart.
+    return fcluster(linkage(points, "average"), delta, "distance")
 
 
 class Cluster(typing.NamedTuple):
@@ -27,21 +40,17 @@ def count(z, returns, spread, delta, tolerance):
     """Groups policies by behavior. `tolerance` is epsilon as a share of the top return."""
     consistent = np.flatnonzero(spread <= delta / 2)
     clusters = []
-    if len(consistent):
-        points = z[consistent] / np.sqrt(z.shape[1])  # plain distance is now D
-        # Average linkage. Single linkage would follow a chain of small steps and
-        # join behaviors that are far apart.
-        labels = (fcluster(linkage(points, "average"), delta, "distance") if len(points) > 1 else np.ones(1))
-        for label in np.unique(labels):
-            members = consistent[labels == label]
-            clusters.append(Cluster(members.tolist(), len(members) / len(z),
-                                    float(returns[members].mean()), z[members].mean(axis=0)))
-        clusters.sort(key=lambda c: -c.share)
+    labels = group(z[consistent], delta)
+    for label in np.unique(labels):
+        members = consistent[labels == label]
+        clusters.append(Cluster(members.tolist(), len(members) / len(z),
+                                float(returns[members].mean()), z[members].mean(axis=0)))
+    clusters.sort(key=lambda c: -c.share)
     tied = False
     if clusters:
         top = max(c.mean_return for c in clusters)
         level = [c for c in clusters if c.mean_return >= top - tolerance * abs(top)]
-        tied = any(float(features.distance(a.z, b.z)) >= delta for a in level for b in level)
+        tied = any(distance(a.z, b.z) >= delta for a in level for b in level)
     return Census(clusters, 1 - len(consistent) / len(z), tied)
 
 

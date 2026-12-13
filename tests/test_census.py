@@ -54,6 +54,19 @@ def test_members_point_back_to_the_policies():
     assert [sorted(c.members) for c in clusters] == [[2, 3, 4], [0, 1]]
 
 
+def test_the_distance_is_the_root_mean_square_gap():
+    # Four entries or one, the same gap in each gives the same distance.
+    assert census.distance(np.zeros(4), np.full(4, 3.0)) == 3.0
+    assert census.distance(np.zeros((2, 4)), np.array([2.0, 0.0, 0.0, 0.0])).tolist() == [1.0, 1.0]
+
+
+@pytest.mark.parametrize("positions, with_the_first", [
+    ((), []), ((5.0,), [True]), ((0.0, 0.8), [True, True]), ((0.0, 3.0, 0.1), [True, False, True])])
+def test_groups_are_numbered_also_when_there_are_too_few_to_compare(positions, with_the_first):
+    groups = census.group(np.array([[x] * 4 for x in positions]).reshape(-1, 4), DELTA)
+    assert [g == groups[0] for g in groups] == with_the_first
+
+
 def measured(learner, position, score, recovery, spread=0.1, n=1):
     return [{"learner": learner, "z": [position] * 4, "spread": spread, "return": score, "recovery": recovery}] * n
 
