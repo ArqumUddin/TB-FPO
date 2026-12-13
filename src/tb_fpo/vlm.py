@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 from tb_fpo import prompts
-from tb_fpo.judge import Judge
+from tb_fpo.judge import Judge, Unreadable
 
 
 class NoBudget(RuntimeError):
@@ -27,15 +27,19 @@ class VLMJudge(Judge):
 
     `cap` is the most questions ever sent under `archive`, comparisons and grades together. Every
     question gets a file there with its prompt, strips, answer and justification, or its error.
+    One whose reply cannot be read is sent again, up to `tries` times in all. Every try is a paid
+    call, so it counts against the cap and gets a file like any other.
     """
 
-    def __init__(self, task, cap, archive, send=None):
+    def __init__(self, task, cap, archive, send=None, tries=1):
         if send is None:
             raise NoBudget("the VLM judge cannot send questions: every one is a paid call, and a budget has to be "
                            "approved by Arqum first (AGENT_INSTRUCTIONS.md, Section 2). Until then, use the "
                            "simulated judge")
+        if tries < 1:
+            raise ValueError(f"a question needs at least one try, not {tries} tries")
         super().__init__()
-        self.task, self.cap, self.archive, self.send = task, cap, Path(archive), send
+        self.task, self.cap, self.archive, self.send, self.tries = task, cap, Path(archive), send, tries
         self.archive.mkdir(parents=True, exist_ok=True)
         self.calls = self._asked()
 
@@ -67,6 +71,17 @@ class VLMJudge(Judge):
         return self._ask("grade", prompts.grading(self.task), (clip,), prompts.read_grade)
 
     def _ask(self, kind, prompt, clips, read):
+        for left in reversed(range(self.tries)):
+            try:
+                return self._try(kind, prompt, clips, read)
+            except Unreadable:
+                if not left:
+                    raise
+                # The first try was checked and counted by whoever asked.
+                self._may_ask(*clips)
+                self.calls += 1
+
+    def _try(self, kind, prompt, clips, read):
         path = self.archive / f"{self.calls:06d}.json"
         # The utility is for scoring the verdicts later. It goes into the file and not to the model.
         entry = {"kind": kind, "prompt": prompt, "strips": [self._keep(clip.strip) for clip in clips],

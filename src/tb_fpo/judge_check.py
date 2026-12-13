@@ -8,8 +8,8 @@ import typing
 
 import numpy as np
 
-from tb_fpo.judge import Clip
-from tb_fpo.prompts import Unreadable
+from tb_fpo import strips
+from tb_fpo.judge import Clip, Unreadable
 
 
 class Pair(typing.NamedTuple):
@@ -30,7 +30,7 @@ class Check(typing.NamedTuple):
     by_distance: dict  # accuracy for every range (from, to)
     against_human: Share  # the judge's accuracy if people are right
     human_accuracy: Share  # people's accuracy if the hidden utility is right
-    unreadable: int  # replies without a clear answer
+    unreadable: int  # questions without a clear answer, after all tries
 
 
 def _share(values):
@@ -91,7 +91,8 @@ def report(result):
                       *(row(f"Accuracy at distance {name(*r)}", share) for r, share in result.by_distance.items()),
                       row("Accuracy against human labels", result.against_human),
                       row("Human labels against the hidden utility", result.human_accuracy), "",
-                      f"{result.unreadable} replies could not be read. Their pairs are left out above."])
+                      f"{result.unreadable} questions got no answer that could be read. Their pairs are left out "
+                      "above."])
 
 
 def _number(setting):
@@ -106,7 +107,7 @@ def _questions(comparisons, grades):
 
 
 def estimate(plan):
-    """Questions per task, for the offline check and for the final runs, at most."""
+    """Questions per task, for the offline check and for the final runs. At most, if every reply can be read."""
     offline, final = plan["check"], plan["final_runs"]
     K, M, rounds = (_number(final[k]) for k in ("K", "M", "rounds"))
     pairs = len(offline["distance_edges"]) * _number(offline["pairs_per_bin"])
@@ -131,10 +132,12 @@ def request(plan):
         return lines, total
 
     def size(strip):
-        (width, height), n = strip["size"], strip["frames"]
-        return f"{n * width + (n - 1) * strip['gap']} x {height}"
+        width, height = strips.size(strip)
+        return f"{width} x {height} with {strip['frames']} frames"
 
     (check_lines, check_total), (final_lines, final_total) = map(table, estimate(plan))
+    calls, images = (check_total[k] + final_total[k] for k in ("calls", "images"))
+    tries = _number(plan["tries"])
     shown = {name: size(plan["strips"][name]) for name in {**dict.fromkeys(offline["tasks"]), **final["tasks"]}}
     seeds = [source(f"Seeds, {name}" + (f", on each of {len(cell['rungs'])} rungs" if "rungs" in cell else ""),
                     cell["seeds"]) for name, cell in final["tasks"].items()]
@@ -147,13 +150,16 @@ def request(plan):
         "| Number | Value | Source |", "|---|---|---|",
         source("Pairs per distance range", offline["pairs_per_bin"]),
         source("Distance ranges", len(offline["distance_edges"])), *seeds, source("Labels, K", final["K"]),
-        source("Answers per pairing, M", final["M"]), source("Rounds per run", final["rounds"]), "",
+        source("Answers per pairing, M", final["M"]), source("Rounds per run", final["rounds"]),
+        source("Tries per question", plan["tries"]), "",
         "## The offline check", "", "Every pair is asked about once in each order, with two strips per question.", "",
         *check_lines, "", "## The final runs, at most", "",
         "Runs times rounds times M(K-1) comparisons of two strips, and one grade of one strip per round. That is "
         f"up to {M * (K - 1) + 1} questions a round and {rounds * (M * (K - 1) + 1):,} a run. It is fewer whenever a "
         "challenger does not tie, when tied ones are grouped, and when return decides.", "",
-        *final_lines, "", "## Together", "",
-        f"At most {check_total['calls'] + final_total['calls']:,} calls with "
-        f"{check_total['images'] + final_total['images']:,} images. An image is one strip. In pixels: "
-        + ", ".join(f"{name} {s}" for name, s in shown.items()) + ".", ""])
+        *final_lines, "", "## Together, at most", "",
+        f"{calls:,} calls with {images:,} images, if every reply can be read at once. An image is one strip. "
+        "In pixels: " + ", ".join(f"{name} {s}" for name, s in shown.items()) + ".", "",
+        f"A question whose reply cannot be read is sent again, up to {tries} tries in all. If every question needed "
+        f"all of them, that would make {tries * calls:,} calls with {tries * images:,} images. A round only starts "
+        f"while its own worst case, {tries * (M * (K - 1) + 1)} questions a round, still fits into the budget.", ""])

@@ -7,25 +7,25 @@ it should be done, because whether the judge finds that out by itself is what is
 import re
 import typing
 
-
-class Unreadable(ValueError):
-    """A reply that does not hold one clear answer. It must never count as a vote."""
+from tb_fpo.judge import Unreadable
 
 
 class Task(typing.NamedTuple):
     description: str
     frames: int  # per strip
     interval: float  # s, between two frames
+    rows: int = 1  # of frames in a strip
 
 
 def task(config, name, dt):
     """The task's words and how its strips are cut. `dt` is the length of a control step in seconds."""
     strip = config["strips"][name]
-    return Task(" ".join(config["descriptions"][name].split()), strip["frames"], strip["every"] * dt)
+    return Task(" ".join(config["descriptions"][name].split()), strip["frames"], strip["every"] * dt,
+                strip["frames"] // strip["per_row"])
 
 
-_STRIP = ("{subject} is a row of {frames} frames, to be read from left to right. Each frame was taken "
-          "{interval:g} seconds after the one before it.")
+_STRIP = ("{subject} holds {frames} frames{order}. Each frame was taken {interval:g} seconds after the one "
+          "before it.")
 
 _COMPARISON = """A robot was given this task:
 
@@ -53,7 +53,10 @@ second line is "REASON: " followed by one sentence that says what in the image d
 
 
 def _fill(template, task, subject):
-    strip = _STRIP.format(subject=subject, frames=task.frames, interval=task.interval)
+    order = ", to be read from left to right"
+    if task.rows > 1:
+        order = f" in {task.rows} rows{order} and from top to bottom"
+    strip = _STRIP.format(subject=subject, frames=task.frames, order=order, interval=task.interval)
     return template.format(description=task.description, strip=strip)
 
 

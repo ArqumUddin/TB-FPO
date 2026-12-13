@@ -21,10 +21,15 @@ class Scripted(judge.Judge):
 
     def _compare(self, first, second):
         self.seen.append((first, second))
-        return self.answers.pop(0)
+        return self._say(self.answers.pop(0))
 
     def _grade(self, clip):
-        return self.fixed_grade
+        return self._say(self.fixed_grade)
+
+    def _say(self, answer):
+        if answer is None:
+            raise judge.Unreadable("no clear answer")
+        return answer
 
 
 def test_the_oracle_always_names_the_better_clip():
@@ -93,6 +98,27 @@ def test_the_vote_counts_the_answers_for_the_rival():
     assert judge.vote(Scripted(answers=[0, 1, 0, 0]), GOOD, BAD, M=4) == 3
 
 
+@pytest.mark.parametrize("answers, asked", [([None], 1), ([0, 1, None], 3), ([0, 1, 0, None], 4)])
+def test_a_pairing_with_an_unreadable_answer_has_no_verdict(answers, asked):
+    scripted = Scripted(answers=answers)
+    assert judge.vote(scripted, GOOD, BAD, M=4) is None
+    # Nothing can save the pairing any more, so no further question is paid for.
+    assert scripted.calls == asked
+
+
+def test_only_an_unreadable_answer_is_forgiven():
+    class Broken(judge.Judge):
+        def _compare(self, first, second):
+            raise ConnectionError("gone")
+    with pytest.raises(ConnectionError):
+        judge.vote(Broken(), GOOD, BAD, M=4)
+
+
+def test_a_grade_that_cannot_be_read_is_none():
+    assert judge.rate(Scripted(grade=0.4), GOOD) == 0.4
+    assert judge.rate(Scripted(grade=None), GOOD) is None
+
+
 @pytest.mark.parametrize("M", [0, 3])
 def test_a_number_of_answers_that_cannot_be_split_in_half_is_refused(M):
     with pytest.raises(ValueError, match="even"):
@@ -112,6 +138,11 @@ def test_a_draw_keeps_the_favorite():
 
 def test_without_rivals_nobody_wins():
     assert judge.winner({}, J, M=4) is None
+
+
+def test_the_favorite_stays_ahead_of_a_rival_without_a_verdict():
+    assert judge.winner({1: None}, J, M=4) is None
+    assert judge.winner({1: 3, 2: None}, J, M=4) == 1
 
 
 def test_most_votes_win_even_against_a_higher_return():
@@ -137,6 +168,11 @@ def test_a_round_starts_only_if_its_worst_case_still_fits():
     # With K=4 and M=4: three rivals with four answers each, and one grade.
     assert judge.round_fits(calls=87, K=4, M=4, Q=100)
     assert not judge.round_fits(calls=88, K=4, M=4, Q=100)
+
+
+def test_the_worst_case_counts_every_try():
+    assert judge.round_fits(calls=74, K=4, M=4, Q=100, tries=2)
+    assert not judge.round_fits(calls=75, K=4, M=4, Q=100, tries=2)
 
 
 def test_the_budget_is_never_exceeded():

@@ -107,7 +107,7 @@ def test_an_unreadable_reply_is_counted_and_is_neither_right_nor_wrong(tmp_path)
     assert result.unreadable == 2 and asked.calls == 6
     # Only the pair with both answers counts.
     assert result.accuracy == (1.0, 1) and result.agreement == (1.0, 1)
-    assert "2 replies" in judge_check.report(result)
+    assert "2 questions" in judge_check.report(result)
 
 
 def test_the_report_gives_every_share_with_its_number_of_pairs():
@@ -121,7 +121,9 @@ def test_the_report_gives_every_share_with_its_number_of_pairs():
 # The estimate
 
 PLAN = {
-    "strips": {"a": {"frames": 8, "gap": 4, "size": [190, 100]}, "b": {"frames": 2, "gap": 0, "size": [10, 20]}},
+    "strips": {"a": {"frames": 16, "per_row": 8, "gap": 4, "size": [190, 100]},
+               "b": {"frames": 2, "per_row": 2, "gap": 0, "size": [10, 20]}},
+    "tries": 3,
     "check": {"tasks": ["a", "b"], "pairs_per_bin": {"guess": 10}, "distance_edges": EDGES},
     "final_runs": {"tasks": {"a": {"rungs": [1, 2, 3], "seeds": 20}, "b": {"seeds": 10}},
                    "K": 4, "M": 4, "rounds": {"guess": 30}},
@@ -154,9 +156,16 @@ def test_guesses_are_marked_as_guesses():
 def test_the_request_has_the_totals_the_size_of_the_images_and_no_prices():
     text = judge_check.request(PLAN)
     assert "27,460" in text  # 160 + 27,300 calls
-    assert "1548 x 100" in text
+    assert "a 1548 x 204 with 16 frames" in text and "b 20 x 20 with 2 frames" in text
     assert "no price" in text.lower()
     assert not any(sign in text for sign in ("$", "€", "USD"))
+
+
+def test_the_request_says_what_unreadable_replies_could_add():
+    text = judge_check.request(PLAN)
+    assert "| Tries per question | 3 | chosen |" in text
+    assert "82,380 calls" in text  # three times 27,460, if every question needed all its tries
+    assert "39 questions a round" in text  # what a round has to find free in the budget: 3 * (4 * 3 + 1)
 
 
 def test_the_projects_own_plan_can_be_estimated():

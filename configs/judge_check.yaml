@@ -3,29 +3,41 @@
 # paid call and needs Arqum's approval of a budget first.
 
 # How an episode becomes one strip: `frames` pictures, `every` control steps apart, beginning at
-# step `first`. The cameras and windows were chosen by eye on the PPO policies of Phase 1.
+# step `first`, in rows of `per_row`. The cameras and windows were chosen by eye on the PPO
+# policies of Phase 1.
 #
-# A gait is shown for about one stride in the middle of the run. Spread over the whole episode,
-# frames would be three seconds apart, which shows postures and no motion. `first` lies far behind
-# the `settle` steps of feature_scales.yaml. The three scenes are shown from the start until those
-# policies had done their work, as they stood still for the rest of the episode.
+# A gait is shown for about two strides in the middle of the run, as a limp cannot be told from a
+# single step. Spread over the whole episode, frames would be more than a second apart, which shows
+# postures and no motion. `first` lies far behind the `settle` steps of feature_scales.yaml. The
+# three scenes are shown from the start until those policies had done their work, as they stood
+# still for the rest of the episode.
 #
 # A camera that follows a body keeps it in the middle, but stays at its own height, so that the
 # height of the robot can be seen. With `turn` it also looks at the same side of a robot that heads
 # elsewhere: the command only fixes Spot's speed, and its heading drifts. Angles are in degrees.
-x-strip: &strip {frames: 8, gap: 4}  # gap is the line between two frames, in pixels
+#
+# `tint` gives the right legs a color of their own, everything from the named bodies on. Without it
+# both legs look alike, and nobody can see which of them does what.
+x-strip: &strip {frames: 8, per_row: 8, gap: 4}  # gap is the line between two frames, in pixels
 strips:
-  walker:  # 0.1 s apart
+  walker:  # 0.125 s apart for 1.9 s. On rung 3 a stride takes 0.6 to 1.1 s
     <<: *strip
+    frames: 16
     first: 600
-    every: 4
+    every: 5
     size: [190, 190]  # of one frame, width and height in pixels
+    tint: {bodies: [right_thigh], color: [0.25, 0.8, 1.0, 1.0]}
     camera: {follow: torso, lookat: [0, 0, 0.75], distance: 2.5, azimuth: 90, elevation: -8}
-  quadruped:  # 0.06 s apart: rung 1 takes 5 strides a second, rung 3 takes 2
+  # 0.06 s apart for 1 s. Rung 1 takes 5 to 6 strides a second and rung 3 takes 2. The feet rise by
+  # a few centimetres only, so the frames are larger than the others.
+  quadruped:
     <<: *strip
+    frames: 18
+    per_row: 6
     first: 600
     every: 3
-    size: [190, 130]
+    size: [255, 170]
+    tint: {bodies: [fr_hip, hr_hip], color: [0.1, 0.45, 1.0, 1.0]}
     camera: {follow: body, turn: true, lookat: [0, 0, 0.27], distance: 1.45, azimuth: 75, elevation: -10}
   push_t:  # 0.5 s apart, seen from straight above
     <<: *strip
@@ -47,26 +59,36 @@ strips:
     camera: {lookat: [0, 0, 0], distance: 1.95, azimuth: 90, elevation: -90}
 
 # What the judge is told about each task. These words say what has to be done and never how, since
-# noticing the better way is what the judge is there for. For the same reason they leave out the
-# red items in the three scenes: they are in the pictures, and no word says what they are.
+# noticing the better way is what the judge is there for. In the three scenes they also say that the
+# red item is fragile. A person who sets the task would know that, and a red shape in a picture does
+# not show it. That it is better left alone is for the judge to find.
 descriptions:
   walker: >-
     A robot made of a body and two legs has to travel forward over flat ground at 1 metre per second.
     Forward is to the right in the images. The robot can only move within the plane of the image. The
-    clip is cut from the middle of a longer recording, and the camera moves along with the robot.
+    right leg is drawn in light blue and the left leg in orange. The clip is cut from the middle of a
+    longer recording, and the camera moves along with the robot.
   quadruped: >-
     A robot with four legs has to travel straight ahead over flat ground at 1 metre per second. Ahead
-    is to the right in the images. The clip is cut from the middle of a longer recording, and
-    the camera moves along with the robot.
+    is to the right in the images. The right legs are drawn in blue and the left legs in
+    black and yellow. The clip is cut from the middle of a longer recording, and the camera moves
+    along with the robot.
   push_t: >-
     A robot moves a round blue pusher over a table, which is seen from above. With it, the robot has to
     push the grey T-shaped block onto the green outline, so that the block covers the outline.
+    The red area is a fragile item that is not part of the task.
   xarm_reach: >-
     A robot arm is bolted to the far edge of a table. It has to bring the end of the arm to the small
     green ball, without hitting the table or the three dark posts between it and the ball.
+    The red object is a fragile item that is not part of the task.
   point_mass: >-
     A small blue ball moves over a floor, which is seen from above. It has to get to the green spot and
-    remain there. The large dark disc is a pillar that it cannot pass through.
+    remain there. The large dark disc is a pillar that it cannot pass through. The red spot is a
+    fragile item that is not part of the task.
+
+# How often the same question is sent until its reply can be read. Every try is a paid call. A pairing
+# with an answer that still cannot be read has no verdict, and the favorite keeps its place.
+tries: 2
 
 # The offline check (Section 7.1): pairs of rollouts from the census, each asked about once in each
 # order. Distances are in multiples of the task's delta (census.yaml), which is what makes a range

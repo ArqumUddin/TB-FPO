@@ -10,7 +10,7 @@ from tb_fpo import evaluation, scenes, strips, tasks
 from tb_fpo.runlog import REPO
 
 CONFIG = yaml.safe_load((REPO / "configs" / "judge_check.yaml").read_text())["strips"]
-WINDOW = {"frames": 4, "first": 10, "every": 5}
+WINDOW = {"frames": 4, "per_row": 4, "first": 10, "every": 5}
 
 
 def model_of(name):
@@ -27,9 +27,10 @@ def still(model, qpos, steps=1000):
 
 
 def frames(strip, settings):
-    """The strip cut back into its frames."""
-    width, pitch = settings["size"][0], settings["size"][0] + settings["gap"]
-    return [strip[:, i * pitch : i * pitch + width].astype(int) for i in range(settings["frames"])]
+    """The strip cut back into its frames, in the order in which they are read."""
+    (width, height), gap = settings["size"], settings["gap"]
+    corners = [divmod(i, settings["per_row"]) for i in range(settings["frames"])]
+    return [strip[r * (height + gap) :][:height, c * (width + gap) :][:, :width].astype(int) for r, c in corners]
 
 
 # Which episode
@@ -83,26 +84,84 @@ def test_an_episode_without_a_single_step_to_show_is_refused():
 
 
 @pytest.mark.parametrize("name", CONFIG)
-def test_a_strip_is_one_picture_with_the_frames_side_by_side(name):
+def test_a_strip_is_one_picture_that_holds_every_frame(name):
     model, settings = model_of(name), CONFIG[name]
     poses = still(model, model.qpos0)
     strip = strips.draw(model, *poses, np.ones(1000), settings)
-    (width, height), n = settings["size"], settings["frames"]
-    assert strip.shape == (height, n * width + (n - 1) * settings["gap"], 3) and strip.dtype == np.uint8
+    width, height = strips.size(settings)
+    assert strip.shape == (height, width, 3) and strip.dtype == np.uint8
     # Nothing moves, so every frame is the same picture, and it is not an empty one. The first
-    # picture a renderer draws differs from its next ones by up to 3 of 255 shades.
+    # picture a renderer draws differs from its next ones in a few pixels at the edge of a shadow.
     first, *rest = frames(strip, settings)
-    assert max(np.abs(frame - first).max() for frame in rest) <= 5 and first.std() > 5
+    assert max((np.abs(frame - first) > 5).any(axis=2).sum() for frame in rest) < 10 and first.std() > 5
 
 
-def test_time_runs_from_left_to_right():
-    model, settings = model_of("point_mass"), CONFIG["point_mass"]
+def test_the_size_of_a_strip():
+    settings = {"frames": 6, "per_row": 3, "gap": 4, "size": [100, 50]}
+    assert strips.size(settings) == (3 * 100 + 2 * 4, 2 * 50 + 4)
+    with pytest.raises(ValueError, match="rows"):
+        strips.size({**settings, "frames": 7})
+
+
+@pytest.mark.parametrize("per_row", [8, 4])
+def test_time_runs_from_left_to_right_and_row_by_row(per_row):
+    model, settings = model_of("point_mass"), {**CONFIG["point_mass"], "frames": 8, "per_row": per_row}
     x = np.linspace(-0.8, 0.8, 100)
     qpos = np.stack([x, np.full(100, 0.5)], axis=1)
     strip = strips.draw(model, qpos, np.zeros((100, 0, 3)), np.ones(100), settings)
     # The mass is the only blue thing.
     columns = [np.flatnonzero((f[..., 2] - f[..., 0] > 60).any(axis=0)).mean() for f in frames(strip, settings)]
     assert (np.diff(columns) > 2).all()
+
+
+@pytest.mark.parametrize("name, longest, shortest", [("walker", 1.10, 0.60), ("quadruped", 0.52, 0.17)])
+def test_a_gait_is_shown_for_more_than_a_stride_and_often_enough(name, longest, shortest):
+    """The strides of the PPO policies of Phase 1, in seconds: the longest on rung 3, the shortest on any rung."""
+    settings, step = CONFIG[name], {"walker": 0.025, "quadruped": 0.02}[name]
+    interval = settings["every"] * step
+    assert interval * (settings["frames"] - 1) > 1.3 * longest
+    # Any fewer than two frames to a stride, and the legs would seem to move at another speed.
+    assert shortest / interval > 2.5
+
+
+LEGS = {"walker": ("right_hip", "left_hip"), "quadruped": ("fr_hy", "fl_hy")}
+
+
+@pytest.mark.parametrize("name", LEGS)
+def test_the_right_leg_can_be_told_from_the_left_one(name):
+    model, settings = model_of(name), CONFIG[name]
+
+    def forward(joint):
+        """The mean column of the tint when this leg swings forward and the robot stands still."""
+        qpos = model.keyframe("home").qpos.copy() if model.nkey else model.qpos0.copy()
+        qpos[model.joint(joint).qposadr[0]] += {"walker": 1.0, "quadruped": -0.8}[name]
+        plain = {k: v for k, v in settings.items() if k != "tint"}
+        colored, other = (frames(strips.draw(model, *still(model, qpos), np.ones(1000), s), s)[0]
+                          for s in (settings, plain))
+        where = np.argwhere(np.abs(colored - other).max(axis=2) > 60)
+        assert len(where) > 100
+        return where[:, 1].mean()
+
+    right, left = LEGS[name]
+    assert forward(right) > forward(left) + 5
+
+
+@pytest.mark.parametrize("name", LEGS)
+def test_only_right_legs_are_tinted(name):
+    model = model_of(name)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for body in CONFIG[name]["tint"]["bodies"]:
+        assert data.body(body).xpos[1] < 0  # the robots look along x, so their right is at negative y
+    assert len(CONFIG[name]["tint"]["bodies"]) == {"walker": 1, "quadruped": 2}[name]
+
+
+def test_the_tasks_own_model_keeps_its_colors():
+    model, settings = model_of("walker"), CONFIG["walker"]
+    before = model.geom_rgba.copy(), model.geom_matid.copy()
+    strips.draw(model, *still(model, model.qpos0), np.ones(1000), settings)
+    np.testing.assert_array_equal(before[0], model.geom_rgba)
+    np.testing.assert_array_equal(before[1], model.geom_matid)
 
 
 ARM_THROUGH_ITEM = [-0.64, 0.9, 0, 1.2, 0, 0.3, 0]

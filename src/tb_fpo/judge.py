@@ -8,6 +8,10 @@ import typing
 import numpy as np
 
 
+class Unreadable(ValueError):
+    """A reply that does not hold one clear answer. It must never count as a vote."""
+
+
 class Clip(typing.NamedTuple):
     """One label's representative episode."""
     utility: float  # hidden: how well the task was really done. Only the simulated judge may look
@@ -93,24 +97,41 @@ def utility(measurement, spec):
 
 
 def vote(judge, rival, favorite, M):
-    """v_j: how many of M answers go to the rival. Each order gets half, as the order can sway a judge."""
+    """v_j: how many of M answers go to the rival. Each order gets half, as the order can sway a judge.
+
+    None if an answer cannot be read. Without it the two orders are no longer even, so the pairing
+    has no verdict: the favorite keeps its place against this rival, and no direction is fitted to it.
+    """
     if M < 2 or M % 2:
         raise ValueError(f"M has to be even, so that both orders get as many answers, not {M}")
     votes = 0
-    for m in range(M):
-        if m % 2 == 0:
-            votes += judge.compare(rival, favorite) == 0
-        else:
-            votes += judge.compare(favorite, rival) == 1
+    try:
+        for m in range(M):
+            if m % 2 == 0:
+                votes += judge.compare(rival, favorite) == 0
+            else:
+                votes += judge.compare(favorite, rival) == 1
+    except Unreadable:
+        return None  # the answers still missing could not change that, so they are not paid for
     return votes
 
 
+def rate(judge, clip):
+    """The grade y, or None if it cannot be read. The mean grade then stays what it was."""
+    try:
+        return judge.grade(clip)
+    except Unreadable:
+        return None
+
+
 def winner(votes, J, M):
-    """The rival to install, or None if the favorite holds. `votes` maps each rival to its v_j."""
-    won = [j for j, v in votes.items() if v > M / 2]
+    """The rival to install, or None if the favorite holds. `votes` maps each rival to its v_j,
+    or to None where there was no verdict."""
+    won = [j for j, v in votes.items() if v is not None and v > M / 2]
     return max(won, key=lambda j: (votes[j], J[j]), default=None)
 
 
-def round_fits(calls, K, M, Q):
-    """Whether a round may start. At worst every challenger is compared, and the favorite is graded."""
-    return calls + M * (K - 1) + 1 <= Q
+def round_fits(calls, K, M, Q, tries=1):
+    """Whether a round may start. At worst every challenger is compared, the favorite is graded, and
+    every question needs all its tries."""
+    return calls + tries * (M * (K - 1) + 1) <= Q
