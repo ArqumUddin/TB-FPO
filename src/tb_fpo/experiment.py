@@ -163,3 +163,25 @@ def benchmark_tables(rows):
                  for k, label, form in _LINES]
         text.append("")
     return "\n".join(text)
+
+
+def learner_check(root, names):
+    """FPO++ against plain FPO on FPO's ten tasks, with the same steps and with more."""
+    def load(name):
+        scores = {}
+        for p in sorted((root / name).glob("*/result.json")):
+            r = json.loads(p.read_text())
+            scores.setdefault(r["task"], []).append(r["final_return"])
+        return scores
+
+    def show(values):
+        return _show(_spread(values), len(values), ".0f")
+
+    fpo, equal, longer = (load(names[k]) for k in ("fpo", "equal", "longer"))
+    lines = ["| Task | FPO | FPO++, same steps | FPO++, three times the steps |", "|---|---|---|---|"]
+    lines += [f"| {t} | {show(fpo[t])} | {show(equal[t])} | {show(longer[t]) if t in longer else 'not needed'} |"
+              for t in sorted(equal)]
+    averages = [statistics.mean(statistics.mean(s[t]) for t in equal) for s in (fpo, equal, {**equal, **longer})]
+    lines.append("| **Average** | " + " | ".join(f"{a:.0f}" for a in averages) + " |")
+    return "\n".join([*lines, "", f"FPO's published average is {names['published']} (arXiv:2507.21053, Table 1). The FPO "
+                      "column is our own run of it with the same trainer."])
