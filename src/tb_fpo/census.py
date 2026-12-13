@@ -54,7 +54,7 @@ def _routes(rows):
     return ", ".join(f"{route} {100 * n / total.total():.0f}%" for route, n in total.most_common())
 
 
-def report(title, rows, delta, tolerance):
+def report(title, rows, delta, tolerance, whole_delta=None):
     """The census of one task and rung as a table, with one row per behavior.
 
     The policies of all learners are grouped together, so that a behavior has the same
@@ -80,6 +80,12 @@ def report(title, rows, delta, tolerance):
         cells += [_routes(chosen), f"{min(r['clearance'] for r in chosen):.2f}"] if routes else []
         return "| " + " | ".join(cells) + " |"
 
+    first = []
+    if whole_delta is not None:
+        z, spread = (np.array([r["whole_episode"][k] for r in rows]) for k in ("z", "spread"))
+        before = count(z, returns, spread, whole_delta, tolerance)
+        first = ["", f"With the first steps included: {'a tie' if before.tie else 'no tie'}, {len(before.clusters)} "
+                     f"behaviors, {100 * before.mixed_share:.0f}% of policies with no single behavior."]
     grouped = [i for c in result.clusters for i in c.members]
     mixed = [i for i in range(len(rows)) if i not in grouped]
     names = [string.ascii_uppercase[i] if i < 26 else f"#{i + 1}" for i in range(len(result.clusters))]
@@ -91,4 +97,4 @@ def report(title, rows, delta, tolerance):
     lines = [f"### {title}", "", verdict, "",
              "| " + " | ".join(header) + " |", "|---" * len(header) + "|",
              *(line(name, c.members) for name, c in zip(names, result.clusters))]
-    return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + [""])
+    return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + first + [""])

@@ -17,7 +17,7 @@ def policies(directory):
     return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
 
 
-def measure_missing(config, plan, directory, scales, settle):
+def measure_missing(config, plan, directory, scales, settle, whole_scales):
     """Writes measure.json next to every finished policy that has none."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
@@ -29,7 +29,8 @@ def measure_missing(config, plan, directory, scales, settle):
         settings, make = cell["learners"][learner], experiment.LEARNERS[learner].policy
         measured = measure.measurer(task, env, lambda env, params: make(env, settings, params),
                                     settings["episode_length"], config, scales[task],
-                                    evaluation.Push(**cell["push"]) if "push" in cell else None, settle[task])
+                                    evaluation.Push(**cell["push"]) if "push" in cell else None, settle[task],
+                                    whole_scales.get(task))
         for run_dir in run_dirs:
             result = measured(experiment.restore(run_dir / "params.pkl"), key)
             (run_dir / "measure.json").write_text(json.dumps(result, indent=1))
@@ -52,7 +53,8 @@ def write_report(path, config, plan, directory):
              "by too much among themselves has no single behavior.", ""]
     for (task, rung), rows in sorted(cells.items(), key=str):
         title = task + (f", rung {rung}" if rung else "")
-        lines.append(census.report(title, rows, config["delta"][task], config["tolerance"]))
+        lines.append(census.report(title, rows, config["delta"][task], config["tolerance"],
+                                   config["whole_episode"]["delta"].get(task)))
     path.write_text("\n".join(lines))
 
 
@@ -71,9 +73,11 @@ def main():
         experiment.run_missing(str(REPO / "scripts" / "phase_1.py"), str(plan_path),
                                {**plan, "seeds": range(config["seeds"])}, directory, args.learner)
     start_run(args.config.stem, config, config["start_seed"])
-    scales = {k: np.array(v) for k, v in json.loads((args.config.parent / "feature_scales.json").read_text()).items()}
+    scales, whole = ({k: np.array(v) for k, v in json.loads((args.config.parent / name).read_text()).items()}
+                     for name in ("feature_scales.json", config["whole_episode"]["scales"]))
     drawn = yaml.safe_load((args.config.parent / "feature_scales.yaml").read_text())["tasks"]
-    measure_missing(config, plan, directory, scales, {k: c.get("settle", 0) for k, c in drawn.items()})
+    measure_missing(config, plan, directory, scales, {k: c.get("settle", 0) for k, c in drawn.items()},
+                    {k: v for k, v in whole.items() if k in config["whole_episode"]["delta"]})
     write_report(args.report, config, plan, directory)
 
 

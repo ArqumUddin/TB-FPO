@@ -44,6 +44,7 @@ def test_a_robot_policy_gets_every_measure_the_proposal_lists():
     assert {"return", "z", "spread", "energy_per_distance", "recovery", "friction_return", "payload_return"} == set(m)
     assert 0 <= m["recovery"] <= 1
     assert m["payload_return"] != m["return"] != m["friction_return"]
+    assert "whole_episode" not in m
     # The policy is rebuilt for every changed robot, so that it acts on the right one.
     assert len({float(e.mj_model.body_mass.sum()) for e in seen}) == 2
     # A second policy reuses the compiled simulator and still gets its own numbers.
@@ -63,3 +64,13 @@ def test_a_window_long_enough_for_a_second_push_is_refused():
     with pytest.raises(ValueError, match="second push"):
         measure.measurer("walker", env, lambda env, params: None, 30, late, np.ones(11),
                          push=evaluation.Push(dof=1, speed=-1.0, every=200))
+
+
+def test_the_behavior_is_also_measured_with_the_start_included_when_asked():
+    env = tasks.load("walker", 1, impl="jax")
+    push = evaluation.Push(dof=1, speed=-1.0, every=200)
+    make = lambda env, params: lambda obs, key: jnp.tanh(obs[:, :6])
+    run = lambda **more: measure.measurer("walker", env, make, 60, SETTINGS, np.ones(11), push, **more)(None, jax.random.PRNGKey(0))
+    both, whole = run(settle=30, whole_scale=2 * np.ones(11)), run()
+    np.testing.assert_allclose(both["whole_episode"]["z"], np.array(whole["z"]) / 2, rtol=1e-3)
+    assert np.abs(np.array(both["z"]) - whole["z"]).max() > 1e-3

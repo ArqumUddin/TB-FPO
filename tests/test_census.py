@@ -84,3 +84,12 @@ def test_equal_scores_of_policies_that_fail_the_task_are_not_called_a_tie():
     failed, solved = (census.report("xarm_reach", rows(x), DELTA, tolerance=0.03) for x in (0.0, 1.0))
     assert "Tie: **no**, no behavior solves the task" in failed and "| 0% | none 100% |" in failed
     assert "Tie: **yes**" in solved and "| 100% | none 100% |" in solved
+
+
+def test_the_report_also_says_what_the_first_measurement_would_have_found():
+    # With the start of the episodes included, every policy here looks mixed.
+    rows = [{**r, "whole_episode": {"z": r["z"], "spread": 0.9}}
+            for r in measured("ppo", 0.0, 100.0, 0.5, n=3) + measured("ppo", 3.0, 99.0, 1.0, n=2)]
+    text = census.report("walker, rung 3", rows, DELTA, tolerance=0.03, whole_delta=DELTA)
+    assert "Tie: **yes**" in text
+    assert "With the first steps included: no tie, 0 behaviors, 100% of policies with no single behavior." in text

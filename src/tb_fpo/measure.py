@@ -30,12 +30,15 @@ def _forward_speed(name, env):
     return lambda data: record(data)["speed"][0]
 
 
-def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
+def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, whole_scale=None):
     """Compiles the measurements of one task once. Returns `measure(params, key)`.
 
     `make_act(env, params)` gives the policy for a task, also for one whose robot was
     changed. Taking the parameters as an input is what lets hundreds of policies share
     one compiled simulator.
+
+    `whole_scale` also gives the behavior as it was measured at first, with the start of
+    every episode included and in the units of that time.
     """
     n, robot = settings["episodes"], name in ROBOTS
     record, summarize = features.TASKS[name]
@@ -48,7 +51,8 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
     def plain(params, key):
         reward, alive, (g, more) = evaluation.rollout(env, make_act(env, params), key, n, length,
                                                       record=lambda d: (g_of(d), extra(d)))
-        return (reward * alive).sum(axis=0), jax.vmap(lambda g, a: summarize(g, a, settle), in_axes=1)(g, alive), alive, more
+        psi = [jax.vmap(lambda g, a: summarize(g, a, skip), in_axes=1)(g, alive) for skip in (settle, 0)]
+        return (reward * alive).sum(axis=0), psi, alive, more
 
     if robot:
         r = settings["recovery"]
@@ -66,9 +70,12 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0):
                    "payload_return": scored_on(quality.with_payload(env, settings["payload"]))}
 
     def measure(params, key):
-        returns, psi, alive, more = plain(params, key)
+        returns, (psi, whole), alive, more = plain(params, key)
         z, spread = features.behavior(psi / scale)
         result = {"return": float(returns.mean()), "z": np.asarray(z).tolist(), "spread": float(spread)}
+        if whole_scale is not None:
+            z, spread = features.behavior(whole / whole_scale)
+            result["whole_episode"] = {"z": np.asarray(z).tolist(), "spread": float(spread)}
         if not robot:
             qpos, done = map(np.asarray, more)
             routes, clearance = quality.route_and_clearance(name, env, qpos)

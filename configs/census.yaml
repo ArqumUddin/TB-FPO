@@ -13,6 +13,12 @@ tolerance: 0.03  # epsilon, as a share of the top return
 # feature_scales.json. A policy whose spread is above half of it has no single behavior.
 delta: {walker: 1.66, quadruped: 9.57, push_t: 2.19, xarm_reach: 0.562, point_mass: 0.832}
 
+# The measurement as it was before the first steps were left out. Reported beside the
+# other, because the change was made after a trial had been seen.
+whole_episode:
+  scales: feature_scales_whole_episode.json
+  delta: {walker: 1.73, quadruped: 10.7}
+
 # How every final policy is measured. The push is that of phase_1.yaml, given once.
 episodes: 64
 friction: 0.5  # times the normal one, as in phase_1.yaml
