@@ -56,13 +56,20 @@ def test_friction_is_scaled_without_touching_the_original(name):
     np.testing.assert_array_equal(env.mjx_model.geom_friction, before[0])
 
 
-def test_low_friction_changes_how_far_a_sliding_walker_gets():
+def test_the_simulator_uses_the_changed_friction_where_the_feet_touch():
+    # Read from the contacts and not from the model, since a pair's friction overrides
+    # that of its geoms. How far a robot slides is no test: it falls, and rounding
+    # decides which way.
     env = tasks.load("walker", 1, impl="jax")
 
-    def distance(env):
-        state = env.reset(jax.random.PRNGKey(1))
-        state = state.replace(data=state.data.replace(qvel=state.data.qvel.at[1].set(3.0)))
-        step = lambda s, _: (env.step(s, jnp.zeros(6)), None)
-        return float(jax.jit(lambda s: jax.lax.scan(step, s, length=60)[0])(state).data.qpos[1])
+    def sliding(env):
+        state = jax.jit(env.reset)(jax.random.PRNGKey(1))
+        # The walker starts in the air and lands within 40 steps.
+        state = jax.jit(lambda s: jax.lax.scan(lambda s, _: (env.step(s, jnp.zeros(6)), None), s, length=40)[0])(state)
+        contact = state.data._impl.contact
+        return np.unique(np.asarray(contact.friction[:, :2])[np.asarray(contact.dist) < 0])
 
-    assert distance(evaluation.with_friction(env, 0.2)) > distance(env) + 0.05
+    normal = sliding(env)
+    assert len(normal) and (normal > 0).all()
+    np.testing.assert_allclose(sliding(evaluation.with_friction(env, 0.2)), 0.2 * normal, rtol=1e-5)
+

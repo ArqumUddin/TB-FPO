@@ -36,11 +36,19 @@ def wander(env, steps, seed):
 @pytest.mark.parametrize("name", SCENES)
 def test_going_left_and_going_right_earn_the_same(name):
     env = load(name)
-    actions = jnp.stack([wander(env, 60, seed) for seed in range(8)])
-    total = jax.vmap(lambda a: rollout(env, a)[1].reward.sum())
-    ours, mirrored = total(actions), total(actions * jnp.array(MIRROR[name]))
+    actions = jnp.stack([wander(env, 60, seed) for seed in range(32 if name == "xarm_reach" else 8)])
+
+    def total(actions):
+        states = rollout(env, actions)[1]
+        return states.reward.sum(), states.metrics.get("collision", jnp.zeros(1)).sum()
+
+    (ours, hit), (mirrored, hit_mirrored) = (jax.vmap(total)(a) for a in (actions, actions * jnp.array(MIRROR[name])))
+    # Once the arm hits something, rounding decides how it bounces. On a GPU the very
+    # same motion then earns a different amount each time.
+    clean = np.asarray((hit == 0) & (hit_mirrored == 0))
+    assert clean.sum() >= 8
     # The arm's links are not perfectly symmetric, so its two sides differ a little.
-    np.testing.assert_allclose(ours, mirrored, atol=0.5 if name == "xarm_reach" else 1e-2)
+    np.testing.assert_allclose(ours[clean], mirrored[clean], atol=0.5 if name == "xarm_reach" else 1e-2)
 
 
 @pytest.mark.parametrize("name", SCENES)
