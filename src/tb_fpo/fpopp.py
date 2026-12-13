@@ -87,6 +87,9 @@ class Config:
     policy_obs: str | None = None
     critic_obs: str | None = None
     objective: str = "fpopp"
+    # Start each robot at a random point of its first episode. Otherwise all of them
+    # stay in step, and a short round shows the policy one slice of the episode only.
+    staggered: bool = False
 
     def __post_init__(self):
         if self.batch_size * self.num_minibatches % self.num_envs:
@@ -226,11 +229,26 @@ def _make_iteration(env, config, optimizer):
     return iteration
 
 
+def training_env(env, config):
+    return wrapper.wrap_for_brax_training(env, episode_length=config.episode_length)
+
+
+def first_states(env, config, key):
+    key_reset, key_clock = jax.random.split(key)
+    state = jax.jit(env.reset)(jax.random.split(key_reset, config.num_envs))
+    if config.staggered:
+        # Only the clock is moved. The first episode is cut short at a random time,
+        # and every later one has full length.
+        steps = jax.random.randint(key_clock, (config.num_envs,), 0, config.episode_length)
+        state.info["steps"] = steps.astype(state.info["steps"].dtype)
+    return state
+
+
 def train(env, config, seed, progress=lambda point: None):
     key_policy, key_critic, key_reset, key_eval, key = jax.random.split(jax.random.PRNGKey(seed), 5)
     start = time.perf_counter()
-    training_env = wrapper.wrap_for_brax_training(env, episode_length=config.episode_length)
-    env_state = jax.jit(training_env.reset)(jax.random.split(key_reset, config.num_envs))
+    wrapped = training_env(env, config)
+    env_state = first_states(wrapped, config, key_reset)
     sizes = jax.tree.map(lambda x: x.shape[-1], env_state.obs)
     params = {
         "policy": flow.init(key_policy, config.flow, _pick(sizes, config.policy_obs), env.action_size),
@@ -248,7 +266,7 @@ def train(env, config, seed, progress=lambda point: None):
         jax.tree.map(lambda n: specs.Array((n,), jnp.dtype("float32")), sizes))
     state = TrainState(params, optimizer.init(params), normalizer, env_state, key)
 
-    iteration = jax.jit(_make_iteration(training_env, config, optimizer))
+    iteration = jax.jit(_make_iteration(wrapped, config, optimizer))
     # FPO's published scores come from sampled actions, FPO++'s from zero-sampling.
     returns = jax.jit(lambda params, normalizer, key: [
         evaluation.returns(env, policy(params, normalizer, config, env, scale), key,

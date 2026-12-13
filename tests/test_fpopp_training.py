@@ -114,3 +114,33 @@ def test_steps_taken_are_reported_exactly():
 def test_a_batch_that_does_not_divide_among_the_robots_is_refused():
     with pytest.raises(ValueError, match="num_envs"):
         dataclasses.replace(CONFIG, num_envs=100)
+
+
+class Clock(Target):
+    """Observes how far into the episode it is, as the wrappers count it."""
+
+    def reset(self, rng):
+        state = super().reset(rng)
+        return state.replace(data=jnp.zeros(1), obs=jnp.zeros(1))
+
+    def step(self, state, action):
+        now = state.data + 1
+        return state.replace(data=now, obs=now, reward=jnp.zeros(()))
+
+
+@pytest.mark.parametrize("staggered", [False, True])
+def test_staggered_robots_reach_the_end_of_an_episode_at_different_times(staggered):
+    config = dataclasses.replace(CONFIG, staggered=staggered, episode_length=50, num_envs=64)
+    env = fpopp.training_env(Clock(), config)
+    state = fpopp.first_states(env, config, jax.random.PRNGKey(0))
+    step = jax.jit(env.step)
+    ends = []
+    for _ in range(50):
+        state = step(state, jnp.zeros((64, 1)))
+        ends.append(int(state.info["truncation"].sum()))
+    assert sum(ends) == 64  # once each, whatever the order
+    assert max(ends) == 64 if not staggered else max(ends) < 10
+    # From then on every robot runs whole episodes again.
+    for _ in range(49):
+        state = step(state, jnp.zeros((64, 1)))
+    assert float(state.obs.max()) == 49

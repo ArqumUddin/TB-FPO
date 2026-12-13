@@ -5,6 +5,8 @@
 # update schedule are the FPO++ authors': 24 steps from 4096 robots per round, 4
 # minibatches, 16 passes. FPO's own schedule gives only 61 rounds in this budget.
 # FPO++ limits how far the policy moves in a round, so it averaged 484 that way.
+# Like its authors, robots start at random points of the episode. A round covers 24
+# of 1000 steps, and robots in step with each other would all show the same part.
 tasks: [BallInCup, CartpoleBalance, CheetahRun, FingerSpin, FingerTurnEasy,
         FingerTurnHard, FishSwim, PointMass, ReacherEasy, ReacherHard]
 seeds: [0, 1, 2, 3, 4]
@@ -21,6 +23,7 @@ learner:
   reward_scaling: 10.0
   value_coef: 0.25
   num_envs: 4096
+  staggered: true
   unroll_length: 24
   batch_size: 1024
   num_minibatches: 4
