@@ -9,7 +9,7 @@ from mujoco import mjx
 
 from tb_fpo import evaluation, measure, tasks
 
-GAIT = {"duty_gap", "lift_gap", "lift_gap_share", "lead_gap", "limp", "torso_height", "torso_tilt"}
+GAIT = {"duty_gap", "lift_gap", "lift_gap_share", "lead_gap", "limp", "torso_height", "torso_tilt", "without_side"}
 SCENE = {"return", "z", "spread", "solved", "routes", "clearance"}
 SETTINGS = {"episodes": 4, "reached": 0.05, "payload": 0.2, "friction": 0.5, "stride": 0.5,
             "recovery": {"push_step": 20, "within": 0.5, "averaged_over": 0.25}}
@@ -43,7 +43,7 @@ def test_a_robot_policy_gets_every_measure_the_proposal_lists():
         seen.append(env)
         return lambda obs, key: jnp.tanh(gain * obs[:, :6])
 
-    measured = measure.measurer("walker", env, make, 60, SETTINGS, np.ones(11),
+    measured = measure.measurer("walker", env, make, 60, SETTINGS, np.ones(12),
                                 push=evaluation.Push(dof=1, speed=-1.0, every=200))
     m = measured(1.0, jax.random.PRNGKey(0))
     listed = {"return", "z", "spread", "energy_per_distance", "recovery", "friction_return", "payload_return"}
@@ -53,6 +53,9 @@ def test_a_robot_policy_gets_every_measure_the_proposal_lists():
     assert m["torso_height"] == pytest.approx(m["z"][0], rel=1e-3)
     assert m["torso_tilt"] == pytest.approx(np.degrees(m["z"][2]), rel=1e-3)
     assert 0 < m["limp"] < 1
+    # What the behavior was before it said which foot leads. The spread is its own too.
+    assert m["without_side"]["z"] == pytest.approx(m["z"][:-1]) and -1 <= m["z"][-1] <= 1
+    assert 0 < m["without_side"]["spread"] != m["spread"]
     assert m["payload_return"] != m["return"] != m["friction_return"]
     assert "whole_episode" not in m
     # The policy is rebuilt for every changed robot, so that it acts on the right one.
@@ -72,7 +75,7 @@ def test_a_window_long_enough_for_a_second_push_is_refused():
     env = tasks.load("walker", 1, impl="jax")
     late = {**SETTINGS, "recovery": {"push_step": 20, "within": 0.6, "averaged_over": 0.25}}
     with pytest.raises(ValueError, match="second push"):
-        measure.measurer("walker", env, lambda env, params: None, 30, late, np.ones(11),
+        measure.measurer("walker", env, lambda env, params: None, 30, late, np.ones(12),
                          push=evaluation.Push(dof=1, speed=-1.0, every=200))
 
 
@@ -80,9 +83,10 @@ def test_the_behavior_is_also_measured_with_the_start_included_when_asked():
     env = tasks.load("walker", 1, impl="jax")
     push = evaluation.Push(dof=1, speed=-1.0, every=200)
     make = lambda env, params: lambda obs, key: jnp.tanh(obs[:, :6])
-    run = lambda **more: measure.measurer("walker", env, make, 60, SETTINGS, np.ones(11), push, **more)(None, jax.random.PRNGKey(0))
+    run = lambda **more: measure.measurer("walker", env, make, 60, SETTINGS, np.ones(12), push, **more)(None, jax.random.PRNGKey(0))
     both, whole = run(settle=30, whole_scale=2 * np.ones(11)), run()
-    np.testing.assert_allclose(both["whole_episode"]["z"], np.array(whole["z"]) / 2, rtol=1e-3)
+    # The first measurement did not know which foot leads, which is the last entry today.
+    np.testing.assert_allclose(both["whole_episode"]["z"], np.array(whole["z"][:-1]) / 2, rtol=1e-3)
     assert np.abs(np.array(both["z"]) - whole["z"]).max() > 1e-3
     # The gait is measured on the same steps as the behavior.
     assert both["torso_height"] == pytest.approx(both["z"][0], rel=1e-3) != pytest.approx(whole["z"][0], rel=1e-3)
@@ -96,10 +100,11 @@ def test_spot_gets_a_limp_too_and_a_robot_that_stands_lifts_no_foot():
     # Its control step is shorter than the walker's, so the same seconds are more steps.
     settings = {**SETTINGS, "recovery": {**SETTINGS["recovery"], "push_step": 30}}
     m = measure.measurer("quadruped", env, lambda env, params: lambda obs, key: jnp.zeros((4, 12)), 60, settings,
-                         np.ones(24), evaluation.Push(dof=1, speed=-1.0, every=200), 20)(None, jax.random.PRNGKey(0))
+                         np.ones(26), evaluation.Push(dof=1, speed=-1.0, every=200), 20)(None, jax.random.PRNGKey(0))
     assert GAIT < set(m)
     assert m["torso_height"] == pytest.approx(0.46, abs=0.05) and m["torso_tilt"] < 5
     assert m["duty_gap"] < 0.1 and m["lift_gap"] < 0.01
+    assert len(m["z"]) == 26 and m["without_side"]["z"] == pytest.approx(m["z"][:24])
 
 
 def test_posture_is_that_of_the_steps_that_count():
@@ -138,42 +143,9 @@ def test_the_right_foot_comes_first_by_the_models_own_names(name, joint, angle, 
             distance = lambda f: mujoco.mj_geomDistance(env.mj_model, data, floor, env.mj_model.geom(f).id, 1.0, None)
             lift = np.array([[distance(f) for f in p] for p in pairs])
             np.testing.assert_allclose(found["lift"], lift, atol=1e-4)
-            np.testing.assert_allclose(found["ahead"], [[data.geom(f).xpos[0] for f in p] for p in pairs], atol=1e-5)
             # Only the foot whose leg was moved is in the air, so no other order fits.
             np.testing.assert_array_equal(found["down"], [[f != foot for f in p] for p in pairs])
             assert distance(foot) > 0.01 > distance(other)
-
-
-@pytest.mark.parametrize("name, feet, length", [
-    ("walker", ("right_foot", "left_foot"), 0.3), ("quadruped", ("FR", "FL", "HR", "HL"), 0.072)])
-def test_one_foot_is_as_long_as_the_model_says_along_the_heading(name, feet, length):
-    env = tasks.load(name, 1, impl="jax")
-    data, _ = placed(env, {})
-    for foot in feet:
-        round_end, half = env.mj_model.geom(foot).size[:2]
-        # How much of the foot's own long axis points forward while the robot stands.
-        forward = abs(data.geom(foot).xmat.reshape(3, 3)[0, 2])
-        assert 2 * (round_end + forward * half) == pytest.approx(length, rel=1e-3)
-    assert measure.foot_length(name, env) == pytest.approx(length)
-
-
-def test_ahead_turns_with_spot():
-    env = tasks.load("quadruped", 1, impl="jax")
-
-    def lead(yaw):
-        ahead = np.asarray(measure.feet("quadruped", env)(placed(env, {"fr_hy": -0.4}, yaw)[1])["ahead"])
-        return ahead[:, 0] - ahead[:, 1]
-    assert abs(lead(0.0)[0]) > 0.05
-    for yaw in (np.pi / 2, np.pi, -2.0):
-        np.testing.assert_allclose(lead(yaw), lead(0.0), atol=1e-5)
-
-
-def test_a_walker_on_its_back_still_has_the_foot_ahead_that_is_further_along():
-    env = tasks.load("walker", 1, impl="jax")
-    data, state = placed(env, {"rooty": -1.8, "right_hip": 0.4})
-    expected = [data.geom(f).xpos[0] for f in ("right_foot", "left_foot")]
-    np.testing.assert_allclose(measure.feet("walker", env)(state)["ahead"][0], expected, atol=1e-5)
-    assert abs(expected[0] - expected[1]) > 0.05
 
 
 def test_the_feet_of_a_standing_spot_are_at_no_height():

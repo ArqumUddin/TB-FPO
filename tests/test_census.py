@@ -113,6 +113,16 @@ def test_the_report_also_says_what_the_first_measurement_would_have_found():
     assert "With the first steps included: no tie, 0 behaviors, 100% of policies with no single behavior." in text
 
 
+def test_the_report_also_says_what_was_found_before_the_leading_foot_counted():
+    # Two policies that differ in nothing but the foot that leads.
+    rows = [{**r, "without_side": {"z": [0.0] * 3, "spread": 0.1}, "whole_episode": {"z": [0.0] * 3, "spread": 0.9}}
+            for r in measured("ppo", 0.0, 100.0, 0.5, n=3) + measured("ppo", 3.0, 99.0, 1.0, n=2)]
+    text = census.report("walker, rung 3", rows, DELTA, tolerance=0.03, whole_delta=DELTA, without_side_delta=DELTA)
+    assert "Tie: **yes**" in text
+    assert "Without the entry for which foot leads: no tie, 1 behaviors, 0% of policies with no single" in text
+    assert "With the first steps included: no tie, 0 behaviors, 100% of policies with no single behavior." in text
+
+
 def test_the_report_shows_how_much_a_behavior_limps_and_how_high_it_holds_the_torso():
     rows = [{**r, "limp": limp, "torso_height": 1.2} for limp in (0.1, 0.6) for r in measured("ppo", 0.0, 100.0, 0.5)]
     text = census.report("walker, rung 3", rows, DELTA, tolerance=0.03)
@@ -142,9 +152,10 @@ def phase_2():
 
 def test_a_result_that_lacks_a_quantity_is_measured_again(tmp_path, monkeypatch):
     script = phase_2()
-    full = dict.fromkeys(measure.quantities("walker", whole=True), 0)
+    full = {**dict.fromkeys(measure.quantities("walker", whole=True), 0), "z": [0.0] * 12}
     stored = {"complete": full, "old": {k: v for k, v in full.items() if k != "limp"}, "none": None, "spare": None,
-              "no_whole": {k: v for k, v in full.items() if k != "whole_episode"}}
+              "no_whole": {k: v for k, v in full.items() if k != "whole_episode"},
+              "short_z": {**full, "z": [0.0] * 11}}
     for i, (name, result) in enumerate(stored.items()):
         (tmp_path / name).mkdir()
         job = {"task": "walker", "rung": 3, "learner": "ppo", "seed": 99 if name == "spare" else i}
@@ -155,6 +166,7 @@ def test_a_result_that_lacks_a_quantity_is_measured_again(tmp_path, monkeypatch)
     monkeypatch.setattr(script.experiment, "restore", lambda path: path.parent.name)
     monkeypatch.setattr(script.measure, "measurer", lambda *args: lambda params, key: {**full, "return": params})
     plan = {"tasks": {"walker": {"learners": {"ppo": {"episode_length": 10}}}}}
-    script.measure_missing({"seeds": 20, "start_seed": 0}, plan, tmp_path, {"walker": 1}, {"walker": 0}, {"walker": 1})
+    script.measure_missing({"seeds": 20, "start_seed": 0}, plan, tmp_path, {"walker": np.ones(12)}, {"walker": 0},
+                           {"walker": 1})
     after = {p.parent.name: json.loads(p.read_text())["return"] for p in tmp_path.glob("*/measure.json")}
-    assert after == {"complete": 0, "old": "old", "none": "none", "no_whole": "no_whole"}
+    assert after == {"complete": 0, "old": "old", "none": "none", "no_whole": "no_whole", "short_z": "short_z"}

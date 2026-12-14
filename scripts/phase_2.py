@@ -17,10 +17,13 @@ def policies(directory):
     return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
 
 
-def is_measured(run_dir, task, whole):
-    """Whether a policy has a result with everything in it that is measured today."""
+def is_measured(run_dir, task, whole, size):
+    """Whether a policy has a result with everything in it that is measured today. `size` is that of z."""
     path = run_dir / "measure.json"
-    return path.exists() and measure.quantities(task, whole) <= json.loads(path.read_text()).keys()
+    if not path.exists():
+        return False
+    result = json.loads(path.read_text())
+    return measure.quantities(task, whole) <= result.keys() and len(result["z"]) == size
 
 
 def measure_missing(config, plan, directory, scales, settle, whole_scales):
@@ -28,7 +31,8 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
     something was added to the measurement."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
-        if job.seed < config["seeds"] and not is_measured(run_dir, job.task, job.task in whole_scales):
+        if job.seed < config["seeds"] and not is_measured(run_dir, job.task, job.task in whole_scales,
+                                                                     len(scales[job.task])):
             cells.setdefault(job[:3], []).append(run_dir)
     key = jax.random.PRNGKey(config["start_seed"])
     for (task, rung, learner), run_dirs in cells.items():
@@ -56,12 +60,14 @@ def write_report(path, config, plan, directory):
              "episodes from the same start states.", "",
              "A row is one behavior. Its share is the share of a learner's seeds that ended in it. There is a tie "
              f"when two behaviors at least delta apart have mean returns within {100 * config['tolerance']:.0f}% of the "
-             "best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). A policy whose episodes differ "
-             "by too much among themselves has no single behavior.", ""]
+             "best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). Which foot leads was made part of a "
+             "behavior after walkers that limp had been seen, so each table also says what is found without it. A policy "
+             "whose episodes differ by too much among themselves has no single behavior.", ""]
     for (task, rung), rows in sorted(cells.items(), key=str):
         title = task + (f", rung {rung}" if rung else "")
         lines.append(census.report(title, rows, config["delta"][task], config["tolerance"],
-                                   config["whole_episode"]["delta"].get(task)))
+                                   config["whole_episode"]["delta"].get(task),
+                                   config["without_side"]["delta"].get(task)))
     path.write_text("\n".join(lines))
 
 

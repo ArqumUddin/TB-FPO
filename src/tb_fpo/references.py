@@ -19,23 +19,42 @@ TROT, PACE, BOUND = (0, 0.5, 0.5, 0), (0, 0.5, 0, 0.5), (0, 0, 0.5, 0.5)
 WALK, HOP = (0, 0.5), (0, 0)
 
 
-def _feet(lift_off, step_height, shift):
-    """Every foot is down for half of the stride and swings along half a sine wave."""
+def _feet(name, lift_off, step_height, shift, limp):
+    """Every foot is down for half of the stride and swings along half a sine wave.
+
+    In a limp the left foot of a pair lifts half as high, and the right one is always ahead.
+    """
     phase = (np.arange(STEPS)[:, None] / STRIDE + np.array(lift_off) + shift) % 1
-    return {"foot_height": jnp.asarray(step_height * np.sin(2 * np.pi * phase).clip(0)),
-            "foot_down": jnp.asarray((phase >= 0.5).astype(float))}
+    right, left = np.array(features.PAIRS[name]).T
+    height = np.full(len(lift_off), step_height)
+    height[left] /= 2 if limp else 1
+    return {"foot_height": jnp.asarray(height * np.sin(2 * np.pi * phase).clip(0)),
+            "foot_down": jnp.asarray((phase >= 0.5).astype(float)), "side": _side(lift_off, shift, right, left, limp)}
 
 
-def spot_gait(lift_off, step_height=0.06, shift=0.0):
+def _side(lift_off, shift, right, left, limp):
+    """Who is ahead while every foot swings forward in the air and is carried back on the ground."""
+    # Twice per step, as a stride has an odd number of steps. In a walk one foot would
+    # otherwise be ahead for a step longer than the other.
+    phase = (np.arange(2 * STEPS)[:, None] / (2 * STRIDE) + np.array(lift_off) + shift) % 1
+    # In units of the swing. The length of a foot does not matter here: feet that pass each
+    # other are ahead equally long, and feet that are level or never pass stay as they are.
+    place = np.where(phase < 0.5, 2 * phase, 2 - 2 * phase)
+    place[:, right] += 2 if limp else 0  # out of reach for the left foot
+    side = features.side(jnp.stack([place[:, right], place[:, left]], axis=-1), 0.0)
+    return side.reshape(STEPS, 2, -1).mean(axis=1)
+
+
+def spot_gait(lift_off, step_height=0.06, shift=0.0, limp=False):
     still = jnp.ones(STEPS)
     return features.motion({"height": 0.46 * still, "tilt": 0 * still, "speed": jnp.tile(jnp.array([1.0, 0.0]), (STEPS, 1)),
-                            "heading": still, **_feet(lift_off, step_height, shift)}, still)
+                            "heading": still, **_feet("quadruped", lift_off, step_height, shift, limp)}, still)
 
 
-def walker_gait(lift_off, step_height=0.1, shift=0.0, height=1.2):
+def walker_gait(lift_off, step_height=0.1, shift=0.0, height=1.2, limp=False):
     still = jnp.ones(STEPS)
     return features.motion({"height": height * still, "tilt": 0 * still, "speed": jnp.ones((STEPS, 1)),
-                            **_feet(lift_off, step_height, shift)}, still)
+                            **_feet("walker", lift_off, step_height, shift, limp)}, still)
 
 
 def _progress():
@@ -75,6 +94,7 @@ def _push_t():
     return motions
 
 
-MOTIONS = {"walker": lambda: [walker_gait(WALK), walker_gait(HOP)],
-           "quadruped": lambda: [spot_gait(g) for g in (TROT, PACE, BOUND)],
+# The limps stand last. They were added once walkers that limp had been seen (docs/TASKS.md).
+MOTIONS = {"walker": lambda: [walker_gait(WALK), walker_gait(HOP), walker_gait(WALK, limp=True)],
+           "quadruped": lambda: [*(spot_gait(g) for g in (TROT, PACE, BOUND)), spot_gait(TROT, limp=True)],
            "push_t": _push_t, "xarm_reach": _arm, "point_mass": _point_mass}

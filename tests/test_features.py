@@ -1,15 +1,22 @@
 """The numbers that describe how a task was done, and the distance between them."""
 
+import importlib.util
 import itertools
+import json
+import sys
 import types
 
 import jax
 import jax.numpy as jnp
+import mujoco
 import numpy as np
 import pytest
+import yaml
+from mujoco import mjx
 from mujoco_playground._src import mjx_env
 
 from tb_fpo import evaluation, features, fpopp, tasks
+from tb_fpo.runlog import REPO
 
 STEPS = 200
 ALIVE = jnp.ones(STEPS)
@@ -41,6 +48,24 @@ def test_a_trot_and_a_pace_differ_only_in_which_feet_move_together():
     assert gap[-pairs:].max() == pytest.approx(1.0) and gap[:-pairs].max() < 1e-5
 
 
+@pytest.mark.parametrize("pairs", [1, 2])
+def test_who_is_ahead_comes_last_and_has_a_sign(pairs):
+    # All other entries stay what they were, so older results are the rest of the vector.
+    g, right = gait(TROT), jnp.where(jnp.arange(STEPS) % 4 < 3, 1.0, -1.0)
+    side = jnp.zeros((STEPS, pairs)).at[:, 0].set(right)
+    psi, mirrored = (features.motion({**g, "side": s}, ALIVE) for s in (side, -side))
+    np.testing.assert_array_equal(psi[:-pairs], features.motion(g, ALIVE))
+    np.testing.assert_allclose(psi[-pairs:], [0.5, 0.0][:pairs], atol=1e-6)
+    # A limp on the left and the same limp on the right are two behaviors.
+    np.testing.assert_allclose(mirrored[-pairs:], [-0.5, 0.0][:pairs], atol=1e-6)
+
+
+@pytest.mark.parametrize("right, left, side", [
+    (0.5, 0.1, 1), (0.1, 0.5, -1), (0.2, 0.2, 0), (0.25, 0.2, 0), (0.2, 0.25, 0), (-0.1, -0.2, 1)])
+def test_feet_less_than_a_foot_apart_are_level(right, left, side):
+    assert float(features.side(jnp.array([right, left]), 0.07)) == side
+
+
 def test_steps_after_the_end_of_an_episode_are_ignored():
     g = gait(TROT)
     wild = {k: v.at[100:].set(99.0) for k, v in g.items()}
@@ -54,13 +79,14 @@ def test_snapshots_are_evenly_spaced_and_include_the_end():
                                   [24, 240, 49, 490, 74, 740, 99, 990])
 
 
-@pytest.mark.parametrize("name, size", [("walker", 11), ("quadruped", 24), ("push_t", 30),
+@pytest.mark.parametrize("name, size", [("walker", 12), ("quadruped", 26), ("push_t", 30),
                                         ("xarm_reach", 24), ("point_mass", 16)])
 def test_every_task_is_described_by_as_many_numbers_as_documented(name, size):
     env = tasks.load(name, 1 if name in ("walker", "quadruped") else None)
     act = lambda obs, key: jax.random.uniform(key, (3, env.action_size), minval=-1, maxval=1)
     _, psi = jax.jit(lambda k: features.episodes(name, env, act, k, 3, 40))(jax.random.PRNGKey(0))
     assert psi.shape == (3, size)
+    assert len(json.loads((REPO / "configs/feature_scales.json").read_text())[name]) == size
     assert np.isfinite(psi).all()
 
 
@@ -155,7 +181,7 @@ def noisy_gaits(steps, robots, seed=0):
     rng = np.random.default_rng(seed)
     draw = lambda *shape: jnp.asarray(rng.normal(size=(steps, robots, *shape)), jnp.float32)
     return {"height": draw(), "tilt": draw(), "speed": draw(2), "heading": draw(), "foot_height": draw(4),
-            "foot_down": (draw(4) > 0).astype(float)}
+            "foot_down": (draw(4) > 0).astype(float), "side": jnp.sign(draw(2))}
 
 
 def ends(steps, robots, at=()):
@@ -263,8 +289,8 @@ def test_the_last_state_of_an_episode_is_recorded_before_the_reset_hides_it():
     assert seen == [(1, 10), (2, 20), (3, 30), (4, 40), (0, 50), (1, 10), (2, 20)]
 
 
-@pytest.mark.parametrize("name, size, options", [("walker", 11, {"window": 4, "settle": 2}),
-                                                 ("quadruped", 24, {"window": 4, "settle": 2}),
+@pytest.mark.parametrize("name, size, options", [("walker", 12, {"window": 4, "settle": 2}),
+                                                 ("quadruped", 26, {"window": 4, "settle": 2}),
                                                  ("push_t", 30, {}), ("xarm_reach", 24, {}), ("point_mass", 16, {})])
 def test_every_task_streams_the_feature_that_is_measured(name, size, options):
     env = tasks.load(name, 1 if name in ("walker", "quadruped") else None)
@@ -289,3 +315,106 @@ def test_every_task_streams_the_feature_that_is_measured(name, size, options):
     first = length - options["window"] if options else 0
     g = jax.tree.map(lambda x: x[first:, 0], g)
     np.testing.assert_allclose(psi[-1, 0], features.TASKS[name][1](g, jnp.ones(length - first)), rtol=1e-4, atol=1e-5)
+
+
+def placed(env, joints, yaw=0.0):
+    """The model's first pose with some joints moved and Spot turned, as MuJoCo and MJX see it."""
+    data = mujoco.MjData(env.mj_model)
+    if env.mj_model.nkey:
+        mujoco.mj_resetDataKeyframe(env.mj_model, data, 0)
+        data.qpos[3:7] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+    for joint, angle in joints.items():
+        data.joint(joint).qpos += angle
+    mujoco.mj_forward(env.mj_model, data)
+    return data, mjx.put_data(env.mj_model, data, impl="jax")
+
+
+@pytest.mark.parametrize("name, feet, length", [
+    ("walker", ("right_foot", "left_foot"), 0.3), ("quadruped", ("FR", "FL", "HR", "HL"), 0.072)])
+def test_one_foot_is_as_long_as_the_model_says_along_the_heading(name, feet, length):
+    env = tasks.load(name, 1, impl="jax")
+    data, _ = placed(env, {})
+    for foot in feet:
+        round_end, half = env.mj_model.geom(foot).size[:2]
+        # How much of the foot's own long axis points forward while the robot stands.
+        forward = abs(data.geom(foot).xmat.reshape(3, 3)[0, 2])
+        assert 2 * (round_end + forward * half) == pytest.approx(length, rel=1e-3)
+    assert features.foot_length(name, env) == pytest.approx(length)
+
+
+def test_ahead_turns_with_spot():
+    env = tasks.load("quadruped", 1, impl="jax")
+
+    def lead(yaw):
+        ahead = np.asarray(features.ahead("quadruped", env)(placed(env, {"fr_hy": -0.4}, yaw)[1]))
+        return ahead[:, 0] - ahead[:, 1]
+    assert abs(lead(0.0)[0]) > 0.05
+    for yaw in (np.pi / 2, np.pi, -2.0):
+        np.testing.assert_allclose(lead(yaw), lead(0.0), atol=1e-5)
+
+
+def test_a_walker_on_its_back_still_has_the_foot_ahead_that_is_further_along():
+    env = tasks.load("walker", 1, impl="jax")
+    data, state = placed(env, {"rooty": -1.8, "right_hip": 0.4})
+    expected = [data.geom(f).xpos[0] for f in ("right_foot", "left_foot")]
+    np.testing.assert_allclose(features.ahead("walker", env)(state)[0], expected, atol=1e-5)
+    assert abs(expected[0] - expected[1]) > 0.05
+
+
+@pytest.mark.parametrize("name, joint, pairs", [
+    ("walker", "{}_hip", [["right_foot", "left_foot"]]), ("quadruped", "{}_hy", [["FR", "FL"], ["HR", "HL"]])])
+def test_the_side_is_that_of_the_foot_the_model_calls_right(name, joint, pairs):
+    env = tasks.load(name, 1, impl="jax")
+    for i, pair in enumerate(pairs):
+        for foot, sign in zip(pair, (1, -1)):
+            # Swung forward by more than the length of a foot, which is the other way round for Spot's hips.
+            angle = 0.5 if name == "walker" else -0.5
+            data, state = placed(env, {joint.format(foot.removesuffix("_foot").lower()): angle})
+            x = {f: data.geom(f).xpos[0] for f in pair}
+            assert sign * (x[pair[0]] - x[pair[1]]) > features.foot_length(name, env)
+            expected = np.zeros(len(pairs))
+            expected[i] = sign
+            np.testing.assert_array_equal(features.TASKS[name][0](env)(state)["side"], expected)
+            # Swung by less than the length of a foot, the two are level.
+            data, state = placed(env, {joint.format(foot.removesuffix("_foot").lower()): angle / 10})
+            assert 0.01 < sign * (data.geom(pair[0]).xpos[0] - data.geom(pair[1]).xpos[0])
+            np.testing.assert_array_equal(features.TASKS[name][0](env)(state)["side"], 0)
+
+
+def scales_script(monkeypatch, folder, stored):
+    """Runs scripts/feature_scales.py on two tasks, with measured numbers that are easy to tell apart."""
+    spec = importlib.util.spec_from_file_location("feature_scales", REPO / "scripts/feature_scales.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    config, target, asked = folder / "scales.yaml", folder / "scales.json", []
+    config.write_text(yaml.safe_dump({"seed": 0, "tasks": {n: {"episodes": 8, "length": 10} for n in ("a", "b")}}))
+    if stored is not None:
+        target.write_text(json.dumps(stored))
+    monkeypatch.setattr(script.tasks, "load", lambda name, rung: None)
+    monkeypatch.setattr(script, "size", lambda name, env: {"a": 3, "b": 2}[name])
+    monkeypatch.setattr(script, "start_run", lambda *args: folder)
+
+    def scales(name, *rest):
+        asked.append(name)
+        return np.arange(1.0, {"a": 4, "b": 3}[name])
+    monkeypatch.setattr(script.features, "scales", scales)
+    monkeypatch.setattr(sys, "argv", ["feature_scales.py", "--config", str(config)])
+    script.main()
+    return json.loads(target.read_text()), asked
+
+
+def test_new_entries_are_added_to_the_stored_scales_and_the_old_ones_stay(tmp_path, monkeypatch):
+    stored = {"a": [0.1234567890123456, 7.0], "b": [5.0, 6.0]}
+    added = {"a": [0.1234567890123456, 7.0, 3.0], "b": [5.0, 6.0]}
+    assert scales_script(monkeypatch, tmp_path, stored) == (added, ["a"])
+
+
+def test_without_stored_scales_everything_is_measured(tmp_path, monkeypatch):
+    assert scales_script(monkeypatch, tmp_path, None) == ({"a": [1.0, 2.0, 3.0], "b": [1.0, 2.0]}, ["a", "b"])
+
+
+def test_complete_scales_are_never_measured_again(tmp_path, monkeypatch):
+    stored = {"a": [1.0, 2.0, 9.0], "b": [5.0, 6.0]}
+    with pytest.raises(SystemExit, match="Delete it first"):
+        scales_script(monkeypatch, tmp_path, stored)
+    assert json.loads((tmp_path / "scales.json").read_text()) == stored

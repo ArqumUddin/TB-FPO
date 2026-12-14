@@ -46,6 +46,44 @@ def snapshots(m):
     return summarize
 
 
+# The right and the left foot of every pair, as places in the order of `foot_height`.
+PAIRS = {"walker": [(0, 1)], "quadruped": [(1, 0), (3, 2)]}
+
+
+def foot_length(name, env):
+    """How long one foot is along the heading when it stands flat, in metres."""
+    foot = env.mj_model.geom({"walker": "right_foot", "quadruped": "FR"}[name])
+    # The walker's foot is a capsule that lies along the heading, with a radius and half the
+    # length between its two round ends. Spot's is a ball, for which that second number is 0.
+    return float(2 * foot.size[:2].sum())
+
+
+def ahead(name, env):
+    """How far along the robot's heading each foot is, per pair of feet and with the right one first."""
+    model, pairs = env.mj_model, jnp.array(PAIRS[name])
+    if name == "walker":
+        feet = jnp.array([model.geom(f"{side}_foot").id for side in ("right", "left")])
+        # It cannot turn, so forward is always the x axis of the world. The torso's own axis
+        # would point up or backward when the walker scoots on its back.
+        return lambda data: data.geom_xpos[feet, 0][pairs]
+    body = model.body("body").id
+
+    def measure(data):
+        forward = data.xmat[body, :2, 0]
+        return (data.site_xpos[env._feet_site_id, :2] @ (forward / jnp.linalg.norm(forward)))[pairs]
+    return measure
+
+
+def side(ahead, foot):
+    """Per pair of feet 1 if the right one is ahead, -1 if the left one is, and 0 if they are level.
+
+    Feet are never exactly level in a simulator. Without the length of a foot as the limit, a
+    bound in which one foot always lands a little ahead would count as a limp.
+    """
+    apart = ahead[..., 0] - ahead[..., 1]
+    return jnp.where(jnp.abs(apart) < foot, 0.0, jnp.sign(apart))
+
+
 def signals(g):
     """What a gait is averaged over, step by step. `finish` turns the averages into the feature."""
     feet = g["foot_height"].shape[-1]
@@ -66,6 +104,10 @@ def finish(mean):
     parts = [mean["height"], deviation("height"), mean["tilt"], mean["speed"]]
     parts += [mean["heading"]] if "heading" in mean else []
     parts += [mean["foot_height"], deviation("foot_height"), mean["foot_down"], mean["together"]]
+    # Which foot leads, and how steadily. It has a sign, so that a limp on the left and one on
+    # the right are two behaviors. It was added last and stays last: what was measured before
+    # is the rest of the vector.
+    parts += [mean["side"]] if "side" in mean else []
     return jnp.concatenate([jnp.atleast_1d(p) for p in parts])
 
 
@@ -173,6 +215,7 @@ def _walker(env):
     feet = jnp.array([model.geom("right_foot").id, model.geom("left_foot").id])
     radius, half_length = model.geom_size[model.geom("right_foot").id, :2]
     speed = model.sensor("torso_subtreelinvel").adr[0]
+    places, foot = ahead("walker", env), foot_length("walker", env)
 
     def measure(data):
         # The lowest point of each foot, which is a capsule along its own z axis.
@@ -180,20 +223,21 @@ def _walker(env):
         return {"height": data.xpos[torso, 2], "tilt": _angle(data.xmat[torso, 2, 2]),
                 "speed": data.sensordata[speed : speed + 1], "foot_height": low,
                 # The model has no contact sensor. 1 cm allows for soft contact.
-                "foot_down": (low < 0.01).astype(float)}
+                "foot_down": (low < 0.01).astype(float), "side": side(places(data), foot)}
     return measure
 
 
 def _spot(env):
     model = env.mj_model
     contact = jnp.array([model.sensor(i).adr[0] for i in env._feet_floor_found_sensor])
+    places, foot = ahead("quadruped", env), foot_length("quadruped", env)
 
     def measure(data):
         speed = env.get_local_linvel(data)[:2]
         return {"height": data.qpos[2], "tilt": _angle(env.get_gravity(data)[-1]), "speed": speed,
                 "heading": speed[0] / (jnp.linalg.norm(speed) + 1e-6),
                 "foot_height": data.site_xpos[env._feet_site_id, 2],
-                "foot_down": (data.sensordata[contact] > 0).astype(float)}
+                "foot_down": (data.sensordata[contact] > 0).astype(float), "side": side(places(data), foot)}
     return measure
 
 

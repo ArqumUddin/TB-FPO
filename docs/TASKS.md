@@ -31,10 +31,14 @@ target speed is 1 m/s.
 Rung 1 is the reward of the MPC-Injection experiment. Both penalties on rung 2 have a
 mean between 0 and 1, so neither can take more than 5% of the largest reward.
 
-**Features (11):** mean and variability of torso height, mean torso tilt, mean forward
+**Features (12):** mean and variability of torso height, mean torso tilt, mean forward
 speed, for each foot its mean height, the variability of that height, and its duty factor,
-and the share of time both feet are in the same state, ground or air. Without the last one,
-walking and hopping would look the same.
+the share of time both feet are in the same state, ground or air, and which foot leads.
+Without the share of time in the same state, walking and hopping would look the same. Which
+foot leads is the mean of 1 while the right foot is ahead, -1 while the left one is, and 0
+while they are level (less than one foot length apart, see below). It has a sign, so a limp
+on the left and one on the right are two behaviors. This last entry was added on 2026-12-13,
+after the owner had seen walkers that limp.
 
 ## Quadruped
 
@@ -81,10 +85,12 @@ Rungs 2 and 3 pay for saving energy, so energy cannot decide which gait is prefe
 is decided by recovery from a push and by return under changed friction and payload. Energy
 per distance is still reported, marked as rewarded on those two rungs.
 
-**Features (24):** mean and variability of body height, mean tilt, mean forward and sideways
+**Features (26):** mean and variability of body height, mean tilt, mean forward and sideways
 speed, agreement of heading and travel, the same three numbers per foot as the walker, and
 for each of the six pairs of feet the share of time both are in the same state, ground or
-air. Without the pairs, a trot and a pace would look the same.
+air. Without the pairs, a trot and a pace would look the same. The last two entries say which
+foot leads, for the front and for the hind feet, as on the walker. They were added on the same
+day for the same reason.
 
 ## Limping, measured on both robots
 
@@ -173,16 +179,28 @@ to 1.3), although each has one steady gait (0.02 to 0.03 without it). Policies t
 switch between two gaits stayed at 2 or more either way. `reports/phase_2.md` gives the
 result for both.
 
-The threshold delta was fixed before any trained policy was compared. It is half the
-distance of the two closest of a few drawn motions that a person would call different.
+The threshold delta is half the distance of the two closest of a few drawn motions that a
+person would call different.
 
 | Task | Reference motions | Closest pair | delta |
 |---|---|---|---|
-| Walking | feet in turn, feet together | 3.32 | 1.66 |
-| Quadruped | trot, pace, bound | 19.1 | 9.57 |
+| Walking | feet in turn, feet together, a limp | 2.01 | 1.00 |
+| Quadruped | trot, pace, bound, a limp | 9.69 | 4.85 |
 | Push-T | block turned clockwise, counterclockwise | 4.38 | 2.19 |
 | xArm7 reaching | left of the posts, right of them, over them | 1.12 | 0.562 |
 | Point mass | left of the pillar, right of it | 1.66 | 0.832 |
+
+The limp is the walk, or Spot's trot, with two changes: the left foot of a pair lifts half as
+high, and the right one is always ahead. For both robots it is closest to the even gait it was
+made from, so it is the limp that sets their delta.
+
+The limp and the entries for which foot leads were added on 2026-12-13, after the owner had seen
+walkers on rung 3 that limp. Until then an even walk and that limp were 0.14 apart and counted
+as one behavior. So this choice was made in the knowledge that some policies limp. The rule for
+delta and the scales of all older entries stayed as they were, and the new numbers were fixed
+before any distance between policies was computed with them. Without the two additions, delta is
+1.66 for walking and 9.57 for the quadruped, from the same rule. Those were fixed before any
+trained policy was compared. The census reports what it finds both ways.
 
 Deltas of different tasks cannot be compared, as the random episodes that set the units
 differ. Spot hardly moves under random actions, so its distances are large numbers.

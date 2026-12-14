@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tb_fpo import quality, scenes, tasks
+from tb_fpo import features, quality, scenes, tasks
 
 
 def test_energy_per_distance_is_total_work_over_total_distance():
@@ -59,8 +59,9 @@ def gait(feet, shift=0.5, right_ahead=None):
 
 
 def limp(motion, alive=None, settle=0, stride=STRIDE, foot=FOOT):
+    down, lift, ahead = motion
     alive = np.ones(motion[0].shape[:2]) if alive is None else alive
-    return {k: float(v) for k, v in quality.limp(*motion, alive, settle, stride, foot).items()}
+    return {k: float(v) for k, v in quality.limp(down, lift, features.side(ahead, foot), alive, settle, stride).items()}
 
 
 def swapped(motion):

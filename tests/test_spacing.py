@@ -231,11 +231,11 @@ def test_a_feature_that_is_not_a_number_never_reaches_the_reward_or_the_means():
 
 def test_the_shipped_scales_fit_the_features():
     scales = json.loads((pathlib.Path(__file__).parents[1] / "configs/feature_scales.json").read_text())
-    summary = features.Window(6, 40)
-    g = gait(1, 2, 6)
-    bonus = spacing.Bonus(summary, scales["walker"], K, inform_critic=False)
-    memory = bonus.start(state(g, np.zeros((1, 2)), 0))
-    assert memory.total.shape == (K, 11)
+    g = {**gait(1, 2, 6), "side": jnp.ones((1, 2, 1))}
+    bonus = spacing.Bonus(features.Window(1, 40), scales["walker"], K, inform_critic=False)
+    # Dividing the feature by scales of another length would fail here.
+    _, memory = pay(bonus, g, np.zeros((1, 2)), np.zeros((1, 2), int), explore(jnp.zeros((K, 12))))
+    assert memory.total.shape == (K, 12)
 
 
 def test_the_critic_is_told_what_the_final_charge_will_depend_on():

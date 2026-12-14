@@ -42,24 +42,20 @@ def _over_episodes(gap, steps):
     return (jnp.where(known, gap, 0.0) * weight).sum() / weight.sum()
 
 
-def limp(down, lift, ahead, alive, settle, stride, foot):
+def limp(down, lift, side, alive, settle, stride):
     """How unevenly the two feet of a pair are used: 0 is an even gait, 1 is hopping on one leg.
 
-    `down` (1 on the ground, else 0), `lift` (m above the ground) and `ahead` (m along the
-    robot's forward direction) have the shape (steps, episodes, pairs, 2), with the right
-    foot first. `stride` is a number of steps that is sure to hold one whole stride. The
-    first `settle` steps are left out. `foot` is the length of a foot in metres.
+    `down` (1 on the ground, else 0) and `lift` (m above the ground) have the shape (steps,
+    episodes, pairs, 2), with the right foot first. `side` is that of features.side, one per
+    pair. `stride` is a number of steps that is sure to hold one whole stride. The first
+    `settle` steps are left out.
 
     Each gap is taken per episode, since a policy that limps on either leg by turns would
     look even on average.
     """
-    down, lift, ahead, alive = (jnp.asarray(x)[settle:] for x in (down, lift, ahead, alive))
+    down, lift, side, alive = (jnp.asarray(x)[settle:] for x in (down, lift, side, alive))
     steps, on = alive.sum(axis=0), alive[..., None, None]
     duty = (down * on).sum(axis=0) / on.sum(axis=0)
-    # Feet are never exactly level in a simulator. Without the length of a foot as the
-    # limit, a bound in which one foot always lands a little ahead would count as a limp.
-    apart = ahead[..., 0] - ahead[..., 1]
-    side = jnp.where(jnp.abs(apart) < foot, 0.0, jnp.sign(apart))
     # The mean side is 2 * share - 1, and counts level feet half to each.
     lead = (side * on[..., 0]).sum(axis=0) / on[..., 0].sum(axis=0)
 

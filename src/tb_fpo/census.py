@@ -73,11 +73,12 @@ def _routes(rows):
     return ", ".join(f"{route} {100 * n / total.total():.0f}%" for route, n in total.most_common())
 
 
-def report(title, rows, delta, tolerance, whole_delta=None):
+def report(title, rows, delta, tolerance, whole_delta=None, without_side_delta=None):
     """The census of one task and rung as a table, with one row per behavior.
 
     The policies of all learners are grouped together, so that a behavior has the same
-    letter for each of them.
+    letter for each of them. The other two deltas give, in a line each, what the earlier ways
+    to measure a behavior would have found.
     """
     _check_same_quantities(title, rows)
     z, returns, spread = (np.array([r[k] for r in rows]) for k in ("z", "return", "spread"))
@@ -100,12 +101,14 @@ def report(title, rows, delta, tolerance, whole_delta=None):
         cells += [_routes(chosen), f"{min(r['clearance'] for r in chosen):.2f}"] if routes else []
         return "| " + " | ".join(cells) + " |"
 
-    first = []
-    if whole_delta is not None:
-        z, spread = (np.array([r["whole_episode"][k] for r in rows]) for k in ("z", "spread"))
-        before = count(z, returns, spread, whole_delta, tolerance)
-        first = ["", f"With the first steps included: {'a tie' if before.tie else 'no tie'}, {len(before.clusters)} "
-                     f"behaviors, {100 * before.mixed_share:.0f}% of policies with no single behavior."]
+    beside = []
+    for how, key, old_delta in (("Without the entry for which foot leads", "without_side", without_side_delta),
+                                ("With the first steps included", "whole_episode", whole_delta)):
+        if old_delta is not None:
+            z, spread = (np.array([r[key][k] for r in rows]) for k in ("z", "spread"))
+            before = count(z, returns, spread, old_delta, tolerance)
+            beside += ["", f"{how}: {'a tie' if before.tie else 'no tie'}, {len(before.clusters)} "
+                           f"behaviors, {100 * before.mixed_share:.0f}% of policies with no single behavior."]
     grouped = [i for c in result.clusters for i in c.members]
     mixed = [i for i in range(len(rows)) if i not in grouped]
     names = [string.ascii_uppercase[i] if i < 26 else f"#{i + 1}" for i in range(len(result.clusters))]
@@ -117,4 +120,4 @@ def report(title, rows, delta, tolerance, whole_delta=None):
     lines = [f"### {title}", "", verdict, "",
              "| " + " | ".join(header) + " |", "|---" * len(header) + "|",
              *(line(name, c.members) for name, c in zip(names, result.clusters))]
-    return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + first + [""])
+    return "\n".join(lines + ([line("no single behavior", mixed)] if mixed else []) + beside + [""])
