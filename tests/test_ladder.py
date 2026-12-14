@@ -239,6 +239,17 @@ def test_the_summary_says_who_ended_in_the_wanted_behavior_more_often(tmp_path, 
     assert f"{ladder.METHOD} against PPO: {said}" in summary and "FPO++ has no run yet" in summary
 
 
+def test_a_gaussian_arm_is_held_against_plain_ppo_alone(tmp_path):
+    gaussian = {**EVERYTHING, "changes": {"rule": {"policy": "gaussian"}}}
+    phase = a_phase(tmp_path, {ladder.METHOD: EVERYTHING, "no push": EVERYTHING, "Gaussian": gaussian}, plain=6)
+    for learner in ("ppo", "fpopp"):
+        plain_runs(phase, learner, [0.0] * 6)
+    text = ladder.report(phase, [a_trial(seed, (1.0,), arm) for seed in range(6) for arm in phase.config["arms"]])
+    summary = text[text.index("**What came out.**") : text.index("The four claims:")]
+    assert "- walker, rung 1: Gaussian in 6 of 6 runs, PPO in 0 of 6 runs. Gaussian against PPO: more often." in summary
+    assert "Gaussian against FPO++" not in text and "no push against" not in text
+
+
 def test_replacement_is_told_for_every_quality_and_less_energy_is_better(tmp_path):
     phase = a_phase(tmp_path, grid={"walker": [1, 2, 3]}, plain=6)
     for rung in (1, 2, 3):

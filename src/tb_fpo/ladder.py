@@ -817,7 +817,9 @@ right answer {right:.0f}% of the time, and errs at random. A real one errs more 
 same way each time it is asked. Nor does it show that two things are equal: where the intervals overlap, a difference
 may be too small for this many seeds. There are many comparisons here, so now and then one comes out by chance. The
 wanted behavior is the one that configs/rounds.yaml says, and rho_max and e_max are first guesses, so a failure may come
-from these numbers and not from the idea. The four claims are tested only on the tasks that have controls."""
+from these numbers and not from the idea. The four claims are tested only on the tasks that have controls. The method has
+a flow policy and PPO a Gaussian one, so a lead over PPO can come from either. Only the plain FPO++ tells what the
+method adds."""
 
 TERMS = """PrefRate is the share of finished runs whose final policy is the wanted behavior (a hidden utility of at
 least {y_stop:g}) and earns at most epsilon less than the best known return. That is the top return of the census, or
@@ -852,20 +854,26 @@ the ones that did not finish are the bad ones."""
 
 def headline(data):
     """What came out, in plain words: the PrefRate on every task and rung."""
+    # No comparison crosses policy classes, so the method on a Gaussian policy stands beside PPO and nothing else. The
+    # method itself is held against PPO too, as that is what one would use without it. NOT_SHOWN says what follows.
+    gaussian = [arm for arm in data.phase.config["arms"]
+                if trials.files_of(data.phase, arm).config["rule"]["policy"] == "gaussian"]
+    share = lambda runs: (f"{runs.name} in {(x := prefrate(data, runs)).hits} of {x.n} runs" if runs.ends
+                          else f"{runs.name} has no run yet")
+    than = lambda runs, other: "cannot be told, as runs are missing." if _lacking(runs, other) else {
+        True: "more often.", False: "**less often.**", None: "cannot be told, as the intervals overlap."}[
+            above(prefrate(data, runs), prefrate(data, other))]
     lines = []
-    for cell in data.cells:
-        runs = data.arm(cell, METHOD)
-        if not (runs and runs.ends):
-            continue
-        others = [data.runs[cell, name] for name in PLAIN.values()]
-        share = lambda runs: (f"{runs.name} in {(x := prefrate(data, runs)).hits} of {x.n} runs" if runs.ends
-                              else f"{runs.name} has no run yet")
-        than = lambda other: "cannot be told, as runs are missing." if _lacking(runs, other) else {
-            True: "more often.", False: "**less often.**", None: "cannot be told, as the intervals overlap."}[
-                above(prefrate(data, runs), prefrate(data, other))]
-        lines.append(" ".join([f"- {title(cell)}{' (a check, no result)' if cell == CHECK else ''}: "
-                               f"{', '.join(map(share, (runs, *others)))}.",
-                               *(f"{METHOD} against {other.name}: {than(other)}" for other in others if other.ends)]))
+    for arm, plain in [(METHOD, PLAIN.values()), *((arm, [PLAIN["ppo"]]) for arm in gaussian)]:
+        for cell in data.cells:
+            runs = data.arm(cell, arm)
+            if not (runs and runs.ends):
+                continue
+            others = [data.runs[cell, name] for name in plain]
+            lines.append(" ".join([f"- {title(cell)}{' (a check, no result)' if cell == CHECK else ''}: "
+                                   f"{', '.join(map(share, (runs, *others)))}.",
+                                   *(f"{arm} against {other.name}: {than(runs, other)}" for other in others
+                                     if other.ends)]))
     return lines or ["No run has finished yet."]
 
 
