@@ -33,8 +33,9 @@ class Scene(mjx_env.MjxEnv):
         # By default Warp records a step again for every place in memory that its data has lain in,
         # and each recording keeps addresses for all of its buffers. Those are 1 GB on the arm, and
         # FPO++ crashed at the 32nd, with a third of the GPU still free. Staged, it copies the data
-        # to one fixed place and records once.
-        staged = {"graph_mode": GraphMode.WARP_STAGED} if self._config.impl == "warp" else {}
+        # to one fixed place and records once. On a CPU nothing is recorded, and Warp refuses this mode.
+        on_gpu = self._config.impl == "warp" and jax.default_backend() == "gpu"
+        staged = {"graph_mode": GraphMode.WARP_STAGED} if on_gpu else {}
         self._mjx_model = mjx.put_model(model, impl=self._config.impl, **staged)
 
     def _start(self, qpos, **fields):
