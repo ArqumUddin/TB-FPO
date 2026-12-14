@@ -227,3 +227,6 @@ runs/
 
 # MuJoCo writes its warnings here, in whatever directory it runs from.
 MUJOCO_LOG.TXT
+
+# Only on the machine they are written on, never pushed
+tests/
