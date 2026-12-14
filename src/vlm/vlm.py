@@ -1,8 +1,4 @@
-"""A judge that looks: it puts strips before a vision-language model (Section 5.5 of the proposal).
-
-Nothing in this repository can send a question. Every question is a paid call, so the function
-that sends one has to be handed in, and that waits for Arqum's approval of a budget.
-"""
+"""A judge that looks: it puts strips before a vision-language model (Section 5.5 of the proposal)."""
 
 import hashlib
 import json
@@ -23,13 +19,7 @@ class CapReached(RuntimeError):
 
 
 class VLMJudge(Judge):
-    """`send(text, images)` puts one question to the model and returns its reply as text.
-
-    `cap` is the most questions ever sent under `archive`, comparisons and grades together. Every
-    question gets a file there with its prompt, strips, answer and justification, or its error.
-    One whose reply cannot be read is sent again, up to `tries` times in all. Every try is a paid
-    call, so it counts against the cap and gets a file like any other.
-    """
+    """`send(text, images)` puts one question to the model and returns its reply as text."""
 
     def __init__(self, task, cap, archive, send=None, tries=1):
         if send is None:
@@ -47,7 +37,6 @@ class VLMJudge(Judge):
         return max((int(p.stem) for p in self.archive.glob("*.json")), default=0)
 
     def restore(self, state):
-        # A run that goes back to an older state has still spent what it asked since.
         self.calls = max(state["calls"], self._asked())
 
     def compare(self, first, second):
@@ -77,16 +66,13 @@ class VLMJudge(Judge):
             except Unreadable:
                 if not left:
                     raise
-                # The first try was checked and counted by whoever asked.
                 self._may_ask(*clips)
                 self.calls += 1
 
     def _try(self, kind, prompt, clips, read):
         path = self.archive / f"{self.calls:06d}.json"
-        # The utility is for scoring the verdicts later. It goes into the file and not to the model.
         entry = {"kind": kind, "prompt": prompt, "strips": [self._keep(clip.strip) for clip in clips],
                  "utility": [float(clip.utility) for clip in clips]}
-        # On record before it is sent, so that a run stopped in between still knows it was asked.
         path.write_text(json.dumps(entry, indent=1))
         try:
             entry["reply"] = self.send(prompt, [clip.strip for clip in clips])
@@ -99,7 +85,6 @@ class VLMJudge(Judge):
             path.write_text(json.dumps(entry, indent=1))
 
     def _keep(self, strip):
-        # Named by its content, as a label's strip is shown many times in a round.
         name = hashlib.sha256(repr(strip.shape).encode() + strip.tobytes()).hexdigest()[:16] + ".png"
         if not (self.archive / name).exists():
             Image.fromarray(strip).save(self.archive / name)

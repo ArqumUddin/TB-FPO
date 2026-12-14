@@ -1,7 +1,4 @@
-"""Confidence in the favorite and what it controls (Sections 5.6, 5.7 and 5.9).
-
-The state is the hold counter n and the mean grade ybar. Both start at 0.
-"""
+"""Confidence in the favorite and what it controls (Sections 5.6, 5.7 and 5.9)."""
 
 import typing
 
@@ -49,7 +46,7 @@ def floor_weight(epsilon, K):
 
 def weight(x, epsilon, e_max, K):
     """beta, the weight of the push while exploring."""
-    if e_max < epsilon:  # the weight would grow while the search closes
+    if e_max < epsilon:
         raise ValueError(f"the ceiling e_max = {e_max} is below the tolerance {epsilon}")
     floor = floor_weight(epsilon, K)
     return floor + (e_max / (K - 1) - floor) * x
@@ -64,16 +61,13 @@ def shares(c, K, w_max, favorite):
 
 
 class Stop(typing.NamedTuple):
-    reason: str  # "confident", "budget" or "simulation budget"
-    acceptable: bool  # if not, the run reports that it found no acceptable behavior, and has no closing stage
+    """Why a run ends. If its favorite is not acceptable, the run says so and has no closing stage."""
+    reason: str
+    acceptable: bool
 
 
 def stop(c, ybar, c_stop, y_stop, judge_fits, simulation_fits):
-    """Why training ends here, or None if another round follows.
-
-    The last two say whether one more round still fits into Q (`judge.round_fits`) and
-    into the simulation budget.
-    """
+    """Why training ends here, or None if another round follows."""
     if c >= c_stop and ybar >= y_stop:
         return Stop("confident", True)
     if judge_fits and simulation_fits:

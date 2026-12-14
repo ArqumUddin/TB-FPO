@@ -1,9 +1,4 @@
-"""One picture per label for a judge that looks (Section 5.5 of the proposal).
-
-A label is represented by its evaluation episode of median return, drawn as frames at equal
-intervals and joined into one strip, which is read row by row. One image would show a
-posture and not a motion.
-"""
+"""One picture per label for a judge that looks (Section 5.5 of the proposal)."""
 
 import copy
 import os
@@ -19,8 +14,7 @@ def pose(data):
 
 
 def median_episode(returns):
-    """The episode of median return. Of an even number, the lower of the two in the middle,
-    as their mean is nobody's episode."""
+    """The episode of median return."""
     order = np.argsort(np.nan_to_num(np.asarray(returns, float), nan=-np.inf), kind="stable")
     return int(order[(len(order) - 1) // 2])
 
@@ -33,8 +27,6 @@ def shown_steps(alive, settings):
     running = np.flatnonzero(alive)
     if not len(running):
         raise ValueError("the episode has nothing to show")
-    # If it ended early, the window moves back to end with it. How it ended matters, and the
-    # time between frames has to stay what the judge is told.
     last = running[-1]
     start = max(min(settings["first"], last - span), 0)
     return np.minimum(start + settings["every"] * np.arange(settings["frames"]), last)
@@ -50,22 +42,17 @@ def size(settings):
 
 
 def _tinted(model, tint):
-    """A copy of the model with some bodies, and all that hangs on them, in one color.
-
-    Both legs of a robot look alike otherwise, and which of them does what cannot be seen.
-    """
+    """A copy of the model with some bodies, and all that hangs on them, in one color."""
     model, bodies = copy.deepcopy(model), {model.body(name).id for name in tint["bodies"]}
-    for body in range(model.nbody):  # a body always comes after the one it hangs on
+    for body in range(model.nbody):
         if model.body_parentid[body] in bodies:
             bodies.add(body)
     geoms = np.isin(model.geom_bodyid, list(bodies))
-    model.geom_matid[geoms], model.geom_rgba[geoms] = -1, tint["color"]  # a material would hide the color
+    model.geom_matid[geoms], model.geom_rgba[geoms] = -1, tint["color"]
     return model
 
 
 def _renderer(model, width, height):
-    # MuJoCo picks its drawing library once, when it is first imported, and by default one that
-    # needs a screen. A training machine may have none. A choice made by MUJOCO_GL stays.
     if "MUJOCO_GL" not in os.environ:
         from mujoco.egl import GLContext
         gl_context.GLContext = GLContext
@@ -97,7 +84,6 @@ def draw(model, qpos, mocap, alive, settings):
                 camera = _camera(data, view)
             camera.lookat[:] = view["lookat"]
             if "follow" in view:
-                # The center of mass moves more evenly than the body itself.
                 camera.lookat[:2] += data.body(view["follow"]).subtree_com[:2]
             renderer.update_scene(data, camera)
             row, column = divmod(i, settings["per_row"])

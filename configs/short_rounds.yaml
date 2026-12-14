@@ -1,10 +1,6 @@
-# The short plan (docs/FULL_PLAN.md): the method as rounds.yaml has it, on top of the short census.
 based_on: rounds.yaml
 policies: short_learners.yaml
 census: short_census.yaml
-# The top returns of the census. Not the full plan's numbers, as the walker trains for half as long here.
 reference_return:
   walker: {1: 984.7}
   point_mass: 84.7
-# The setting that the sweep chooses (reports/short_push_sweep.md) goes here too, and not into rounds.yaml: it was
-# tried on the point mass alone.

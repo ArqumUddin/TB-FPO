@@ -16,10 +16,10 @@ from src.vlm import strips
 
 
 class Files(typing.NamedTuple):
-    """configs/rounds.yaml and everything it builds on."""
+    """configs/rounds.yaml and what it builds on: learners.yaml as `plan`, census.yaml, and the feature scales."""
     config: dict
-    plan: dict  # learners.yaml
-    census: dict  # census.yaml, for epsilon, delta and how a policy is measured
+    plan: dict
+    census: dict
     scales: dict
     settle: dict
 
@@ -43,7 +43,7 @@ def preference(config, task):
     liked, stretch = config["utility"][task], config["utility_stretch"]
     if liked is None:
         raise ValueError(f"nothing says yet what the simulated judge wants to see on {task}")
-    if stretch == 1:  # untouched, as working it out again could change the last digit
+    if stretch == 1:
         return liked
     return [{**term, "high": term["low"] + stretch * (term["high"] - term["low"])} for term in liked]
 
@@ -89,10 +89,7 @@ def settings(files, task, rung=None):
 
 
 def prepare(files, task, rung, seed, folder, judge=None, strip=None):
-    """The run of one real task. The judge is the simulated one unless another is given.
-
-    `strip` is the task's entry under `strips` in judge_check.yaml, for a judge that looks at pictures.
-    """
+    """The run of one real task, with the simulated judge unless another is given and the `strip` that it looks at."""
     config, s = files.config, settings(files, task, rung)
     cell, liked, drawn = files.plan["tasks"][task], preference(config, task), config["wanted"][task]
     env = tasks.load(task, rung)
@@ -114,12 +111,10 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     make_act = lambda env, params: fpopp.policy(*params[:2], trained, env, label=params[2])
     qualities = measure.measurer(task, env, make_act, length, files.census, scale,
                                  evaluation.Push(**cell["push"]) if "push" in cell else None, settle)
-    key = jax.random.PRNGKey(files.census["start_seed"])  # the census measures every policy from these start states
+    key = jax.random.PRNGKey(files.census["start_seed"])
     graded = {term["quantity"] for term in liked if "quantity" in term}
 
     def clip(state, k, measured):
-        # In a round nobody reads more than the utility, and the rest would take longer than the round's own
-        # measurements. The final policy, for which nothing is `measured`, gets all of it.
         hidden = qualities((state.params, state.normalizer, k), key, None if measured is None else graded)
         drawing = strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip else None
         return Clip(utility(hidden, liked), drawing, hidden)

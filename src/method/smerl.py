@@ -1,11 +1,4 @@
-"""SMERL's push in the place of ours, for a control (Section 7.4): labels are paid for being recognized, and only if
-they solve the task. From S. Kumar et al., arXiv:2010.14484, Eq. 5 and Algorithm 1:
-
-  r + alpha * 1[R(tau) >= R* - epsilon] * (log q(z | s_next) - log p(z))
-
-z is the label. R(tau) is what the episode of the step earned in total, and R* the return of a plain learner. Here
-it is the reference return of rounds.yaml, and epsilon is the method's own. The learner stays FPO++.
-"""
+"""SMERL's push in the place of ours (Section 7.4): labels that solve the task are paid for being recognized."""
 
 import typing
 
@@ -18,7 +11,7 @@ from src.learners import flow
 
 
 class Next(features.Recorder):
-    """Keeps what the robot sees after each step in `info`, as the training wrappers replace the physics state."""
+    """Keeps what the robot sees after each step in `info`, as the training wrappers replace the rest."""
 
     def __init__(self, env, policy_obs):
         super().__init__(env, lambda state: state.obs if policy_obs is None else state.obs[policy_obs])
@@ -30,7 +23,7 @@ class Next(features.Recorder):
 class Episode(typing.NamedTuple):
     """What each robot's running episode has come to."""
     age: jax.Array
-    earned: jax.Array  # without any discount and without any push
+    earned: jax.Array
 
 
 def begin(robots):
@@ -39,8 +32,6 @@ def begin(robots):
 
 def follow(episode, state, length):
     """Takes one step. Returns the episode to go on with, what it has earned, and whether a whole one has just ended."""
-    # Counted here, as a staggered robot starts with the wrappers' clock moved. Its first episode is cut short by
-    # that and says nothing about a label. One that falls has ended by itself, and that says a lot.
     age, earned = episode.age + 1, episode.earned + state.reward
     whole = (state.done > 0) & ~((state.info["truncation"] > 0) & (age < length))
     fresh = state.done > 0
@@ -48,25 +39,17 @@ def follow(episode, state, length):
 
 
 class Memory(typing.NamedTuple):
+    """Every robot's episode, how many of each label's last episodes solved the task, and 1 while the push is on."""
     episode: Episode
-    solved: jax.Array  # (K,), how many of the episodes of each label that ended last have solved the task
-    on: jax.Array  # 1, and 0 in the closing stage
+    solved: jax.Array
+    on: jax.Array
 
 
 class SMERL:
-    """A generator for fpopp.Trainer. Goes with Next.
-
-    SMERL knows how an episode ended before it learns from it, as its SAC learns from stored episodes. FPO++ learns
-    from pieces of episodes. Where the end of the episode is in the same batch, the indicator is the true one of that
-    episode, also for its earlier steps. A step of an episode that is still running gets what the indicator was on
-    average in those episodes of the same label that ended last. That is its best guess, and as fresh as it can be.
-    The last episode of the same robot would be no better, since the robot had another label then. The return that a
-    round measured would be up to half a round old, and alpha is so large that a label can leave the task far behind
-    while nobody looks.
-    """
+    """The push of SMERL as a generator for fpopp.Trainer."""
 
     def __init__(self, config, threshold, alpha, hidden, activation, learning_rate):
-        self.config, self.threshold, self.alpha = config, threshold, alpha  # threshold is R* - epsilon
+        self.config, self.threshold, self.alpha = config, threshold, alpha
         self.hidden, self.activation, self.learning_rate = hidden, activation, learning_rate
 
     def networks(self, key, state, told):
@@ -78,7 +61,6 @@ class SMERL:
         return {"discriminator": optax.adam(self.learning_rate)}
 
     def start(self, state):
-        # Nobody has solved the task until an episode has shown it.
         return Memory(begin(len(state.done)), jnp.zeros(self.config.labels), jnp.ones(()))
 
     def step(self, memory, state, label):
@@ -89,8 +71,7 @@ class SMERL:
     def finish(self, memory, data, params, normalizer):
         """Adds the pay to the reward of a batch, (T, B), once it is known which of its episodes solved the task."""
         row, label, K = data["generated"], data["label"], self.config.labels
-        passed = (row["earned"] >= self.threshold).astype(float)  # 0 for a return that is not a number
-        # Physics that breaks says nothing about what the label does.
+        passed = (row["earned"] >= self.threshold).astype(float)
         counted = jax.nn.one_hot(label, K) * (row["whole"] & jnp.isfinite(row["earned"]))[..., None]
         n = counted.sum(axis=(0, 1))
         solved = jnp.where(n > 0, (counted * passed[..., None]).sum(axis=(0, 1)) / jnp.maximum(n, 1), memory.solved)
@@ -103,7 +84,6 @@ class SMERL:
         _, indicator = jax.lax.scan(back, unknown, (row["over"], jnp.where(row["whole"], passed, jnp.nan)),
                                     reverse=True)
         indicator = jnp.where(jnp.isnan(indicator), solved[label], indicator)
-        # p(z) is uniform, also where the shares are not: it is what a label is compared with.
         recognized = self._log_q(params, normalizer, row["next_obs"], label) + jnp.log(K)
         pay = memory.on * self.alpha * indicator * jnp.where(jnp.isfinite(recognized), recognized, 0.0)
         return memory._replace(solved=solved), {**data, "reward": data["reward"] + pay,
@@ -114,8 +94,6 @@ class SMERL:
         label, seen = batch["label"], batch["generated"]["next_obs"]
         fine = jnp.isfinite(seen).all(axis=-1)
         log_q = self._log_q(params, normalizer, jnp.where(fine[..., None], seen, 0.0), label)
-        # SMERL draws its labels evenly. With the shares of the method a label would be recognized by how often it is
-        # drawn, and the favorite would be paid for that alone. So every label counts the same.
         own = jax.nn.one_hot(label, self.config.labels) * fine[..., None]
         n = own.sum(axis=(0, 1))
         means = (own * log_q[..., None]).sum(axis=(0, 1)) / jnp.maximum(n, 1)

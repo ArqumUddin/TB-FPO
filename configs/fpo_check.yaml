@@ -1,8 +1,3 @@
-# Checks the trainer: plain FPO in our training loop against FPO's own published
-# average on ten Playground tasks, 759.3 +- 45.3 (arXiv:2507.21053, Table 1).
-# Compare sampled_return, because the published scores use sampled actions.
-# Every setting is the FPO authors'. They do not limit the gradient, so the limit
-# is set out of reach.
 tasks: [BallInCup, CartpoleBalance, CheetahRun, FingerSpin, FingerTurnEasy,
         FingerTurnHard, FishSwim, PointMass, ReacherEasy, ReacherHard]
 seeds: [0, 1, 2, 3, 4]

@@ -1,4 +1,3 @@
-# The short plan (docs/FULL_PLAN.md): 6 runs, about 1 hour.
 based_on: labels.yaml
 rounds: short_rounds.yaml
 leave_out: [tasks.push_t, tasks.xarm_reach, tasks.quadruped]

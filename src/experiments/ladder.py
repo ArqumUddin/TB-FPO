@@ -1,8 +1,4 @@
-"""The report of the controls: the reward ladder, the controls, and the four claims (Section 7 of the proposal).
-
-Every sentence that judges a result is worked out from the numbers. Two things count as different only if their 95%
-intervals are apart, and only if no run of either is missing. Everything else "cannot be told".
-"""
+"""The report of the controls: the reward ladder, the controls, and the four claims (Section 7 of the proposal)."""
 
 import collections
 import json
@@ -19,26 +15,21 @@ from src.experiments.trials import table
 from src.method import judge, schedule
 
 METHOD = "TB-FPO"
-PLAIN = {"ppo": "PPO", "fpopp": "FPO++"}  # the plain learners, as they are called here
-REFERENCE = "FPO++"  # the plain learner with the method's policy class. No comparison crosses classes
+PLAIN = {"ppo": "PPO", "fpopp": "FPO++"}
+REFERENCE = "FPO++"
 
-# The arms that a claim or a section of this report needs, as configs/controls.yaml calls them.
 NO_PUSH, NO_GATE, COIN, ORACLE = "no push", "no gate", "coin", "oracle"
 UNDIRECTED, NO_SCOUT, RANDOM = "undirected", "no scout", "random direction"
 IMMEDIATE, LAST = "immediate commitment", "choose last"
 
-# How many terms the reward has on each rung, counted in docs/TASKS.md. Only describes, and decides nothing.
 REWARD_TERMS = {"walker": {1: 1, 2: 3, 3: 3}, "quadruped": {1: 2, 2: 5, 3: 14}, "push_t": 3, "xarm_reach": 2,
                 "point_mass": 1}
 
-DISTANCE_EDGES = (1, 2, 4)  # of the distance between two behaviors, in units of delta. Those of judge_check.yaml
+DISTANCE_EDGES = (1, 2, 4)
 
 
 def terms(task, rung):
     return REWARD_TERMS[task][rung] if rung else REWARD_TERMS[task]
-
-
-# What was recorded. None means that it was not recorded, which is never the same as zero.
 
 
 def known(x):
@@ -52,8 +43,8 @@ def logged(name):
 
 scheduled_radius, confidence, accuracy, directedness = map(logged, ("rho", "c", "accuracy", "eta"))
 behaviors_held, vendi = map(logged, ("behaviors", "vendi"))
-realized_radius = logged("realized_radius")  # from the favorite to the farthest label, at the end of a round
-cosine = logged("cosine")  # of the direction model and the way from the favorite to the wanted behavior
+realized_radius = logged("realized_radius")
+cosine = logged("cosine")
 
 
 def explored_radius(entry):
@@ -85,13 +76,13 @@ def judge_of(study, arm):
 
 
 class Verdict(typing.NamedTuple):
-    """One comparison of a rival with the favorite."""
-    rival: float | None  # hidden utility
+    """One comparison: both hidden utilities, the distance in units of delta, and the rival's votes out of M."""
+    rival: float | None
     favorite: float | None
-    distance: float | None  # in units of delta
-    votes: int  # for the rival
+    distance: float | None
+    votes: int
     M: int
-    earned_more: bool  # whether the rival did, which is what return alone would go by
+    earned_more: bool
 
 
 def verdicts(trial):
@@ -126,9 +117,9 @@ def given_up(trial):
 
 
 class First(typing.NamedTuple):
-    """What it took until the wanted behavior was the favorite for the first time. Infinite if it never was."""
+    """Rounds, millions of steps and calls until the wanted behavior first was the favorite, or infinity."""
     rounds: float | None
-    steps: float | None  # of the simulator, in millions
+    steps: float | None
     calls: float | None
 
 
@@ -137,7 +128,6 @@ def first_reached(trial, y_stop):
     if True not in found:
         return First(*[None if None in found or not found else math.inf] * 3)
     i = found.index(True)
-    # A round before it that says nothing could have been the first one.
     e = trial.log[i]
     return First(*[None] * 3) if None in found[:i] else First(i + 1, e["steps"] / 1e6, e["total_calls"])
 
@@ -147,17 +137,14 @@ def over_rounds(trial, read):
     return float(np.mean(values)) if values else None
 
 
-# Intervals
-
-
 class Interval(typing.NamedTuple):
-    """A number with its 95% interval."""
+    """A number with its 95% interval, from `n` runs of `of`. A share also has its hits."""
     low: float
     middle: float | None
     high: float
-    n: int  # what it was worked out from
-    of: int  # and how many there were, with those that did not record it
-    hits: int | None = None  # for a share
+    n: int
+    of: int
+    hits: int | None = None
 
 
 def rate(hits, n, of=None):
@@ -168,16 +155,11 @@ def rate(hits, n, of=None):
     z, share = 1.959964, hits / n
     center, half = share + z**2 / (2 * n), z * math.sqrt(share * (1 - share) / n + z**2 / (4 * n**2))
     low, high = ((center + side * half) / (1 + z**2 / n) for side in (-1, 1))
-    # Rounding can take the two ends just past 0 and 1.
     return Interval(0.0 if hits == 0 else low, share, 1.0 if hits == n else high, n, of, hits)
 
 
 def typical(values):
-    """The median with its interval from ranks, which asks nothing of the numbers but their order.
-
-    That is why a run that never got there can be in it, as infinity. A mean over the others would look the better
-    the more runs had failed. Below 6 values no such interval has 95%, and it is then without limits.
-    """
+    """The median with its interval from ranks, which asks nothing of the numbers but their order."""
     x = sorted(v for v in values if v is not None and not math.isnan(v))
     if not x:
         return Interval(-math.inf, None, math.inf, 0, len(values))
@@ -207,9 +189,6 @@ def show_rate(x):
     return f"{100 * x.middle:.0f}% ({x.hits} of {x.n}), {100 * x.low:.0f}% to {100 * x.high:.0f}%" if x.n else "-"
 
 
-# The runs
-
-
 class End(typing.NamedTuple):
     """What is known of one final policy."""
     seed: int
@@ -220,13 +199,13 @@ class End(typing.NamedTuple):
 
 
 class Runs(typing.NamedTuple):
-    """All runs of one arm or plain learner on one task and rung."""
+    """All runs of an arm or plain learner in a cell: planned seeds, final policies, finished and going trials."""
     cell: tuple
     name: str
-    planned: list  # seeds
-    ends: list  # one End per finished run
-    trials: list  # the finished ones. A plain learner has none
-    going: list  # and those that are not finished
+    planned: list
+    ends: list
+    trials: list
+    going: list
 
     @property
     def missing(self):
@@ -240,13 +219,13 @@ class Band(typing.NamedTuple):
 
 
 class Data(typing.NamedTuple):
+    """Runs by cell and name. Those of a task in which nothing attainable is acceptable are kept apart."""
     study: trials.Study
-    cells: list  # (task, rung)
-    runs: dict  # Runs by cell and name
-    bands: dict  # by cell, None without a reference return
+    cells: list
+    runs: dict
+    bands: dict
     y_stop: float
-    unacceptable: dict  # Runs by cell and arm, of the version of a task in which nothing attainable is acceptable.
-    # They are kept apart, as there is no wanted behavior in it that a PrefRate could count
+    unacceptable: dict
 
     def arm(self, cell, name):
         """The runs of an arm, or None if the study has no such arm on this task."""
@@ -271,7 +250,7 @@ def title(cell):
 def band(study, cell):
     try:
         return Band(setup.reference(study.files, *cell), setup.settings(study.files, *cell).epsilon)
-    except ValueError:  # the reference return is not filled in yet
+    except ValueError:
         return None
 
 
@@ -286,7 +265,7 @@ def plain_ends(study):
         measured = json.loads(kept.read_text()) if kept.exists() else {}
         try:
             utility = judge.utility(measured, wanted) if wanted and measured else None
-        except KeyError:  # measured before this quantity was added
+        except KeyError:
             utility = None
         found.setdefault((job[:2], PLAIN[job.learner]), {})[job.seed] = End(job.seed, measured.get("return"), utility,
                                                                             measured)
@@ -314,15 +293,12 @@ def gather(study, found):
             kept = unacceptable if is_another_task(study, arm) else runs
             kept[cell, arm] = Runs(cell, arm, [j.seed for j in planned if j[:3] == (*cell, arm)],
                                    [arm_end(t) for t in done], done, going)
-    # y_stop is that of the study, so that the wanted behavior is the same one for every arm.
     return Data(study, cells, runs, {cell: band(study, cell) for cell in cells},
                 study.files.config["rule"]["y_stop"], unacceptable)
 
 
 def below(end, band):
     """Whether a final policy earns more than epsilon less than the best known return."""
-    # A favorite of the same run may have earned more than the census ever saw, and then that is the best known one.
-    # Asked this way round, a return that is not a number is below too.
     return end.slipped or not end.J >= band.top - band.epsilon
 
 
@@ -381,18 +357,14 @@ def returns(runs):
     return typical([e.J for e in runs.ends])
 
 
-# The reward ladder
-
-
 class Quality(typing.NamedTuple):
     name: str
     header: str
-    words: str  # for a sentence
+    words: str
     form: str
     more_is_better: bool
 
 
-# The return on another floor and the one with a payload are one measure with two numbers.
 ROBOT = [Quality("energy_per_distance", "Energy per distance (J/m)", "energy per distance", ".0f", False),
          Quality("recovery", "Recovers from a push", "recovery from a push", ".2f", True),
          Quality("friction_return", "Return, changed friction", "return on changed friction", ".1f", True),
@@ -470,9 +442,6 @@ def ladder_outcomes(data, task):
     return lines
 
 
-# The controls
-
-
 def switches(trial):
     return sum(e["installed"] is not None for e in trial.log)
 
@@ -515,7 +484,6 @@ def _same_but_for_p(study, name):
     if not name:
         return {}
     found = {arm: judge_of(study, arm) for arm in study.config["arms"]}
-    # The arm itself comes last, so that it is the one that counts if another one has the same p.
     return {found[arm][0]: arm for arm in [*found, name] if found[arm][1] == found[name][1]}
 
 
@@ -525,7 +493,6 @@ def sweep_table(data):
     if len(accuracies) < 2:
         return ["This study has the judge at one accuracy only.", ""]
 
-    # Only the method has a coin, so the two fall from and to the accuracies that both have.
     shared = [p for p in accuracies if all(p in arms for arms in swept.values() if arms)]
     rows = []
     for cell in data.cells:
@@ -540,9 +507,6 @@ def sweep_table(data):
                          {True: "lower", False: "higher", None: "cannot be told"}[lower]])
     return table(["Task", "Arm", *(f"p = {p:g}" for p in accuracies),
                   f"At p = {min(shared, default=0):g} against {max(shared, default=0):g}"], rows)
-
-
-# The schedule of the radius
 
 
 def _radius(study, arm):
@@ -582,9 +546,6 @@ def radius_table(data):
     return table(["Task", "Arm", "rho_max", "rho_min", "n_0", "PrefRate", "PrefRate against the method",
                   "Rounds until the wanted one", "Million steps", "Behaviors held", "Scheduled radius",
                   "Realized radius"], rows)
-
-
-# The stopping rule
 
 
 def accepted(trial):
@@ -641,13 +602,10 @@ def stopping(data):
     return [*stopping_lines(data), "", *attainable(data), *stopping_table(data)]
 
 
-# The four claims
-
-
 class Finding(typing.NamedTuple):
-    """Whether a claim held on one task and rung."""
+    """Whether a claim held on one task and rung, or why that cannot be told."""
     held: bool | None
-    why: str = ""  # it cannot be told
+    why: str = ""
 
 
 def findings(data, names, parts):
@@ -657,10 +615,7 @@ def findings(data, names, parts):
 
 
 def finding(data, cell, names, parts):
-    """A claim holds if every part of it does, and fails if one is the other way round.
-
-    `names` are the arms that it compares, and `parts(*runs)` gives True, False or None for each part.
-    """
+    """Whether a claim holds. `names` are the arms it compares, `parts(*runs)` is True, False or None for each part."""
     groups = [data.arm(cell, name) for name in names]
     lost = [name for name, runs in zip(names, groups) if runs is None]
     if lost:
@@ -674,7 +629,6 @@ def finding(data, cell, names, parts):
 
 def sentence(found):
     """Whether a claim held, on all tasks together. `found` has a Finding per task and rung."""
-    # docs/TASKS.md calls the point mass a check and no result.
     check, counted = found.get(CHECK), {cell: f for cell, f in found.items() if cell != CHECK}
     if not found:
         return "It cannot be told, as no control for it is planned."
@@ -727,7 +681,7 @@ class Score(typing.NamedTuple):
     one_answer: Interval
     by_return: Interval
     draws: int
-    equal: int  # pairs without a better one. They are in none of the others
+    equal: int
 
 
 def score(found):
@@ -789,7 +743,6 @@ def direction(data):
 def commitment(data):
     """One policy ends in the chosen behavior, cheaply, although the judge errs."""
     def parts(gradual, at_once, last):
-        # Cheaper is no merit if it finds the wanted behavior less often than choosing last does.
         worse = above(prefrate(data, gradual), prefrate(data, last)) is False
         return [above(prefrate(data, gradual), prefrate(data, at_once)),
                 False if worse else above(total_steps(last), total_steps(gradual))]
@@ -823,9 +776,6 @@ judge that errs more."""),
 }
 
 
-# Round by round
-
-
 def _lowest_to_highest(values, form=".2f"):
     """For a few runs at one round, where an interval would say nothing."""
     x = [v for v in values if v is not None]
@@ -834,7 +784,6 @@ def _lowest_to_highest(values, form=".2f"):
 
 def by_round(runs):
     delta = lambda t, x: None if x is None else x / t.settings["delta"]
-    # How many verdicts there were before each round. Without any, an accuracy of 0.5 stands for "nothing to go by".
     given = lambda e: sum(v is not None for v in e.get("votes", {}).values())
     seen = [np.cumsum([0, *map(given, t.log)]) for t in runs.trials]
     rows = []
@@ -850,9 +799,6 @@ def by_round(runs):
     return table(["Round", "Runs", "Scheduled radius", "After exploring", "Realized radius",
                   "Accuracy of the direction model", "Directedness", "Cosine with the true direction", "Confidence",
                   "Favorite's share", "Behaviors held"], rows)
-
-
-# What does not count
 
 
 def _seeds(seeds, planned):
@@ -894,8 +840,6 @@ def lost_table(data):
         return ["None.", ""]
     return table(["Task", "Never started", "Not finished", "Ended below the band", "Hidden utility not known"], rows)
 
-
-# The text
 
 EXPECTED = """**What was expected.** On every rung the method ends in the wanted behavior more often than the plain
 learners, whose seed decides. With a short reward (rung 1 or 2) it reaches the quality that the plain learner needs the
@@ -958,8 +902,6 @@ the ones that did not finish are the bad ones."""
 
 def headline(data):
     """What came out, in plain words: the PrefRate on every task and rung."""
-    # No comparison crosses policy classes, so the method on a Gaussian policy stands beside PPO and nothing else. The
-    # method itself is held against PPO too, as that is what one would use without it. NOT_SHOWN says what follows.
     gaussian = [arm for arm in data.study.config["arms"]
                 if trials.files_of(data.study, arm).config["rule"]["policy"] == "gaussian"]
     share = lambda runs: (f"{runs.name} in {(x := prefrate(data, runs)).hits} of {x.n} runs" if runs.ends
@@ -1001,7 +943,6 @@ def above_the_census(data):
 def benchmark(study, found):
     """The table that every study reports, and the names of the runs that it cannot take."""
     scores = lambda t: (t.outcome["result"]["J"], *(t.outcome.get(k) for k in ("held_out", "push", "friction")))
-    # A mean and a standard deviation over seeds do not exist with one of these among them.
     broken = [t for t in found if t.outcome and any(x is not None and not math.isfinite(x) for x in scores(t))]
     names = "; ".join(f"{trials.title(t.job)}, {t.job.learner}" for t in broken)
     return ([f"Left out, as a return is not a number: {names}.", ""] if broken else []) + trials.benchmark(
@@ -1009,7 +950,6 @@ def benchmark(study, found):
 
 
 def report(study, found):
-    """The text of the report."""
     data = gather(study, found)
     tasks = list(dict.fromkeys(task for task, _ in data.cells))
     claims = {name: (*work(data), text) for name, (work, text) in CLAIMS.items()}

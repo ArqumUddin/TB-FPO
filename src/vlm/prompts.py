@@ -1,8 +1,4 @@
-"""What a VLM judge is told, and how its replies are read (Section 5.5 of the proposal).
-
-The words about each task come from a config file. They say what the task is and not how
-it should be done, because whether the judge finds that out by itself is what is tested.
-"""
+"""What a VLM judge is told, and how its replies are read (Section 5.5 of the proposal)."""
 
 import re
 import typing
@@ -12,9 +8,9 @@ from src.method.judge import Unreadable
 
 class Task(typing.NamedTuple):
     description: str
-    frames: int  # per strip
-    interval: float  # s, between two frames
-    rows: int = 1  # of frames in a strip
+    frames: int
+    interval: float
+    rows: int = 1
 
 
 def task(config, name, dt):
@@ -69,8 +65,6 @@ def grading(task):
 
 
 def _read(reply, name, answer):
-    # The whole reply has to fit. To look for an answer anywhere in it would also find the
-    # one in "not the first", or in an instruction that was only repeated.
     found = re.fullmatch(rf"{name}: ({answer})\nREASON: (\S.*)", reply.strip())
     if not found:
         raise Unreadable(f"no clear {name.lower()} in the reply {reply!r}")

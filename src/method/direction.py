@@ -8,44 +8,37 @@ from scipy.special import expit
 
 
 class Direction(typing.NamedTuple):
-    g: np.ndarray  # unit vector, or zeros if the verdicts point nowhere
-    accuracy: float  # leave-one-out, on past comparisons
-    eta: float  # directedness: 0 is the undirected ring
+    """g is a unit vector or zeros, accuracy is leave-one-out, and eta = 0 is the undirected ring."""
+    g: np.ndarray
+    accuracy: float
+    eta: float
 
 
 def separation(z, spread, rival, favorite):
     """Delta of one comparison, from the favorite to the rival."""
-    # The z of a label without behavior is a row of zeros. Not a number instead keeps
-    # the comparison out of the fit.
     shown = np.isfinite(spread[rival]) and np.isfinite(spread[favorite])
     return z[rival] - z[favorite] if shown else np.full(z.shape[1], np.nan)
 
 
 def fit(gaps, y, strength):
-    """g of the model Pr[rival preferred] = 1 / (1 + exp(-g * Delta)).
-
-    One row of `gaps` and one share of votes y = v/M per comparison. `strength` times
-    |g|^2 / 2 is added to the loss, so its effect depends on the units of the gaps.
-    """
+    """g of the model Pr[rival preferred] = 1 / (1 + exp(-g * Delta))."""
     def loss(g):
         s = gaps @ g
         value = (np.logaddexp(0, s) - y * s).sum() + strength * g @ g / 2
         return value, gaps.T @ (expit(s) - y) + strength * g
-    # From zero, so that verdicts without any information give exactly zero.
     return minimize(loss, np.zeros(gaps.shape[1]), jac=True, method="L-BFGS-B",
                     options={"ftol": 1e-14, "gtol": 1e-9, "maxiter": 1000}).x
 
 
 def accuracy(gaps, y, strength):
     """How often a model fitted to all other comparisons names the winner of the one left out."""
-    decided = np.flatnonzero(y != 0.5)  # a draw has no winner, but stays in the fits
+    decided = np.flatnonzero(y != 0.5)
     if not len(decided):
         return 0.5
     right = []
     for i in decided:
         others = np.arange(len(y)) != i
         s = gaps[i] @ fit(gaps[others], y[others], strength)
-        # A model that leans neither way has guessed, and a guess is right half the time.
         right.append(0.5 + 0.5 * np.sign(s) * np.sign(y[i] - 0.5))
     return float(np.mean(right))
 
@@ -61,11 +54,7 @@ def _unit(g):
 
 
 def estimate(gaps, y, strength, eta_max, L_min, fixed=None):
-    """The direction of improvement and how far to trust it, from all comparisons so far.
-
-    `fixed` is the random-direction control. It replaces the fitted direction only. How
-    far it is followed still comes from the fit, or the control would turn itself off.
-    """
+    """The direction of improvement and how far to trust it, from all comparisons so far."""
     gaps, y = np.asarray(gaps, float), np.asarray(y, float)
     if gaps.size:
         measured = np.isfinite(gaps).all(axis=1)
@@ -78,10 +67,7 @@ def estimate(gaps, y, strength, eta_max, L_min, fixed=None):
 
 
 def cosine(g, z_favorite, wanted):
-    """How well g points from the favorite to the wanted behavior, or None if there is nothing to compare.
-
-    The method never sees this. It is logged to tell a model that is right from one that only fits (Section 7.4).
-    """
+    """How well g points from the favorite to the wanted behavior, or None if there is nothing to compare."""
     if wanted is None:
         return None
     way = wanted - z_favorite

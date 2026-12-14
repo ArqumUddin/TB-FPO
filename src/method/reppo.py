@@ -1,10 +1,4 @@
-"""RePPO's push in the place of ours, for a control (Section 7.4): a population in which every member is pushed away
-from the members that behave most like it. From S. Hedayatian et al., arXiv:2610.36425, Algorithm 1 and Eq. 9 to 13.
-
-A member is a label with separate networks. Its descriptor d holds the episode averages of per-step signals in [-1, 1].
-In every iteration it gets a direction p in the space of the signals, of length cap at most, and learns from the
-advantage A_task + sum_j p_j A_j, with a critic of its own for the signals. Nothing is added to the reward.
-"""
+"""RePPO's push in the place of ours (Section 7.4): every member is pushed away from those that behave most like it."""
 
 import typing
 
@@ -18,25 +12,19 @@ from src.behavior import features
 from src.learners import flow
 from src.method.smerl import Episode, begin, follow
 
-# The parts of a gait's feature that are plain averages over time, in its order.
 AVERAGES = ("height", "tilt", "speed", "heading", "foot_height", "foot_down", "together", "side")
 
 
 def averages(g):
-    """The signals of one step of every robot whose episode means are entries of the feature of a gait.
-
-    The deviations are left out: how far the torso bobs, and how high each foot lifts within a stride. No signal of a
-    single step has them for its mean. That of its square would be nearly the mean height once more.
-    """
+    """The signals of one step of every robot whose episode means are entries of the feature of a gait."""
     now = features.signals(g)
     return jnp.concatenate([now[name].reshape(len(g["height"]), -1) for name in AVERAGES if name in now], axis=-1)
 
 
 def repulsion(d, F, known, offset, length_squared, neighbors, cap):
-    """p, one row per member, from the descriptors d (K, J) and the returns F (K,). Members that nobody has seen yet are
-    neither pushed nor do they push."""
+    """p, one row per member, from the descriptors d (K, J) and the returns F (K,)."""
     u = jnp.clip((jnp.where(known[:, None], d, 0.0) + 1) / 2, 1e-6, 1 - 1e-6)
-    b = jnp.log(u / (1 - u))  # g(d), which spreads out what is close to either limit
+    b = jnp.log(u / (1 - u))
     F = jnp.where(known, F, jnp.inf)
     quality = jnp.where(known, F - F.min() + offset, 0.0)
     gap = b[:, None] - b[None]
@@ -45,39 +33,33 @@ def repulsion(d, F, known, offset, length_squared, neighbors, cap):
     rank = jnp.argsort(jnp.argsort(jnp.where(others, apart, jnp.inf), axis=1), axis=1)
     strength = 2 * jnp.sqrt(quality[:, None] * quality) / length_squared * jnp.exp(-apart / length_squared)
     c = (jnp.where(others & (rank < neighbors), strength, 0.0)[..., None] * gap).sum(axis=1)
-    p = c / (2 * u * (1 - u))  # times the slope of g, which is 2 / (1 - d^2)
+    p = c / (2 * u * (1 - u))
     size = jnp.linalg.norm(p, axis=-1, keepdims=True)
     return p * jnp.minimum(1.0, cap / jnp.where(size > 0, size, 1.0))
 
 
 class Memory(typing.NamedTuple):
+    """Sums over running episodes (B, J), over the batch (3, J) and ended episodes (K, J + 1), and their averages."""
     episode: Episode
-    total: jax.Array  # (B, J), the sum of every signal over the running episode, and over how many steps
+    total: jax.Array
     count: jax.Array
-    seen: jax.Array  # (J,), how often each signal was seen since the start, by all robots, its mean and its variance
+    seen: jax.Array
     mean: jax.Array
     variance: jax.Array
-    sums: jax.Array  # (3, J), the same for the running batch: count, sum and sum of squares, measured from `mean`
-    ended: jax.Array  # (K, J + 1), descriptors and returns of the episodes that ended in this batch, added up
-    episodes: jax.Array  # (K,), how many those are
-    average: jax.Array  # (K, J + 1), their moving average, and the sum of the weights that went into it
+    sums: jax.Array
+    ended: jax.Array
+    episodes: jax.Array
+    average: jax.Array
     weight: jax.Array
-    on: jax.Array  # 1, and 0 in the closing stage
+    on: jax.Array
 
     @property
     def deviation(self):
-        # A signal that has never changed is at its mean, and any number will do.
         return jnp.where(self.variance > 1e-12, jnp.sqrt(self.variance), 1.0)
 
 
 class RePPO:
-    """A generator for fpopp.Trainer. Goes with features.recorded. `stream` is the one of spacing.Bonus.
-
-    RePPO's signals are chosen by hand and lie in [-1, 1]. Ours are those that our feature is made of. Divided by the
-    scale of the feature they would all be at the limit: that is how much whole random episodes differ, and an upright
-    walker is 94 of it high. So a signal is measured from its mean over all robots so far and in units of its
-    deviation, as the trainer does with observations, and then squashed by tanh.
-    """
+    """The push of RePPO as a generator for fpopp.Trainer."""
 
     def __init__(self, config, stream, decay, offset, length_squared, neighbors, cap):
         if not config.separate:
@@ -89,11 +71,11 @@ class RePPO:
     def _signals(self, state, age):
         """Every signal of this step, (B, J), and which of them count."""
         g = state.info["g"]
-        if self.snapshots:  # each entry is seen once per episode, at its own instant
+        if self.snapshots:
             taken = jnp.repeat(age[:, None] == self.stream.instants, g.shape[-1], axis=1)
             return jnp.tile(g, len(self.stream.instants)), taken
         x = averages(g)
-        return x, jnp.broadcast_to(age[:, None] > self.stream.settle, x.shape)  # like the feature
+        return x, jnp.broadcast_to(age[:, None] > self.stream.settle, x.shape)
 
     def networks(self, key, state, told):
         """The behavior critics. Each has the size and the input of its policy's critic, and one output per signal."""
@@ -104,7 +86,7 @@ class RePPO:
             jax.random.split(key, config.labels))}
 
     def optimizers(self):
-        return {"behavior_critic": optax.adam(self.config.learning_rate)}  # like the critic
+        return {"behavior_critic": optax.adam(self.config.learning_rate)}
 
     def start(self, state):
         x, _ = self._signals(state, jnp.zeros(len(state.done), int))
@@ -117,11 +99,10 @@ class RePPO:
     def step(self, memory, state, label):
         x, counts = self._signals(state, memory.episode.age + 1)
         episode, earned, whole = follow(memory.episode, state, self.config.episode_length)
-        counts = counts & jnp.isfinite(x)  # physics that breaks is not counted
+        counts = counts & jnp.isfinite(x)
         away = jnp.where(counts, x - memory.mean, 0.0)
         signal = jnp.tanh(away / memory.deviation)
         total, count = memory.total + signal, memory.count + counts
-        # An episode in which a signal was never seen, or whose return is not a number, describes nobody.
         whole = whole & (count > 0).all(axis=-1) & jnp.isfinite(earned)
         row = jnp.concatenate([total / jnp.maximum(count, 1), earned[:, None]], axis=-1)
         going = (state.done == 0)[:, None]
@@ -137,12 +118,9 @@ class RePPO:
         return average[:, :-1], average[:, -1], memory.weight > 0
 
     def finish(self, memory, data, params, normalizer):
-        """Folds the episodes of a batch into the averages, and gives every step the direction of its label, which then
-        holds for all that is learned from this batch."""
+        """Folds the episodes of a batch into the averages, and gives every step the direction of its label."""
         new = memory.episodes > 0
         ended = memory.ended / jnp.maximum(memory.episodes, 1)[:, None]
-        # The average starts at 0, and dividing by the weights takes that out again. With the first episodes as the
-        # start, one of them would still be four fifths of the average after 20 iterations.
         keep, add = jnp.where(new, self.decay, 1.0), jnp.where(new, 1 - self.decay, 0.0)
         memory = memory._replace(average=keep[:, None] * memory.average + add[:, None] * ended,
                                  weight=keep * memory.weight + add)
@@ -155,7 +133,6 @@ class RePPO:
         seen = memory.seen + n
         share, some = n / jnp.maximum(seen, 1), jnp.maximum(n, 1)
         away, squares = away / some, squares / some
-        # The squares are taken from the old mean, and so the last term moves them to the new one.
         variance = (1 - share) * memory.variance + share * squares - (share * away) ** 2
         return memory._replace(seen=seen, mean=memory.mean + share * away, variance=jnp.maximum(variance, 0.0),
                                sums=jnp.zeros_like(memory.sums), ended=jnp.zeros_like(memory.ended),
@@ -165,7 +142,6 @@ class RePPO:
         obs = running_statistics.normalize(obs, normalizer)
         obs = obs if self.config.critic_obs is None else obs[self.config.critic_obs]
         obs = obs if known is None else jnp.concatenate([obs, known], axis=-1)
-        # As with the policies, every network runs on the whole batch, and each row keeps the one of its label.
         run = lambda network: flow.mlp(network, self.config.flow.activation, obs)
         return jnp.take_along_axis(jax.vmap(run)(params["behavior_critic"]), label[None, ..., None], axis=0)[0]
 
@@ -174,7 +150,6 @@ class RePPO:
         signal, p = batch["generated"]["signal"], batch["generated"]["p"]
         truncation, termination = batch["truncation"], batch["termination"]
         if self.snapshots:
-            # No instant is left after the time limit, and the last one is on that very step. The critic has the clock.
             truncation, termination = jnp.zeros_like(truncation), termination + truncation
         values = self._values(params, normalizer, batch["obs"], batch["label"], batch["known"])
         following = self._values(params, normalizer, *after)
@@ -182,7 +157,6 @@ class RePPO:
                                                       self.config.gae_lambda, self.config.discount),
                        in_axes=-1, out_axes=-1)
         targets, along = gae(signal, values, following)
-        # One minibatch for all members, as with the advantage of the task.
         along = (along - along.mean(axis=(0, 1))) / (along.std(axis=(0, 1)) + 1e-8)
         error = (targets.swapaxes(0, 1) - values) * (1 - truncation)[..., None]
         return advantage + (p * along.swapaxes(0, 1)).sum(axis=-1), jnp.mean(error**2)

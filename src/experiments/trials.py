@@ -1,9 +1,4 @@
-"""The runs of a study: which ones there are, one of them from start to end, and what the reports share.
-
-A study is a config with arms. An arm is one way to run the method: with the push or without it, with a judge or
-without one, and with `changes` of its own laid over rounds.yaml, like those of a study. rounds.py does the training
-and writes down every round. All that a report says about a run is worked out from that.
-"""
+"""The runs of a study: which ones there are, one of them from start to end, and what the reports share."""
 
 import collections
 import dataclasses
@@ -34,20 +29,19 @@ from src.tasks import tasks
 
 
 class Study(typing.NamedTuple):
+    """A config with arms, rounds.yaml as it changes it, and the folder that its runs are in."""
     name: str
     config: dict
-    files: setup.Files  # rounds.yaml as this study changes it, and everything it builds on
-    runs: Path  # every run has its own folder in here
+    files: setup.Files
+    runs: Path
 
 
-# What the config of a study can have. `groups` and `choice` also say which report it gets (reports.py).
 KEYS = {"rounds", "changes", "arms", "seeds", "tasks", "groups", "task_by_task", "choice"}
 
 
 def _lay_over(files, changes, whose):
     """The files with some `changes` laid over rounds.yaml."""
     rule = changes.get("rule", {})
-    # A misspelled name would otherwise change nothing, and nobody would notice.
     unknown = [*(changes.keys() - files.config.keys()), *(rule.keys() - files.config["rule"].keys())]
     if unknown:
         raise ValueError(f"{whose} changes {', '.join(unknown)}, which rounds.yaml does not have")
@@ -63,7 +57,6 @@ def read(path, runs=REPO / "runs"):
     study = Study(path.stem, config, files, Path(runs) / path.stem)
     for name, arm in config.get("arms", {}).items():
         wrong = arm.keys() - {"push", "judge", "changes"}
-        # Said in two places, one of the two would win without a word.
         wrong |= {"push"} & arm.get("changes", {}).get("rule", {}).keys()
         if wrong:
             raise ValueError(f"{path}: the arm {name} cannot have {', '.join(wrong)} where it stands")
@@ -83,17 +76,14 @@ def files_of(study, name):
 
 def _of_group(group, task):
     cells = {name: cell for name, cell in group["tasks"].items() if task in (None, name)}
-    seeds = lambda cell: range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"]  # so many, or these
+    seeds = lambda cell: range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"]
     found = [job for name, cell in cells.items() for job in experiment.jobs({"seeds": seeds(cell), "tasks": {
         name: {"rungs": cell.get("rungs", [None]), "learners": group["arms"]}}})]
-    return sorted(found, key=lambda job: job.seed)  # a part of a group then covers every cell already
+    return sorted(found, key=lambda job: job.seed)
 
 
 def jobs(config, task=None, group=None):
-    """Every run of a study, with the arm's name in the place of the learner's.
-
-    A study with `groups` has a grid for each. A run that stands in several of them is the same run.
-    """
+    """Every run of a study, with the arm's name in the place of the learner's."""
     groups = config.get("groups", {})
     if group not in (None, *groups):
         raise ValueError(f"unknown group {group}")
@@ -114,13 +104,10 @@ def title(job, seed=True):
     return experiment.title(job.task, job.rung) + (f", seed {job.seed}" if seed else "")
 
 
-# What an arm can take out of the method
-
-
 class NoJudge(judge.Judge):
     """Nobody to ask. There is never a verdict or a grade, so return alone chooses the favorite."""
 
-    def compare(self, first, second):  # and nothing is counted as a call either
+    def compare(self, first, second):
         raise judge.Unreadable
 
     def grade(self, clip):
@@ -131,21 +118,16 @@ def prepare(study, job, folder):
     """What setup.prepare gives, as the job's arm has it."""
     arm, files, judged = study.config["arms"][job.learner], files_of(study, job.learner), {}
     if not arm["judge"]:
-        # A task for which nobody has said yet what the judge wants to see is refused. Here nobody is asked.
         wanted = {**files.config["utility"], job.task: []}
         files, judged = files._replace(config={**files.config, "utility": wanted}), {"judge": NoJudge()}
     run = setup.prepare(files, job.task, job.rung, job.seed, folder, **judged)
     if not arm["judge"]:
-        run.clip = lambda state, k, measured: judge.Clip(math.nan)  # measuring the hidden qualities takes time
+        run.clip = lambda state, k, measured: judge.Clip(math.nan)
     return run
 
 
-# One run
-
-
 def described(study, job):
-    """All that decides how a run goes, for its config.yaml. What belongs to other tasks is left out, as a
-    change to it changes nothing here."""
+    """All that decides how a run goes, for its config.yaml."""
     files, arm = files_of(study, job.learner), study.config["arms"][job.learner]
     config, cell = files.config, files.plan["tasks"][job.task]
     try:
@@ -162,7 +144,6 @@ def described(study, job):
     if numbers := setup.substitute(files, job.task, job.rung):
         about["generator"] = numbers
     if arm["judge"]:
-        # How the hidden qualities are measured decides what the simulated judge says.
         about.update(p=config["p"], utility=liked, wanted=config["wanted"][job.task], measurement={
             name: files.census[name] for name in ("start_seed", "episodes", "friction", "payload", "reached", "stride",
                                                   "recovery")})
@@ -193,8 +174,7 @@ def disturbed(study, job, act_on):
 
 
 def run(study, job):
-    """Trains one job from where it stands, scores its final policy, and writes outcome.json. That file marks
-    a finished run."""
+    """Trains one job from where it stands and scores its final policy. Its outcome.json marks a finished run."""
     about, folder = described(study, job), started(study).get(job)
     continued = folder is not None
     if continued:
@@ -205,10 +185,8 @@ def run(study, job):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            # The two would overwrite each other's checkpoints. The lock ends with its process, however that ends.
             raise SystemExit(f"another process is at work in {folder}") from None
         if continued:
-            # This process may run another version of the code than the first one did.
             start_run("continued", about, job.seed, folder)
         _train(study, job, folder, continued)
 
@@ -222,20 +200,15 @@ def _train(study, job, folder, continued):
             entry = trained.round()
             print(f"{title(job)}, {job.learner}: round {entry['round']}, return {entry['J'][chosen(entry)]:.4g}, "
                   f"behaviors held {entry['behaviors']}, {entry['seconds']:.0f} s", flush=True)
-        result = trained.run()  # what comes after the last round
+        result = trained.run()
     elapsed = time.perf_counter() - began
     outcome = {"result": result, "gpu_memory_mib": memory.peak,
-               # That of the process before this one is lost.
                "cpu_seconds": None if continued else time.process_time() - cpu,
-               # The log has the time of every round. The closing stage and the last measurement are not in it.
                "other_seconds": elapsed - sum(e["seconds"] for e in _log(folder)[before:])}
     policy = rounds.load(folder / "policy.pkl")
-    # It was saved as plain numpy, which compiled code cannot index.
     known = jax.tree.map(jnp.asarray, (policy["params"], policy["normalizer"]))
     act_on = lambda env: fpopp.policy(*known, trained.trainer.config, env, label=policy["label"])
-    # Of the final policy. The log has it only for the rounds, before the closing stage.
     last = trained.clip(types.SimpleNamespace(**policy), policy["label"], None)
-    # All that the census measures of a plain learner too, so that the two can stand side by side.
     outcome.update(disturbed(study, job, act_on), utility=last.utility, measured=last.measured)
     part = folder / "outcome.part"
     part.write_text(json.dumps(outcome, indent=1))
@@ -243,11 +216,9 @@ def _train(study, job, folder, continued):
 
 
 def run_missing(config_path, study, task=None, group=None):
-    """Runs what is not finished, each in a process of its own so that its peak memory is its own.
-    Returns the jobs that did not get to their end."""
+    """Runs what is not finished, each in its own process. Returns the jobs that did not get to their end."""
     waiting, folders = [], started(study)
     for job in jobs(study.config, task, group):
-        # For all of them before the first one is trained. What is wrong should not turn up hours later.
         about, folder = described(study, job), folders.get(job)
         if folder:
             check_same(folder, about)
@@ -259,28 +230,24 @@ def run_missing(config_path, study, task=None, group=None):
         code = subprocess.run(command).returncode
         if -code in (signal.SIGINT, signal.SIGTERM):
             raise SystemExit(f"stopped in the middle of {title(job)}, {job.learner}. It goes on from there next time")
-        # A crash in one run says nothing about the others, and a night is long.
         failed += [job] if code else []
     return failed
 
 
-# What the runs have left
-
-
 class Trial(typing.NamedTuple):
+    """A run that was started: its settings, a log entry per round, its outcome if finished, a commit per process."""
     job: experiment.Job
     folder: Path
-    settings: dict  # of rounds.Settings, as the run itself wrote them down. Empty if it did not get that far.
-    # Without `push`, which the arm says: what is left is the same for two runs that differ in the push alone
-    log: list  # one entry per round that is over
-    outcome: dict | None  # None while the run is not finished
-    commits: list  # one per process that worked on it
+    settings: dict
+    log: list
+    outcome: dict | None
+    commits: list
 
 
 def _log(folder):
     path = folder / "rounds.jsonl"
     lines = path.read_text().splitlines(keepends=True) if path.exists() else []
-    return [json.loads(line) for line in lines if line.endswith("\n")]  # the last one may still be being written
+    return [json.loads(line) for line in lines if line.endswith("\n")]
 
 
 def _commit(path):
@@ -311,18 +278,14 @@ def chosen(entry):
 
 
 class Drag(typing.NamedTuple):
-    left: int  # rounds in which the favorite of one run left its place
-    rounds: int  # rounds for which that is known
+    """Rounds in which the favorite of one run left its place, of so many for which that is known."""
+    left: int
+    rounds: int
 
 
 def drag(trial, skip=0):
-    """How often the favorite ended a round at least delta from where it was measured one round before.
-
-    It has then become another behavior, and nobody chose that. `skip` rounds at the start are not counted. They only
-    say where the favorite came from.
-    """
+    """How often the favorite ended a round at least delta from where it was measured one round before."""
     def place(entry, k):
-        # A label without a behavior has a z of zeros, which is no place.
         return np.array(entry["z"][k]) if entry and np.isfinite(entry["spread"][k]) else None
     log, moved = trial.log, []
     for before, entry in list(zip([None, *log], log))[skip:]:
@@ -331,8 +294,6 @@ def drag(trial, skip=0):
             moved.append(float(census.distance(now, was)) / trial.settings["delta"])
     return Drag(sum(x >= 1 for x in moved), len(moved))
 
-
-# What the reports share
 
 STOPS = {"confident": "confident in a favorite with good grades", "budget": "the judge's budget is spent",
          "simulation budget": "the simulation budget is spent", "judged": "the judge has chosen among all labels"}

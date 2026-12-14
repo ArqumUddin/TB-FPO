@@ -8,11 +8,11 @@ import jax.numpy as jnp
 
 
 class Push(typing.NamedTuple):
-    """A sudden change of one root speed, repeated through the episode."""
+    """A sudden change of one root speed: which entry of qvel, by how many m/s, and every how many control steps."""
 
-    dof: int  # index into qvel
-    speed: float  # m/s
-    every: int  # control steps
+    dof: int
+    speed: float
+    every: int
 
     def apply(self, data, step):
         due = (step > 0) & (step % self.every == 0)
@@ -22,8 +22,6 @@ class Push(typing.NamedTuple):
 def with_friction(env, scale):
     """The same task with every sliding friction coefficient multiplied."""
     model, env = env.mjx_model, copy.copy(env)
-    # Some robots set the friction of foot and floor on the pair, which overrides
-    # what the two geoms say. A pair has one coefficient per sliding direction.
     env._mjx_model = model.tree_replace({
         "geom_friction": model.geom_friction.at[:, 0].multiply(scale),
         "pair_friction": model.pair_friction.at[:, :2].multiply(scale)})
@@ -31,11 +29,7 @@ def with_friction(env, scale):
 
 
 def rollout(env, act, key, num_envs, length, push=None, record=lambda data: ()):
-    """Whole episodes for `act(obs, key)`, which gives a batch of actions.
-
-    Returns per step, time first: the reward, whether the episode was still running,
-    and what `record` took from each robot's physics state.
-    """
+    """Whole episodes for `act(obs, key)`, which gives a batch of actions."""
     key_reset, key_act = jax.random.split(key)
     state = jax.vmap(env.reset)(jax.random.split(key_reset, num_envs))
 
@@ -44,7 +38,6 @@ def rollout(env, act, key, num_envs, length, push=None, record=lambda data: ()):
         if push:
             state = state.replace(data=push.apply(state.data, index))
         state = jax.vmap(env.step)(state, act(state.obs, key))
-        # The step that ends an episode still counts.
         return (state, alive * (1 - state.done)), (state.reward, alive, jax.vmap(record)(state.data))
 
     steps = (jnp.arange(length), jax.random.split(key_act, length))

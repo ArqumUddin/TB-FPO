@@ -1,20 +1,13 @@
-# Phase 1: Gaussian PPO and FPO++ on every task and reward rung.
-#
-# PPO uses the settings Playground ships for the same kind of task. FPO++ uses the
-# settings chosen in fpopp_check.yaml, with the discount and reward scale of the PPO
-# settings beside it. Both learners are scored without exploration noise and see the
-# same observations.
 seeds: [0, 1, 2, 3, 4]
 evaluation: {num_envs: 128, friction: 0.5}
 
-# Folders under runs/ that hold the comparison of FPO++ with FPO, shown in the report.
 learner_check: {fpo: fpo_check, equal: fpopp_check, longer: fpopp_check_long, published: 759.3}
 
-x-ppo-control: &ppo_control  # Playground's dm_control settings
+x-ppo-control: &ppo_control
   num_timesteps: 60000000
   num_evals: 20
   num_eval_envs: 128
-  deterministic_eval: true  # Brax scores the noisy policy unless told
+  deterministic_eval: true
   episode_length: 1000
   normalize_observations: true
   reward_scaling: 10.0
@@ -29,7 +22,7 @@ x-ppo-control: &ppo_control  # Playground's dm_control settings
   policy_hidden: [32, 32, 32, 32]
   value_hidden: [256, 256, 256, 256, 256]
 
-x-ppo-arm: &ppo_arm  # Playground's settings for its arm (PandaPickCube)
+x-ppo-arm: &ppo_arm
   <<: *ppo_control
   episode_length: 100
   reward_scaling: 1.0
@@ -56,7 +49,7 @@ x-fpopp: &fpopp
   batch_size: 1024
   num_minibatches: 8
   num_updates: 16
-  num_timesteps: 180000000  # three times PPO's, see fpopp_check_long.yaml
+  num_timesteps: 180000000
   num_evals: 20
   num_eval_envs: 128
   episode_length: 1000
@@ -70,14 +63,14 @@ x-fpopp-arm: &fpopp_arm
 tasks:
   walker:
     rungs: [1, 2, 3]
-    push: {dof: 1, speed: -1.0, every: 200}  # backward
+    push: {dof: 1, speed: -1.0, every: 200}
     learners: {ppo: *ppo_control, fpopp: *fpopp}
   quadruped:
     rungs: [1, 2, 3]
-    vary_command: true  # in training only, see docs/TASKS.md
-    push: {dof: 1, speed: 1.0, every: 200}  # sideways
+    vary_command: true
+    push: {dof: 1, speed: 1.0, every: 200}
     learners:
-      ppo:  # Playground's settings for Spot
+      ppo:
         <<: *ppo_control
         num_timesteps: 100000000
         reward_scaling: 1.0
@@ -91,11 +84,6 @@ tasks:
         policy_hidden: [128, 128, 128, 128]
         policy_obs: state
         critic_obs: state
-      # The network sizes are those that the FPO++ authors use for Spot, and so is the discount.
-      # Their 64 flow steps, 32 pairs and 32 updates are cut to 16, 8 and 16, as a run would take
-      # too long. Chosen on rung 3 with seed 0 from four trials (runs/spot_pilot_*), by the return
-      # without noise: the walker's network sizes gave 1 after 100M steps and 24 after 300M, these
-      # gave 4 after 100M with PPO's discount of 0.97 and 49 after 300M with 0.99. PPO gets 52.
       fpopp:
         <<: *fpopp
         flow: {hidden: [256, 256, 256], activation: elu, output_scale: 1.0, flow_steps: 16}
@@ -103,7 +91,7 @@ tasks:
         value_coef: 0.5
         reward_scaling: 1.0
         discount: 0.99
-        num_timesteps: 300000000  # three times PPO's, as on the other tasks
+        num_timesteps: 300000000
         num_evals: 31
         policy_obs: state
         critic_obs: state

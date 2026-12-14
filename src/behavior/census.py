@@ -20,24 +20,24 @@ def distance(z, other):
 
 def group(z, delta):
     """One number per row of z, the same for rows that are one behavior: no more than delta apart."""
-    if len(z) < 2:  # too few for a linkage
+    if len(z) < 2:
         return np.ones(len(z), int)
-    points = z / np.sqrt(z.shape[1])  # plain distance is now D
-    # Average linkage. Single linkage would follow a chain of small steps and join
-    # behaviors that are far apart.
+    points = z / np.sqrt(z.shape[1])
     return fcluster(linkage(points, "average"), delta, "distance")
 
 
 class Cluster(typing.NamedTuple):
-    members: list  # indices of policies
-    share: float  # of all seeds
+    """Policies with one behavior: their indices, and their share of all seeds."""
+    members: list
+    share: float
     mean_return: float
     z: np.ndarray
 
 
 class Census(typing.NamedTuple):
-    clusters: list  # largest first
-    mixed_share: float  # seeds whose policy has no single behavior
+    """The behaviors, largest first, and the share of seeds without a single one."""
+    clusters: list
+    mixed_share: float
     tie: bool
 
 
@@ -79,12 +79,7 @@ def _routes(rows):
 
 
 def report(title, rows, delta, tolerance, whole_delta=None, without_side_delta=None):
-    """The census of one task and rung as a table, with one row per behavior.
-
-    The policies of all learners are grouped together, so that a behavior has the same
-    letter for each of them. The other two deltas give, in a line each, what the earlier ways
-    to measure a behavior would have found.
-    """
+    """The census of one task and rung as a table, with one row per behavior."""
     _check_same_quantities(title, rows)
     z, returns, spread = (np.array([r[k] for r in rows]) for k in ("z", "return", "spread"))
     result = count(z, returns, spread, delta, tolerance)
@@ -118,8 +113,6 @@ def report(title, rows, delta, tolerance, whole_delta=None, without_side_delta=N
     mixed = [i for i in range(len(rows)) if i not in grouped]
     names = [string.ascii_uppercase[i] if i < 26 else f"#{i + 1}" for i in range(len(result.clusters))]
     verdict = f"Tie: **{'yes' if result.tie else 'no'}**"
-    # Policies that all get stuck in the same trap also earn the same. The choice
-    # between them is of no interest.
     if all(r.get("solved", 1) < 0.5 for r in rows):
         verdict = "Tie: **no**, no behavior solves the task"
     lines = [f"### {title}", "", verdict, "",

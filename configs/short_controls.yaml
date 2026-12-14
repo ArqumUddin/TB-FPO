@@ -1,14 +1,10 @@
-# The short plan (docs/FULL_PLAN.md): 30 runs, at most 20 hours.
 based_on: controls.yaml
 rounds: short_rounds.yaml
 leave_out: [groups.controls, groups.judge, groups.generators, groups.radius, groups.unacceptable,
             groups.method.tasks.push_t, groups.method.tasks.xarm_reach, groups.method.tasks.quadruped]
 groups:
   method:
-    # The method, and one control for each half of the idea: does the push find the behaviors, and does the judge
-    # choose among them?
     arms: [TB-FPO, no push, coin]
-    # By their 95% intervals, five runs tell 5 of 5 from 0 of 5, and hardly anything closer than that.
     tasks:
       point_mass: {seeds: 5}
       walker: {seeds: 5, rungs: [1]}

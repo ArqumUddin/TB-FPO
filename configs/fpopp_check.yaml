@@ -1,14 +1,3 @@
-# Checks our FPO++ against FPO's published average on ten Playground tasks:
-# 759.3 +- 45.3 (arXiv:2507.21053, Table 1). No FPO++ result on Playground has been
-# published. The simulator budget, networks, discounts and reward scale are the FPO
-# authors' for that table. The objective, its limits, the learning rate and starting
-# robots at random points of the episode are the FPO++ authors'.
-#
-# The number of steps per round is ours, 245,760. FPO's 983,040 allow only 61 rounds,
-# and FPO++ limits how far the policy moves in each. The FPO++ authors' 98,304 never
-# learned CartpoleBalance. Five combinations of round size and learning rate were
-# compared on CartpoleBalance, CheetahRun, BallInCup and FingerSpin with one seed, and
-# this one had the best average.
 tasks: [BallInCup, CartpoleBalance, CheetahRun, FingerSpin, FingerTurnEasy,
         FingerTurnHard, FishSwim, PointMass, ReacherEasy, ReacherHard]
 seeds: [0, 1, 2, 3, 4]

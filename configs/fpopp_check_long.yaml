@@ -1,7 +1,3 @@
-# Is FPO++ slower than FPO, or does it stop short of it? With FPO's budget of 60M steps
-# (fpopp_check.yaml) it averaged 675 against the published 759, and was still improving
-# on these six tasks. Here they get three times the steps. Nothing else is changed, and
-# the curve is sampled at the same spacing so that it can be read at 60M as well.
 tasks: [BallInCup, CheetahRun, FingerSpin, FingerTurnEasy, FingerTurnHard, FishSwim]
 seeds: [0, 1, 2, 3, 4]
 impl: warp

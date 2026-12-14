@@ -37,8 +37,6 @@ def train(env, settings, seed, progress=lambda point: None, eval_env=None):
 
 def policy(env, settings, params):
     """The trained policy without its exploration noise."""
-    # Brax skips normalization unless told, and a policy trained on normalized
-    # observations is useless without it.
     normalize = running_statistics.normalize if settings.get("normalize_observations") else lambda x, _: x
     network = _factory(settings)(env.observation_size, env.action_size, preprocess_observations_fn=normalize)
     act = networks.make_inference_fn(network)(params, deterministic=True)

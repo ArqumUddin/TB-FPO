@@ -1,8 +1,4 @@
-"""The flow policy: how it turns noise into an action, and how well it fits one.
-
-Flow time tau runs from 0 (noise) to 1 (action), as in Section 3.3 of the proposal.
-The FPO++ authors' code runs it the other way, with t = 1 - tau.
-"""
+"""The flow policy: how it turns noise into an action, and how well it fits one."""
 
 import dataclasses
 
@@ -44,9 +40,6 @@ def _embed(t, dim):
 
 def velocity(params, settings, obs, a, tau):
     """v(a, tau; s), the direction in which a partly formed action moves."""
-    # The network itself keeps the authors' convention: it sees the remaining
-    # noise level and predicts noise minus action. Released weights and loss
-    # values then carry over unchanged, and only the sign is flipped here.
     inputs = jnp.concatenate([obs, _embed(1.0 - tau, settings.embed_dim), a], axis=-1)
     return -settings.output_scale * mlp(params, settings.activation, inputs)
 
@@ -63,16 +56,9 @@ def integrate(params, settings, obs, noise):
 
 
 def matching_loss(params, settings, obs, action, tau, noise):
-    """The fit of the policy to each action, one value per stored pair.
-
-    obs (..., O) and action (..., A) hold one row per action. tau (..., N) and
-    noise (..., N, A) hold its N stored pairs. Returns (..., N).
-    """
+    """The fit of the policy to each action, one value per stored pair (..., N) of `tau` and `noise`."""
     action = jnp.broadcast_to(action[..., None, :], noise.shape)
     obs = jnp.broadcast_to(obs[..., None, :], (*tau.shape, obs.shape[-1]))
     a = tau[..., None] * action + (1.0 - tau[..., None]) * noise
     error = velocity(params, settings, obs, a, tau) - (action - noise)
-    # The proposal writes the plain sum of squares. The authors divide it by the
-    # square root of the action size, which keeps one clip range usable across
-    # robots. Their scale is kept because the clip value comes from them too.
     return jnp.sum(error**2, axis=-1) / action.shape[-1] ** 0.5

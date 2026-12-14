@@ -1,8 +1,4 @@
-"""The sweep that sets the push: what every setting did, and which one the rule chooses.
-
-The rule stands under `choice` in configs/push_sweep.yaml and was written down before any run. It goes by returns and
-places alone. These runs have no judge, and the hidden utility is not measured in them.
-"""
+"""The sweep that sets the push: what every setting did, and which one the rule chooses."""
 
 import math
 import typing
@@ -60,7 +56,7 @@ setting that was run on every task can be taken, as one has to do for all of the
 
 
 class Rule(typing.NamedTuple):
-    """`choice` in the config, which says what each number is for."""
+    """`choice` in the config. docs/DECISIONS.md says what each number is for."""
     left_out: float
     found: float
     dragged: float
@@ -94,27 +90,24 @@ def family(study, arm):
     return None if not rule["push"] else "noise" if rule["noise"] == "scheduled" else "push"
 
 
-# What the runs did
-
-
 class Row(typing.NamedTuple):
-    """One setting on one task and rung, over the rounds that count. All but `lacking` is about finished runs."""
-    lacking: tuple  # jobs without an end
+    """One setting on one task and rung. Distances are in delta, `price` in epsilon, `given_up` in allowances."""
+    lacking: tuple
     runs: int
     rounds: int
-    placed: int  # challengers whose place was known when exploring ended, one per round and label
-    away: int  # those at least delta from the favorite
-    back: int  # and those of them that tied at the end of the round, as another behavior
-    runs_away: int  # runs in which one was ever away
-    found: int  # rounds with at least one that was away and came back
-    distance: float | None  # the median, in units of delta
+    placed: int
+    away: int
+    back: int
+    runs_away: int
+    found: int
+    distance: float | None
     farthest: float | None
     behaviors: float | None
     vendi: float | None
-    given_up: float | None  # as a share of the allowance
-    price: float | None  # the same in units of epsilon
-    left: int  # rounds in which the favorite left its place
-    followed: int  # of so many for which that is known
+    given_up: float | None
+    price: float | None
+    left: int
+    followed: int
 
     @property
     def missing(self):
@@ -127,7 +120,6 @@ def _challengers(entry, delta):
     distance = gate.gaps(np.array(landed["z"]), np.array(landed["spread"]), favorite) / delta
     for k, D in enumerate(distance):
         if k != favorite and math.isfinite(D):
-            # `held` is the method's own list of labels that have one behavior and earn as much as the best.
             yield float(D), bool(D >= 1 and k in entry["held"] and delta <= entry["D"][k] < math.inf)
 
 
@@ -139,7 +131,7 @@ def _row(jobs, found, left_out):
     skip = [math.ceil(left_out * len(t.log)) for t in done]
     logs = [t.log[n:] for t, n in zip(done, skip)]
     s, entries = done[0].settings, [e for log in logs for e in log]
-    each = [[list(_challengers(e, s["delta"])) for e in log] for log in logs]  # per run and round
+    each = [[list(_challengers(e, s["delta"])) for e in log] for log in logs]
     placed = [c for run in each for a_round in run for c in a_round]
     drags = [trials.drag(t, n) for t, n in zip(done, skip)]
     given_up = ladder.given_up(done[0]._replace(log=entries))
@@ -149,7 +141,6 @@ def _row(jobs, found, left_out):
         sum(any(back for _, back in a_round) for run in each for a_round in run),
         float(np.median([D for D, _ in placed])) if placed else None, max((D for D, _ in placed), default=None),
         float(np.mean([e["behaviors"] for e in entries])), float(np.mean([e["vendi"] for e in entries])), given_up,
-        # Without a judge the search stays wide open, so every round has the same allowance.
         None if given_up is None else given_up * ladder.allowance(entries[0], s) / s["epsilon"],
         sum(d.left for d in drags), sum(d.rounds for d in drags))
 
@@ -162,11 +153,8 @@ def rows(study, found):
     return {key: _row(mine, [by_job[job] for job in mine if job in by_job], left_out) for key, mine in jobs.items()}
 
 
-# The choice
-
-
 def _at_most(a, b):
-    return round(a - b, 9) <= 0  # 0.4 - 0.3 is more than 0.1 on a computer
+    return round(a - b, 9) <= 0
 
 
 def passes(row, without, limits):
@@ -177,13 +165,12 @@ def passes(row, without, limits):
         return False
     if without.missing:
         return None
-    # A favorite without a behavior is in no place, so nobody knows that it stayed there.
     share = lambda r, unknown: r.left / r.followed if r.followed else unknown
     return _at_most(share(row, 1.0) - share(without, 0.0), limits.dragged)
 
 
 class Choice(typing.NamedTuple):
-    name: str | None  # None as long as nothing can be taken
+    name: str | None
     text: str
 
 
@@ -197,9 +184,7 @@ def _numbers(study, arm):
 def _best(arms, results, cells, limits):
     held = {arm: min(results[cell, arm].behaviors for cell in cells) for arm in arms}
     as_many = [arm for arm in arms if _at_most(max(held.values()) - held[arm], limits.equal)]
-    # Not known if the returns of all that landed were no numbers. That is no reason to call it cheap.
     price = lambda row: math.inf if row.price is None else round(row.price, 9)
-    # Of equals, min takes the first.
     return min(as_many, key=lambda arm: max(price(results[cell, arm]) for cell in cells))
 
 
@@ -214,7 +199,6 @@ def choose(study, results, kind):
                   for cell in cells if arm in arms[cell]] for arm in everybody}
     candidates = [arm for arm in everybody if all(arm in arms[cell] for cell in cells)]
     passed = [arm for arm in candidates if all(said[arm])]
-    # One that has failed on one task is out, whatever its missing runs on another one would say.
     undecided = [arm for arm in candidates if False not in said[arm] and None in said[arm]]
     elsewhere = [f"`{arm}`" for arm in everybody if arm not in candidates and all(said[arm])]
     aside = (f" Not every task has {' and '.join(elsewhere)}, which passed where it was run. It cannot be taken before "
@@ -237,9 +221,6 @@ def choose(study, results, kind):
     others = [f"`{arm}`" for arm in passed if arm != best]
     beaten = f" Also passed: {', '.join(others)}." if others else " No other setting passed."
     return Choice(best, f"**`{best}` is taken.** {put}{beaten}{aside}")
-
-
-# The report
 
 
 def table(study, results, cell):
@@ -272,7 +253,6 @@ def _whether_anybody_left(study, results):
 
 
 def report(study, found):
-    """The text of the report. The rule and what it chose stand at its end."""
     limits, results = rule(study), rows(study, found)
     choices = {kind: choose(study, results, kind).text for kind in FAMILIES}
     seeds = max(row.runs + row.missing for row in results.values())

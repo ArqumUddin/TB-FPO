@@ -1,11 +1,4 @@
-"""Reads a config, which can be another one with a few changes.
-
-    based_on: labels.yaml            # in the same folder
-    leave_out: [tasks.push_t]        # what it does not take over
-    tasks: {walker: [1]}             # what it has instead
-
-So a smaller plan says in a few lines how it differs from the full one, and the two cannot drift apart.
-"""
+"""Reads a config, which can be another one (`based_on`) less some of it (`leave_out`) and with changes."""
 
 import yaml
 
@@ -29,7 +22,6 @@ def read(path):
         return config
     whose, left_out = config.pop("based_on"), config.pop("leave_out", [])
     base = read(path.parent / whose)
-    # A misspelled name would otherwise change nothing, and nobody would notice.
     if unknown := config.keys() - base.keys():
         raise ValueError(f"{path.name} changes {', '.join(sorted(unknown))}, which {whose} does not have")
     for name in left_out:

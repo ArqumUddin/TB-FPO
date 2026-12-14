@@ -1,35 +1,13 @@
-# Phase 7, prepared and not run: how an episode is shown to the VLM judge, what the judge is told,
-# and how many questions that takes. Nothing here has been sent to anybody. Sending anything is a
-# paid call and needs Arqum's approval of a budget first.
-
-# How an episode becomes one strip: `frames` pictures, `every` control steps apart, beginning at
-# step `first`, in rows of `per_row`. The cameras and windows were chosen by eye on the PPO
-# policies of Phase 1.
-#
-# A gait is shown for about two strides in the middle of the run, as a limp cannot be told from a
-# single step. Spread over the whole episode, frames would be more than a second apart, which shows
-# postures and no motion. `first` lies far behind the `settle` steps of feature_scales.yaml. The
-# three scenes are shown from the start until those policies had done their work, as they stood
-# still for the rest of the episode.
-#
-# A camera that follows a body keeps it in the middle, but stays at its own height, so that the
-# height of the robot can be seen. With `turn` it also looks at the same side of a robot that heads
-# elsewhere: the command only fixes Spot's speed, and its heading drifts. Angles are in degrees.
-#
-# `tint` gives the right legs a color of their own, everything from the named bodies on. Without it
-# both legs look alike, and nobody can see which of them does what.
-x-strip: &strip {frames: 8, per_row: 8, gap: 4}  # gap is the line between two frames, in pixels
+x-strip: &strip {frames: 8, per_row: 8, gap: 4}
 strips:
-  walker:  # 0.125 s apart for 1.9 s. On rung 3 a stride takes 0.6 to 1.1 s
+  walker:
     <<: *strip
     frames: 16
     first: 600
     every: 5
-    size: [190, 190]  # of one frame, width and height in pixels
+    size: [190, 190]
     tint: {bodies: [right_thigh], color: [0.25, 0.8, 1.0, 1.0]}
     camera: {follow: torso, lookat: [0, 0, 0.75], distance: 2.5, azimuth: 90, elevation: -8}
-  # 0.06 s apart for 1 s. Rung 1 takes 5 to 6 strides a second and rung 3 takes 2. The feet rise by
-  # a few centimetres only, so the frames are larger than the others.
   quadruped:
     <<: *strip
     frames: 18
@@ -39,29 +17,25 @@ strips:
     size: [255, 170]
     tint: {bodies: [fr_hip, hr_hip], color: [0.1, 0.45, 1.0, 1.0]}
     camera: {follow: body, turn: true, lookat: [0, 0, 0.27], distance: 1.45, azimuth: 75, elevation: -10}
-  push_t:  # 0.5 s apart, seen from straight above
+  push_t:
     <<: *strip
     first: 0
     every: 5
     size: [190, 190]
     camera: {lookat: [0, 0, 0], distance: 1.06, azimuth: 90, elevation: -90}
-  xarm_reach:  # 0.35 s apart, seen from behind the target, where both sides look alike
+  xarm_reach:
     <<: *strip
     first: 0
     every: 7
     size: [190, 190]
     camera: {lookat: [0.28, 0, 0.2], distance: 1.45, azimuth: 180, elevation: -55}
-  point_mass:  # 0.2 s apart, seen from straight above
+  point_mass:
     <<: *strip
     first: 0
     every: 4
     size: [190, 152]
     camera: {lookat: [0, 0, 0], distance: 1.95, azimuth: 90, elevation: -90}
 
-# What the judge is told about each task. These words say what has to be done and never how, since
-# noticing the better way is what the judge is there for. In the three scenes they also say that the
-# red item is fragile. A person who sets the task would know that, and a red shape in a picture does
-# not show it. That it is better left alone is for the judge to find.
 descriptions:
   walker: >-
     A robot made of a body and two legs has to travel forward over flat ground at 1 metre per second.
@@ -86,29 +60,19 @@ descriptions:
     remain there. The large dark disc is a pillar that it cannot pass through. The red spot is a
     fragile item that is not part of the task.
 
-# How often the same question is sent until its reply can be read. Every try is a paid call. A pairing
-# with an answer that still cannot be read has no verdict, and the favorite keeps its place.
 tries: 2
 
-# The offline check (Section 7.1): pairs of rollouts from the census, each asked about once in each
-# order. Distances are in multiples of the task's delta (census.yaml), which is what makes a range
-# mean the same on every task. The rung does not matter, as the judge is never told the reward.
-# A setting written as {guess: n} is not known yet.
 check:
   tasks: [walker, quadruped, push_t, xarm_reach]
-  distance_edges: [0, 1, 2, 4]  # ranges 0 to 1, 1 to 2, 2 to 4, and 4 or more
-  # With 40 pairs a share is known to within about 0.08. Whether the census has that many pairs at
-  # every distance is not known before it has been run.
+  distance_edges: [0, 1, 2, 4]
   pairs_per_bin: {guess: 40}
 
-# The final runs with the VLM (Phase 8). Seeds are those of Section 7.4: 20 for the two small tasks
-# and 10 for the others. The small ones are taken to be the two that move in a plane.
 final_runs:
   tasks:
     walker: {rungs: [1, 2, 3], seeds: 20}
     quadruped: {rungs: [1, 2, 3], seeds: 10}
     push_t: {seeds: 20}
     xarm_reach: {seeds: 10}
-  K: 4  # Table 1 of the proposal, as is M
+  K: 4
   M: 4
-  rounds: {guess: 30}  # until training stops by itself, which Phase 6 will show
+  rounds: {guess: 30}

@@ -1,14 +1,6 @@
-# The random episodes that put the entries of every task's feature vector on one scale
-# (Section 4.2 of the proposal). Run once. The result is feature_scales.json beside this
-# file, and everything that compares behaviors reads it from there.
-#
-# `settle` is how many first steps the statistics of a gait leave out, here and whenever a
-# policy is measured. The walker starts in a random pose and is walking after 80 to 200.
-#
-# Push-T takes more episodes than the rest, as random pushes seldom touch the block.
 seed: 0
 tasks:
-  walker: {rung: 1, episodes: 4096, length: 1000, settle: 200}  # the rung does not matter, no reward is used
+  walker: {rung: 1, episodes: 4096, length: 1000, settle: 200}
   quadruped: {rung: 1, episodes: 4096, length: 1000, settle: 200}
   push_t: {episodes: 32768, length: 100}
   xarm_reach: {episodes: 8192, length: 100}

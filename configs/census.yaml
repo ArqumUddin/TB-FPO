@@ -1,44 +1,24 @@
-# The census of ties: which behaviors chance alone ends in (Section 7.1 of the proposal).
-policies: learners.yaml  # trained with exactly these settings, only with more seeds
+policies: learners.yaml
 seeds: 20
-# Fewer than the 20 that the proposal asks for, which the owner agreed to on 2026-12-14, before any of these runs was
-# compared. One run takes 2.7 hours with another one beside it, so the other ten on three rungs are 80 hours of runs.
-# The price: a behavior that one run in ten ends in is missed by 35% of all sets of ten, and by 12% of sets of twenty.
 fewer_seeds: {quadruped: {fpopp: 10}}
-start_seed: 2000000  # every policy is measured from the same start states, none from training
+start_seed: 2000000
 
-# The two thresholds, fixed on 2026-12-13 before any policy was compared. The rule behind
-# delta has not changed since. Its numbers for the two robots were worked out again the
-# same day, when a trial on 45 PPO policies showed that the first steps of an episode had
-# to be left out (`settle` in feature_scales.yaml) and the units changed with that. They were
-# worked out a third time that day, after the owner had seen walkers that limp: the feature
-# got an entry for which foot leads, and the reference motions of both robots got a limp.
-tolerance: 0.03  # epsilon, as a share of the top return
-# The smallest distance that counts as a change of behavior: half the distance of the two
-# closest reference motions of the task (src/behavior/references.py), in the units of
-# feature_scales.json. A policy whose spread is above half of it has no single behavior.
+tolerance: 0.03
 delta: {walker: 1.00, quadruped: 4.85, push_t: 2.19, xarm_reach: 0.562, point_mass: 0.832}
 
-# The measurement as it was before the entry for which foot leads and the limp among the
-# reference motions. Reported beside the other, because both were added in the knowledge that
-# some policies limp. The units are those of feature_scales.json, without the new entries.
 without_side:
   delta: {walker: 1.66, quadruped: 9.57}
 
-# The measurement as it was before the first steps were left out, which is also without the
-# entry for which foot leads. Reported beside the other, because the change was made after a
-# trial had been seen.
 whole_episode:
   scales: feature_scales_whole_episode.json
   delta: {walker: 1.73, quadruped: 10.7}
 
-# How every final policy is measured. The push is that of learners.yaml, given once.
 episodes: 64
-friction: 0.5  # times the normal one, as in learners.yaml
-payload: 0.2  # extra weight on the torso, as a share of the robot's mass
-reached: 0.05  # m from the target at the end, to count the arm's task or the point mass's as solved
-stride: 1.2  # s, sure to hold one whole stride: foot lift is the highest point in each such stretch
+friction: 0.5
+payload: 0.2
+reached: 0.05
+stride: 1.2
 recovery:
   push_step: 400
-  within: 2.0  # s, to be back at 80% of the old speed
-  averaged_over: 0.5  # s, about one stride
+  within: 2.0
+  averaged_over: 0.5

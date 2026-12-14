@@ -1,7 +1,4 @@
-"""Trains one learner on the ten tasks of FPO's Table 1 and averages the result.
-
-Finished runs are skipped, so an interrupted check continues where it stopped.
-"""
+"""Trains one learner on the ten tasks of FPO's Table 1 and averages the result."""
 
 import json
 import statistics
@@ -18,7 +15,7 @@ from src.learners import fpopp
 from src.method import rounds
 from src.tasks import envs
 
-PUBLISHED = 759.3  # FPO, arXiv:2507.21053, Table 1
+PUBLISHED = 759.3
 
 
 def run_one(config_path, task, seed):
@@ -31,7 +28,6 @@ def run_one(config_path, task, seed):
                              progress=lambda point: print(task, seed, point, flush=True))
     hit = result.curve[convergence_index([p["return"] for p in result.curve])]
     rounds.save(run_dir / "params.pkl", jax.device_get((result.params, result.normalizer)))
-    # Written last: its presence is what marks the run as finished.
     (run_dir / "result.json").write_text(json.dumps({
         "task": task, "seed": seed, "curve": result.curve, "final_return": result.curve[-1]["return"],
         "converged_steps": hit["steps"], "converged_seconds": hit["seconds"],
@@ -59,7 +55,6 @@ def summarize(config, done):
 def run_missing(config_path):
     """Every run gets its own process, which is what makes its peak memory its own."""
     config, done = configs.read(config_path), finished(config_path.stem)
-    # Seed by seed, so a partial check already covers every task.
     for seed in config["seeds"]:
         for task in config["tasks"]:
             if (task, seed) not in done:

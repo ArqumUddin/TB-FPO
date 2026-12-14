@@ -33,8 +33,7 @@ def is_measured(run_dir, task, whole, size):
 
 
 def measure_missing(config, plan, directory, scales, settle, whole_scales):
-    """Writes measure.json next to every finished policy that has none, or one from before
-    something was added to the measurement."""
+    """Writes measure.json next to every finished policy that has none, or one that lacks a quantity."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
         counts = job.seed < census.seeds(config, job.task, job.learner)

@@ -1,13 +1,9 @@
-# Phase 3: labels without the push. K labels train in one network, nothing keeps them apart and nobody
-# is asked. The control for Phase 4 (Section 7.4 of the proposal, "no push").
-rounds: rounds.yaml  # every number that is not changed below
+rounds: rounds.yaml
 
-seeds: [0, 1, 2]  # enough to see whether labels end up alike, and too few for a share of seeds
+seeds: [0, 1, 2]
 
-# Every task and rung of Phase 1. The script trains nothing at all before each of them has its
-# reference return in rounds.yaml. `--task` limits it to one.
 tasks:
-  point_mass: null  # no rungs
+  point_mass: null
   walker: [1, 2, 3]
   push_t: null
   xarm_reach: null
@@ -17,15 +13,8 @@ arms:
   labels: {push: false, judge: false}
 
 changes:
-  # As much training as the plain learner gets: ten rounds of a tenth, and a little for the measurements.
   simulation_budget: 1.1
-  # No closing stage. Without grades no favorite is ever acceptable, so it would be set aside and not used.
-  # rounds.py makes one iteration of it.
   I_final: 0
   rule:
-    # Equal shares in every round, which is 1 / K. Confidence is part of Phase 5. Here it would give most
-    # robots to one label and leave the others behind.
     w_max: 0.25
-    # Nobody is recycled, as there are never as many rounds. It is part of Phase 5 too, and it copies the
-    # favorite's label over another one, which alone would make labels alike.
     n_reset: 1000

@@ -104,10 +104,7 @@ def overview(study, found):
 
 
 def of_study(study):
-    """The report that a study's config asks for.
-
-    Raises if something is wrong with what only the report reads, which should not turn up after the runs.
-    """
+    """The report that a study's config asks for. Raises if something is wrong with what only the report reads."""
     if "choice" in study.config:
         push_sweep.rule(study)
         return push_sweep.report
@@ -123,7 +120,6 @@ def write(config_path, folder=REPO / "reports"):
     elif "policies" in config:
         text = tie_census.report(config_path)
     else:
-        # Written by hand, and kept apart so that the tables can be made again.
         findings = path.with_name(f"{path.stem}_findings.md")
         text = experiment.report(config, experiment.finished(REPO / "runs" / config_path.stem),
                                  findings.read_text() if findings.exists() else "")

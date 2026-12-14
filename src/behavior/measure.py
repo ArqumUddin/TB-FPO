@@ -11,7 +11,6 @@ from src.tasks import scenes
 
 ROBOTS = ("walker", "quadruped")
 
-# What `measurer` gives for every task, for the robots and for the scenes.
 _ALWAYS = {"return", "z", "spread"}
 _ROBOT = {"energy_per_distance", "recovery", "friction_return", "payload_return", "duty_gap", "lift_gap",
           "lift_gap_share", "lead_gap", "limp", "torso_height", "torso_tilt", "without_side"}
@@ -40,7 +39,6 @@ def _solved(name, env, reached):
 def feet(name, env):
     """What a limp is measured from, per pair of feet and with the right one first."""
     record, pairs = features.TASKS[name][0](env), jnp.array(features.PAIRS[name])
-    # Spot's feet are measured at the middle of a ball, the walker's at their lowest point.
     ground = 0.0 if name == "walker" else env.mj_model.geom("FR").size[0]
 
     def measure(data):
@@ -52,24 +50,12 @@ def feet(name, env):
 def posture(height, tilt, alive, settle):
     """Mean torso height (m) and tilt (degrees) over the steps that a limp is measured on."""
     alive = alive[settle:]
-    mean = lambda x: float((x[settle:] * alive).sum() / alive.sum())  # nan without any step
+    mean = lambda x: float((x[settle:] * alive).sum() / alive.sum())
     return {"torso_height": mean(height), "torso_tilt": float(np.degrees(mean(tilt)))}
 
 
 def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, whole_scale=None):
-    """Compiles the measurements of one task once. Returns `measure(params, key, needed=None)`.
-
-    `make_act(env, params)` gives the policy for a task, also for one whose robot was
-    changed. Taking the parameters as an input is what lets hundreds of policies share
-    one compiled simulator.
-
-    The robots also get their behavior without the entries for which foot leads, which
-    were added later. `whole_scale` gives it as it was measured at first, also without these
-    entries, with the start of every episode included and in the units of that time.
-
-    `needed` names the quantities that somebody will read. Recovery and the returns on other floors and with a payload
-    take episodes of their own, and are left out if they are not among them. Without it everything is measured.
-    """
+    """Compiles the measurements of one task once."""
     n, robot = settings["episodes"], name in ROBOTS
     record, summarize = features.TASKS[name]
     g_of = record(env)
@@ -89,8 +75,7 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
     if robot:
         r, stride = settings["recovery"], round(settings["stride"] / env.dt)
         at, window, second = r["push_step"], round(r["within"] / env.dt), round(r["averaged_over"] / env.dt)
-        # One push: the episode ends before a second one would come.
-        if window > at:  # the last step simulated is at + window - 1
+        if window > at:
             raise ValueError(f"a second push at step {2 * at} would fall inside the recovery window")
         once = push._replace(every=at)
         pushed = jax.jit(lambda params, key: evaluation.rollout(env, make_act(env, params), key, n, at + window,
@@ -107,7 +92,7 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
         result = {"return": float(returns.mean()), "z": np.asarray(z).tolist(), "spread": float(spread)}
 
         def earlier(psi, scale):
-            z, spread = features.behavior(psi[:, : len(scale)] / scale)  # what was added stands at the end
+            z, spread = features.behavior(psi[:, : len(scale)] / scale)
             return {"z": np.asarray(z).tolist(), "spread": float(spread)}
         if robot:
             result["without_side"] = earlier(psi, scale[: -len(features.PAIRS[name])])

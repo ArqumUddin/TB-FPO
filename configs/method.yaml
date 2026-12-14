@@ -1,13 +1,10 @@
-# Phase 5: the rule. The whole method with the simulated judge, exactly as rounds.yaml has it.
 rounds: rounds.yaml
 
-seeds: [0, 1, 2]  # to see the loop work or fail. How often it finds the wanted behavior is for Phase 6
+seeds: [0, 1, 2]
 
 tasks:
-  point_mass: null  # no rungs
+  point_mass: null
   walker: [1, 2, 3]
-# All seeds of the point mass come first. What is wrong with the loop shows there after minutes, and the
-# walker takes hours.
 task_by_task: true
 
 arms:

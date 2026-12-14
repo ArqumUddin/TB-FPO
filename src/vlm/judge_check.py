@@ -1,7 +1,4 @@
-"""The offline check of a judge (Section 7.1 of the proposal), and what the VLM stage would ask.
-
-The VLM is only used if it is clearly better than chance at the distances the ring will use.
-"""
+"""The offline check of a judge (Section 7.1 of the proposal), and what the VLM stage would ask."""
 
 import math
 import typing
@@ -13,24 +10,27 @@ from src.vlm import strips
 
 
 class Pair(typing.NamedTuple):
+    """Two clips, their distance in the units of the edges given to `check`, and which one a person chose."""
     first: Clip
     second: Clip
-    distance: float  # D between the two behaviors, in the same units as the edges given to `check`
-    human: int | None = None  # which clip a person chose, 0 or 1, where somebody was asked
+    distance: float
+    human: int | None = None
 
 
 class Share(typing.NamedTuple):
-    value: float  # not a number if it rests on no pair
+    """A share and what it rests on. Not a number if that is no pair."""
+    value: float
     pairs: int
 
 
 class Check(typing.NamedTuple):
-    accuracy: Share  # against the hidden utility
-    agreement: Share  # the same clip named in both orders
-    by_distance: dict  # accuracy for every range (from, to)
-    against_human: Share  # the judge's accuracy if people are right
-    human_accuracy: Share  # people's accuracy if the hidden utility is right
-    unreadable: int  # questions without a clear answer, after all tries
+    """The judge against the hidden utility and against people, and how often both orders agreed."""
+    accuracy: Share
+    agreement: Share
+    by_distance: dict
+    against_human: Share
+    human_accuracy: Share
+    unreadable: int
 
 
 def _share(values):
@@ -41,15 +41,11 @@ def _ask(judge, first, second):
     try:
         return judge.compare(first, second)
     except Unreadable:
-        return None  # counted by the caller. The judge keeps the reply
+        return None
 
 
 def check(judge, pairs, edges):
-    """Asks about every pair once in each order.
-
-    An answer is right if it names the clip of higher hidden utility. A pair's score is the
-    mean of its two answers, so a judge that always picks the first strip scores one half.
-    """
+    """Asks about every pair once in each order."""
     if any(pair.distance < edges[0] for pair in pairs):
         raise ValueError(f"a pair has a distance below the first edge, {edges[0]}")
     ranges = list(zip(edges, [*edges[1:], math.inf]))
@@ -63,9 +59,8 @@ def check(judge, pairs, edges):
         lost = (answer is None) + (swapped is None)
         unreadable += lost
         if lost:
-            # One answer alone would carry the pull of its order into every number.
             continue
-        chosen = (answer, 1 - swapped)  # in terms of the pair, whatever the order was
+        chosen = (answer, 1 - swapped)
         agree.append(chosen[0] == chosen[1])
         if human is not None:
             like_human.append(np.mean([c == human for c in chosen]))
@@ -101,7 +96,6 @@ def _number(setting):
 
 
 def _questions(comparisons, grades):
-    # A comparison shows two strips and a grade shows one.
     return {"comparisons": comparisons, "grades": grades, "calls": comparisons + grades,
             "images": 2 * comparisons + grades}
 

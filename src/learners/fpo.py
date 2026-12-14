@@ -1,9 +1,4 @@
-"""Plain FPO, which FPO++ replaces. It is here to check the trainer.
-
-FPO has published scores on Playground and FPO++ has none, so the trainer is first
-shown to reach FPO's scores with FPO's own objective. Follows
-  https://github.com/akanazawa/fpo, commit 418c255, playground/ (Apache-2.0)
-"""
+"""Plain FPO, which FPO++ replaces."""
 
 import jax
 import jax.numpy as jnp
@@ -13,8 +8,6 @@ from src.learners import flow
 
 def matching_loss(params, settings, obs, action, tau, noise):
     """The error in the noise that the policy predicts, one value per stored pair."""
-    # That error is tau times the error in the velocity. The authors average over
-    # action dimensions, where flow.matching_loss divides by a square root.
     size = action.shape[-1]
     return flow.matching_loss(params, settings, obs, action, tau, noise) * tau**2 / size**0.5
 

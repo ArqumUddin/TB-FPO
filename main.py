@@ -7,8 +7,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 CONFIGS = REPO / "configs"
-# Warp allocates GPU memory outside JAX. With JAX's default of reserving 75% of the card up front the two compete, and
-# peak memory cannot be measured. JAX reads this when it is imported, so every command imports only what it needs.
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 

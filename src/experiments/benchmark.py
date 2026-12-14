@@ -12,20 +12,13 @@ def convergence_index(returns, tolerance=0.02):
     final = returns[-1]
     band = tolerance * abs(final)
     index = len(returns) - 1
-    # Walk back from the end, so a run that reaches the band, drops out and
-    # recovers is dated from the recovery.
     while index > 0 and abs(returns[index - 1] - final) <= band:
         index -= 1
     return index
 
 
 class GpuMemory:
-    """Peak GPU memory held by this process while the block runs, in MiB.
-
-    Read from nvidia-smi and not from JAX, because Warp allocates outside JAX's
-    allocator. JAX keeps memory it has finished with, so this includes whatever
-    the process used earlier: measure a training run first, or in a new process.
-    """
+    """Peak GPU memory held by this process while the block runs, in MiB."""
 
     def __init__(self, interval=0.5):
         self.peak = 0

@@ -1,8 +1,4 @@
-"""Runs a grid of tasks, rungs, learners and seeds, and summarizes it.
-
-Every run gets its own process, so its peak memory is its own, and a grid that was
-interrupted continues with the runs that are missing.
-"""
+"""Trains the plain learners on a grid of tasks, rungs and seeds, and summarizes it."""
 
 import json
 import math
@@ -30,9 +26,10 @@ class Job(typing.NamedTuple):
 
 
 class Learner(typing.NamedTuple):
-    train: typing.Callable  # (env, settings, seed, progress, eval_env) -> curve, params
-    policy: typing.Callable  # (env, settings, params) -> act(obs, key)
-    steps_per_iteration: typing.Callable  # settings -> simulator steps
+    """`train` gives the curve and the parameters, `policy` an act(obs, key), `steps_per_iteration` simulator steps."""
+    train: typing.Callable
+    policy: typing.Callable
+    steps_per_iteration: typing.Callable
 
 
 def _train_fpopp(env, settings, seed, progress, eval_env=None):
@@ -52,7 +49,6 @@ LEARNERS = {
 def jobs(config, learner=None):
     if learner not in (None, *LEARNERS):
         raise ValueError(f"unknown learner {learner}")
-    # Seed by seed, so that a partial grid already covers every cell.
     return [Job(task, rung, name, seed) for seed in config["seeds"]
             for task, cell in config["tasks"].items()
             for rung in cell.get("rungs", [None]) for name in cell["learners"] if learner in (None, name)]
@@ -63,15 +59,11 @@ def title(task, rung):
 
 
 def disturbed(env, act_on, cell, test, length, seed):
-    """The return on held-out starts, and for the robots under a push and on another floor.
-
-    `act_on(env)` is the policy in an environment, `cell` the task in learners.yaml, and `test` its `evaluation`.
-    """
+    """The return on held-out starts, and for the robots under a push and on another floor."""
     variants = {"held_out": (env, None)}
     if cell.get("push"):
         variants["push"] = (env, evaluation.Push(**cell["push"]))
         variants["friction"] = (evaluation.with_friction(env, test["friction"]), None)
-    # The same start states for every variant and learner, and none from training.
     key, found = jax.random.PRNGKey(1_000_000 + seed), {}
     for variant, (changed, push) in variants.items():
         act = act_on(changed)
@@ -97,7 +89,6 @@ def run(name, config, job):
     rounds.save(run_dir / "params.pkl", jax.device_get(params))
     result.update(disturbed(env, lambda env: learner.policy(env, settings, params), cell, test,
                             settings["episode_length"], job.seed))
-    # Written last: its presence is what marks the run as finished.
     (run_dir / "result.json").write_text(json.dumps(result, indent=2))
 
 
@@ -112,13 +103,13 @@ def run_missing(config_path, wanted, directory):
         if job not in done:
             subprocess.run([sys.executable, str(MAIN), "train", "--config", str(config_path), "--job",
                             json.dumps(job)], check=True)
-            done = finished(directory)  # somebody else may be at work in there too
+            done = finished(directory)
 
 
 def _spread(values):
     if any(v is None for v in values):
         return None
-    if not all(map(math.isfinite, values)):  # physics that broke. statistics.stdev raises on it
+    if not all(map(math.isfinite, values)):
         return float("nan"), float("nan")
     return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else float("nan")
 
@@ -135,7 +126,7 @@ def summarize(results):
             "held_out": r["held_out"], "push": r.get("push"), "friction": r.get("friction"),
             "gpu_memory_mib": r["gpu_memory_mib"], "gpu_hours": r["curve"][-1]["seconds"] / 3600,
             "cpu_seconds": r["cpu_seconds"]})
-        if math.isfinite(final):  # or every learner's distance would not be a number either
+        if math.isfinite(final):
             best[job[:2]] = max(final, best.get(job[:2], float("-inf")))
     rows = {}
     for cell, runs in cells.items():

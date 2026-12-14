@@ -1,8 +1,4 @@
-"""The search of one finished run as a video: what every label does, beside where it is in feature space (Section 7.4).
-
-The feature space is drawn from the log alone: `plane` and `view` turn it into numbers, and `page` into a picture.
-Only `film` needs a simulator, to repeat what the policies of every round did.
-"""
+"""The search of one finished run as a video: what every label does, beside where it is in feature space."""
 
 import itertools
 import json
@@ -27,21 +23,16 @@ from src.method import rounds
 from src.tasks import tasks
 from src.vlm import strips
 
-# Pixels
-WIDTH, HEIGHT, SPLIT = 1440, 900, 800  # rollouts on the left of SPLIT, feature space on the right
+WIDTH, HEIGHT, SPLIT = 1440, 900, 800
 TOP, BOTTOM, CAPTION, GAP = 64, 84, 48, 12
-LARGEST = (640, 480)  # what MuJoCo draws without a change to the model
+LARGEST = (640, 480)
 
-# Four hues cannot all be told apart by everybody. So a label is known by its number, and the color says its part.
 FAVORITE, CHALLENGER, BAND = "#257de0", "#f47230", "#e7e2f6"
 INK, QUIET, FAINT = "#191919", "#666666", "#c9c9c9"
 
 MEANS = {"favorite": "the favorite", "rival": "rival: ties but differs", "ahead": "ahead: earns more",
          "behind": "behind: earns too little", "duplicate": "duplicate: does the same",
          "mixed": "mixed: no one behavior"}
-
-
-# The feature space in two dimensions
 
 
 def entries(task):
@@ -65,31 +56,23 @@ def entries(task):
 
 
 class Plane(typing.NamedTuple):
-    """Two directions of the feature space, the same for a whole run."""
-    center: np.ndarray  # (d,)
-    axes: np.ndarray  # (2, d), unit vectors at a right angle
-    shares: np.ndarray  # of all the variance that each direction shows
+    """Two directions of the feature space, the same for a whole run, and how much of the variance each shows."""
+    center: np.ndarray
+    axes: np.ndarray
+    shares: np.ndarray
     names: list
 
 
 def plane(log, names):
-    """The two directions in which the labels differ most, from all rounds together (a PCA).
-
-    The two single entries that vary most would be easier to name. But entries change together: they would often be the
-    heights of both feet, or the same coordinate at two instants, which is one thing seen twice. These two directions
-    keep as much of the distances as any two can, so that the labels look about as far apart as they are. Each is named
-    by its largest entries.
-    """
+    """The two directions in which the labels differ most, from all rounds together (a PCA)."""
     rows = [z for e in log for z, spread in zip(e["z"], e["spread"]) if math.isfinite(spread)]
     z = np.reshape(np.array(rows, float), (-1, len(names)))
     z = z[np.isfinite(z).all(axis=1)]
     center = z.mean(axis=0) if len(z) else np.zeros(len(names))
-    # With all of its rows, as there may be fewer labels than directions.
     _, size, axes = np.linalg.svd(np.vstack([z - center, np.zeros(len(names))]), full_matrices=True)
     size, axes = np.concatenate([size, [0, 0]])[:2], axes[:2]
     total = ((z - center) ** 2).sum()
     shares = size**2 / total if total > 0 else np.zeros(2)
-    # The sign of a direction means nothing. Its largest entry is made to grow to the right and upward.
     axes = axes * np.sign(axes[[0, 1], np.abs(axes).argmax(axis=1)])[:, None]
 
     def name(axis, share):
@@ -103,31 +86,27 @@ def plane(log, names):
 
 def project(plane, z, delta):
     """Places on the screen in units of delta. Their distance there is never more than D, and is D within the plane."""
-    # D is a mean over the entries and not a sum.
     return (np.asarray(z, float) - plane.center) @ plane.axes.T / len(plane.center) ** 0.5 / delta
 
 
-# One round, in numbers
-
-
 class Verdict(typing.NamedTuple):
-    winner: np.ndarray  # places on the screen. The order means nothing in a draw
+    winner: np.ndarray
     loser: np.ndarray
     draw: bool
-    now: bool  # given in the round that is shown
+    now: bool
 
 
 class View(typing.NamedTuple):
-    """All that is drawn of one round, with distances in units of delta."""
+    """All that is drawn of one round, distances in units of delta and returns in epsilon above the best favorite's."""
     title: str
-    event: str  # what happened, in a sentence
-    labels: list  # whose rollouts are shown
-    captions: list  # two lines for each of them
-    favorite: int  # while the round ran
-    after: int  # and from then on
-    places: np.ndarray  # (K, 2), not a number for a label without a behavior
-    returns: np.ndarray  # (K,), above the best of any favorite, in units of epsilon
-    ring: np.ndarray | None  # its center
+    event: str
+    labels: list
+    captions: list
+    favorite: int
+    after: int
+    places: np.ndarray
+    returns: np.ndarray
+    ring: np.ndarray | None
     radius: float
     targets: dict
     verdicts: list
@@ -176,8 +155,6 @@ def view(log, i, settings, plane):
     delta, e, before = settings["delta"], log[i], log[i - 1] if i else None
     places = [_places(entry, plane, delta) for entry in log[: i + 1]]
     f = e["favorite"]
-    # Around where the favorite was last measured when the round began, as that is the ring that training had.
-    # Without the push there is none, whatever its radius would be.
     ring = places[i - 1][f] if before and e.get("beta") != 0 and np.isfinite(places[i - 1][f]).all() else None
     returns = (np.array(e["J"], float) - e["J_ref"]) / settings["epsilon"]
     title = f"Round {e['round']}    confidence {e['c']:.2f}    radius {e['rho'] / delta:.1f} delta"
@@ -222,9 +199,6 @@ def limits(log, settings, plane, more=()):
     return [(c - half, c + half) for c in (low + high) / 2]
 
 
-# One round, as a picture
-
-
 def draw_space(axes, view, plane, limits):
     """The favorite, the challengers, the ring and the verdicts so far."""
     if view.ring is not None:
@@ -237,7 +211,6 @@ def draw_space(axes, view, plane, limits):
         if v.draw:
             axes.plot(*zip(v.winner, v.loser), color=color, linewidth=width, linestyle=":", zorder=above, gid="draw")
         else:
-            # Both ends stop short of the labels, which would otherwise hide the head.
             axes.annotate("", v.winner, v.loser, gid="verdict", zorder=above, arrowprops={
                 "arrowstyle": "-|>", "color": color, "linewidth": width, "mutation_scale": 16, "shrinkA": 11,
                 "shrinkB": 12})
@@ -254,15 +227,13 @@ def draw_space(axes, view, plane, limits):
                   color=FAVORITE if favorite else "white", markeredgecolor=FAVORITE if favorite else CHALLENGER)
         hidden = sum(np.linalg.norm(place - other) < near for other in shown)
         shown.append(place)
-        # A label that lies under another one has its number beside it, each one at another angle.
         angle = math.radians(35 + 50 * hidden)
         offset = (20 * math.cos(angle), 20 * math.sin(angle)) if hidden else (0, 0)
         axes.annotate(str(k), place, offset, textcoords="offset points", ha="center", va="center", gid="label",
                       zorder=7, fontsize=11, fontweight="bold", color="white" if favorite and not hidden else INK)
     axes.set(xlim=limits[0], ylim=limits[1], aspect="equal")
     for axis in (axes.xaxis, axes.yaxis):
-        axis.set_major_locator(MaxNLocator(8, integer=True))  # short numbers, which leave room for the name
-    # The share has its own line, as two names of entries can be as long as the axis.
+        axis.set_major_locator(MaxNLocator(8, integer=True))
     for write, name in zip((axes.set_xlabel, axes.set_ylabel), plane.names):
         write(name.replace(" (", "\n("), fontsize=9, color=QUIET)
     _quiet(axes)
@@ -285,7 +256,6 @@ def draw_returns(axes, view, left=-5.0, right=3.0):
         if not np.isfinite(x):
             continue
         favorite, inside = k == view.favorite, min(max(x, left + 0.15), right - 0.15)
-        # What lies outside is at the edge as an arrow, with how far out it is.
         marker = "o" if inside == x else "<" if x < left + 1 else ">"
         axes.plot(inside, k, marker=marker, markersize=10, markeredgewidth=2, zorder=3,
                   color=FAVORITE if favorite else "white", markeredgecolor=FAVORITE if favorite else CHALLENGER)
@@ -312,21 +282,20 @@ def layout(K, size):
     cell = (SPLIT - GAP) // columns, (HEIGHT - TOP - BOTTOM) // rows
     room = min(cell[0] - GAP, LARGEST[0]), min(cell[1] - CAPTION - GAP, LARGEST[1])
     scale = min(room[0] / size[0], room[1] / size[1])
-    width, height = (2 * int(scale * x / 2) for x in size)  # the video format wants even numbers
+    width, height = (2 * int(scale * x / 2) for x in size)
     margin = GAP + (cell[0] - GAP - width) // 2
     return [(margin + i % columns * cell[0], TOP + i // columns * cell[1] + CAPTION, width, height) for i in range(K)]
 
 
 def compose(view, plane, limits, boxes):
     """Everything on the page but the rollouts."""
-    # Not through pyplot, which keeps every figure and has settings that others can change.
     figure = Figure(figsize=(WIDTH / 100, HEIGHT / 100), dpi=100, facecolor="white")
     at = lambda left, top, width, height: (left / WIDTH, 1 - (top + height) / HEIGHT, width / WIDTH, height / HEIGHT)
 
     def write(x, y, text, size, color=INK, **more):
         figure.text(x / WIDTH, 1 - y / HEIGHT, text, fontsize=size, color=color, va="top", **more)
     write(2 * GAP, 18, view.title, 17, fontweight="bold")
-    write(2 * GAP, HEIGHT - BOTTOM + 14, textwrap.fill(view.event, 80), 13)  # on the side of the rollouts
+    write(2 * GAP, HEIGHT - BOTTOM + 14, textwrap.fill(view.event, 80), 13)
     for (left, top, *_), (name, numbers), k in zip(boxes, view.captions, view.labels):
         write(left, top - CAPTION + 6, name, 11.5, FAVORITE if k == view.favorite else INK, fontweight="bold")
         write(left, top - CAPTION + 26, numbers, 10.5, QUIET)
@@ -342,9 +311,6 @@ def page(view, plane, limits, boxes):
     canvas = FigureCanvasAgg(compose(view, plane, limits, boxes))
     canvas.draw()
     return np.asarray(canvas.buffer_rgba())[..., :3].copy()
-
-
-# The video
 
 
 def _camera(view, env, size, seconds, fps):
@@ -365,7 +331,6 @@ def _actor(env, config, start_seed, steps):
         return alive[:, 0], *(x[:, 0] for x in poses)
 
     def run(policy, label):
-        # The final policy is stored with its critic. Without it, the same compiled program serves for all.
         params = {name: policy["params"][name] for name in ("policy", "policy_label")}
         return [np.asarray(x) for x in one(params, policy["normalizer"], label)]
     return run
@@ -377,17 +342,13 @@ def _frames(model, episode, camera):
     (width, height), n = camera["size"], camera["frames"]
     try:
         strip = strips.draw(model, qpos, mocap, alive, camera)
-    except ValueError:  # the physics broke in the first step. The label is still part of the round
+    except ValueError:
         return np.full((n, height, width, 3), 235, np.uint8)
     return strip.reshape(height, n, width, 3).swapaxes(0, 1)
 
 
 def film(folder, out, views, seconds, fps, start_seed):
-    """Writes the video of the finished run in `folder`, and returns how many frames it has.
-
-    `views` are the cameras of judge_check.yaml by task. Every round is shown for `seconds`, at the speed of the
-    simulation and with about `fps` frames per second.
-    """
+    """Writes the video of the finished run in `folder`, and returns how many frames it has."""
     if not (folder / "result.json").exists():
         raise ValueError(f"the run in {folder} is not finished, so it has no stopping point to show")
     result, settings = (json.loads((folder / f"{name}.json").read_text()) for name in ("result", "settings"))

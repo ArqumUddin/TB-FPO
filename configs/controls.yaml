@@ -1,17 +1,7 @@
-# Phase 6: the whole method with the simulated judge, its controls, and the sweep of the judge's accuracy
-# (Section 7.4 of the proposal). The plain learners of the reward ladder are those of runs/learners, trained and
-# measured for the census, and are not trained again.
-rounds: rounds.yaml  # nothing of it is changed for the method itself
+rounds: rounds.yaml
 
-# `--group` runs one of these alone, seed by seed. A run that stands in several groups is done once. The hours
-# are for this machine and an upper limit. They come from Phase 1's times for FPO++ and from a run ending at the
-# latest after the simulation budget, 4 plain runs. The shortest possible run takes about 1.5 of them.
 groups:
-  # The headline of Phase 6. The proposal asks for at least 20 seeds on "the two small tasks", taken here to be
-  # the two whose runs are the shortest, and for 10 on the others. The census has the first 20 seeds too,
-  # but only 10 of FPO++ on the quadruped. The point mass is a check of the loop and not a result, so it has as many as
-  # the controls need beside it.
-  method:  # 130 runs, up to 505 hours, 300 of them for the quadruped
+  method:
     arms: [TB-FPO]
     tasks:
       point_mass: {seeds: 10}
@@ -20,67 +10,38 @@ groups:
       xarm_reach: {seeds: 10}
       quadruped: {seeds: 10, rungs: [1, 2, 3]}
 
-  # One real task, because 13 controls on every task and rung would take up to nine months. The walker on rung 1
-  # is the example that the proposal works out, and its reward says the least about how to walk, so the method
-  # has the most to do there. If the census finds no tie on it, the controls have to move to a task that has one.
-  # The point mass shows within hours whether a control does what it should.
-  # Ten seeds and not the 20 that the proposal asks for on a small task, as ten already take up to 23 hours per
-  # control. By their 95% intervals, they tell a rate of 90% from one of 20% and not from one of 70%. More can be
-  # added later, and the finished runs stay.
-  controls:  # 280 runs, of which 260 are not in the group above, up to 295 hours
+  controls:
     arms: [TB-FPO, no push, no gate, floor only, immediate commitment, choose last, coin, oracle, ungraded,
            undirected, no scout, random direction, "constant radius, rho_max", "constant radius, rho_min"]
     tasks: &where
       point_mass: {seeds: 10}
       walker: {seeds: 10, rungs: [1]}
 
-  # p = 1.0, 0.85, 0.7 and 0.6, for the method and for commitment at the first verdict. The oracle is the method
-  # with p = 1. On the same runs as the controls, which already have three of the eight.
-  judge:  # 160 runs, of which 100 are not in the groups above, up to 115 hours
+  judge:
     arms: [oracle, TB-FPO, "TB-FPO, p = 0.7", "TB-FPO, p = 0.6", "immediate commitment, p = 1.0",
            immediate commitment, "immediate commitment, p = 0.7", "immediate commitment, p = 0.6"]
     tasks: *where
 
-  # The controls that exchange a whole part of the method for another one. The gate, the judge and the schedule stay.
-  # Separate networks take up to three times as long, as all K of them run on every batch, and the Gaussian a
-  # seventh, as a plain run of PPO takes 4 minutes on the walker. RePPO has a second critic per label and takes up to
-  # 4.3 times as long, worked out from the two learners side by side on a CPU without any physics. SMERL takes as long
-  # as the method.
-  # SMERL and RePPO are the "substitute generators": the push of another paper finds the behaviors, and our rule
-  # chooses among them. What the papers leave open is settled in smerl.py and reppo.py. `separate networks` runs with
-  # our own push, so it tells what RePPO owes to its repulsion and what to having a network for each behavior.
-  generators:  # 140 runs, of which 120 are not in the groups above, up to 240 hours
+  generators:
     arms: [TB-FPO, linear bonus, noise schedule, separate networks, Gaussian, SMERL, RePPO]
     tasks: *where
 
-  # The schedule of the radius: rho_max, rho_min and n_0, each at half and at twice its value, beside the radii that
-  # never change, which the controls have. delta stays what it is when rho_min moves, although the proposal sets the
-  # two to one number, or the arms would not agree on what another behavior is. Both other numbers do more in the method
-  # than to set the radius, and all of that moves with them: rho_max is also what retention is measured with and what
-  # the direction model divides by, and n_0 also sets the shares, the weight and when a run can stop.
-  radius:  # 180 runs, of which 120 are not in the groups above, up to 140 hours
+  radius:
     arms: [TB-FPO, "rho_max = 3.33", "rho_max = 13.3", "rho_min = 0.5", "rho_min = 2", "n0 = 2", "n0 = 8",
            "constant radius, rho_max", "constant radius, rho_min"]
     tasks: *where
 
-  # The stopping rule: a version of each task in which no attainable behavior is acceptable. The run should end without
-  # accepting any, and the report counts how often it does. These runs are in no PrefRate, as there is nothing to find.
-  # None of them should stop early, so they take all of the simulation budget.
-  unacceptable:  # 20 runs, none of them in the groups above, 23 hours
+  unacceptable:
     arms: [nothing acceptable]
     tasks: *where
 
-# Each control changes one component. What its words do is said under `rule` in rounds.yaml.
 arms:
   TB-FPO: {push: true, judge: true}
   no push: {push: false, judge: true}
-  # "Bonus at a constant high weight, no tie band" is one control with two parts.
   no gate: {push: true, judge: true, changes: {rule: {gate: false, weight: beta_max}}}
-  # So is this one: "weight held at beta_epsilon and the settle phase skipped".
   floor only: {push: true, judge: true, changes: {rule: {weight: beta_epsilon, settle: false}}}
   immediate commitment: {push: true, judge: true, changes: {rule: {commitment: immediate}}}
   choose last: {push: true, judge: true, changes: {rule: {commitment: last}}}
-  # The grades stay right, as only verdicts are "drawn at random".
   coin: {push: true, judge: true, changes: {p: 0.5}}
   oracle: {push: true, judge: true, changes: {p: 1.0}}
   ungraded: {push: true, judge: true, changes: {rule: {graded: false}}}
@@ -93,13 +54,10 @@ arms:
   linear bonus: {push: true, judge: true, changes: {rule: {delivery: linear}}}
   noise schedule: {push: true, judge: true, changes: {rule: {noise: scheduled}}}
   separate networks: {push: true, judge: true, changes: {rule: {networks: separate}}}
-  # To be held against plain PPO, as no comparison crosses policy classes.
   Gaussian: {push: true, judge: true, changes: {rule: {policy: gaussian}}}
   SMERL: {push: true, judge: true, changes: {rule: {recognition: smerl}}}
-  # "Separate networks under RePPO's repulsion" is one control with two parts.
   RePPO: {push: true, judge: true, changes: {rule: {repulsion: reppo, networks: separate}}}
 
-  # The sweep of the radius. rho_min and rho_max are in multiples of delta, as in rounds.yaml.
   rho_max = 3.33: {push: true, judge: true, changes: {rho_max: 3.33}}
   rho_max = 13.3: {push: true, judge: true, changes: {rho_max: 13.3}}
   rho_min = 0.5: {push: true, judge: true, changes: {rho_min: 0.5}}
@@ -107,13 +65,8 @@ arms:
   n0 = 2: {push: true, judge: true, changes: {rule: {n0: 2.0}}}
   n0 = 8: {push: true, judge: true, changes: {rule: {n0: 8.0}}}
 
-  # What is wanted is three times as far from what is unwanted as it was. The wanted motion of rounds.yaml then gets
-  # 1/3, and y_stop = 0.5 takes one and a half times the way. No policy can go that far. The point mass starts at most
-  # 0.71 m from the fragile spot, and 0.87 m are asked for. The walker's torso is at most 1.42 m above the lowest point
-  # of its legs, in any posture, and a mean height of 1.75 m is asked for.
   nothing acceptable: {push: true, judge: true, changes: {utility_stretch: 3.0}}
 
-  # The sweep of the judge's accuracy
   TB-FPO, p = 0.7: {push: true, judge: true, changes: {p: 0.7}}
   TB-FPO, p = 0.6: {push: true, judge: true, changes: {p: 0.6}}
   immediate commitment, p = 1.0: {push: true, judge: true, changes: {p: 1.0, rule: {commitment: immediate}}}

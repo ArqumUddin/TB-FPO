@@ -1,4 +1,3 @@
-# The short plan (docs/FULL_PLAN.md): 6 runs, at most 4 hours.
 based_on: method.yaml
 rounds: short_rounds.yaml
 tasks: {walker: [1]}

@@ -1,26 +1,18 @@
-# Phase 4: the push, on and off. Nobody is asked, and return alone chooses the favorite. Without grades the
-# search never closes in, so the radius stays at rho_max and the weight at its ceiling in every round.
-rounds: rounds.yaml  # every number that is not changed below
+rounds: rounds.yaml
 
-seeds: [0, 1, 2]  # each of them once with the push and once without
+seeds: [0, 1, 2]
 
-# The other two take long with two arms. Going by the FPO++ runs so far, the arm would add about 5 hours per seed
-# and the quadruped 10 per rung and seed. Phase 6 has them all.
 tasks:
-  point_mass: null  # no rungs
+  point_mass: null
   walker: [1, 2, 3]
   push_t: null
 
-# The two may differ in the push and in nothing else.
 arms:
   push on: {push: true, judge: false}
   push off: {push: false, judge: false}
 
 changes:
-  # Twenty rounds, or two plain runs: about ten to learn the task at all, as Phase 3 has, and as many to
-  # see whether behaviors are still held after that.
   simulation_budget: 2.08
-  # The next three are those of labels.yaml, for the reasons given there.
   I_final: 0
   rule:
     w_max: 0.25
