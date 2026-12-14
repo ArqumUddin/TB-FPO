@@ -40,6 +40,17 @@ groups:
            immediate commitment, "immediate commitment, p = 0.7", "immediate commitment, p = 0.6"]
     tasks: *where
 
+  # The controls that exchange a whole part of the method for another one. The gate, the judge and the schedule stay.
+  # Separate networks take up to three times as long, as all K of them run on every batch, and the Gaussian a
+  # seventh, as a plain run of PPO takes 4 minutes on the walker.
+  # Two controls of the proposal are missing. It does not say enough to build them. SMERL needs the formula of the
+  # reward for being recognizable, what the second network looks at, and its weight alpha. The repulsion of RePPO
+  # needs how many neighbors count, how the directions away from them add up, and the cap. Until then `separate
+  # networks` runs with our own push, which shows what labels in one network are good for and not what the ring is.
+  generators:  # 100 runs, of which 80 are not in the groups above, up to 120 hours
+    arms: [TB-FPO, linear bonus, noise schedule, separate networks, Gaussian]
+    tasks: *where
+
 # Each control changes one component. What its words do is said under `rule` in rounds.yaml.
 arms:
   TB-FPO: {push: true, judge: true}
@@ -59,6 +70,12 @@ arms:
   random direction: {push: true, judge: true, changes: {rule: {direction: random}}}
   constant radius, rho_max: {push: true, judge: true, changes: {rule: {radius: rho_max}}}
   constant radius, rho_min: {push: true, judge: true, changes: {rule: {radius: rho_min}}}
+
+  linear bonus: {push: true, judge: true, changes: {rule: {delivery: linear}}}
+  noise schedule: {push: true, judge: true, changes: {rule: {noise: scheduled}}}
+  separate networks: {push: true, judge: true, changes: {rule: {networks: separate}}}
+  # To be held against plain PPO, as no comparison crosses policy classes.
+  Gaussian: {push: true, judge: true, changes: {rule: {policy: gaussian}}}
 
   # The sweep
   TB-FPO, p = 0.7: {push: true, judge: true, changes: {p: 0.7}}

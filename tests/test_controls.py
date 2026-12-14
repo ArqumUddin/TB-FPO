@@ -453,7 +453,7 @@ def test_the_judge_is_swept_for_the_method_and_for_immediate_commitment():
 
 def test_a_group_can_run_alone_and_a_run_that_two_groups_share_is_done_once():
     groups = {name: jobs(name) for name in PHASE.config["groups"]}
-    assert list(groups) == ["method", "controls", "judge"]
+    assert list(groups) == ["method", "controls", "judge", "generators"]
     assert len(jobs()) == len(set(jobs())) < sum(map(len, groups.values()))
     assert set(jobs()) == set().union(*groups.values())
     for found in groups.values():

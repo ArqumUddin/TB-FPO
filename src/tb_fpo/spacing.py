@@ -43,6 +43,21 @@ def charge(z, label, push):
     return jnp.where(_known(center), away, 0.0) + push.crowd[label] * (near * fellow).sum(axis=-1)
 
 
+def slope(z, label, push):
+    """The gradient of `charge` at z, one row per row of z."""
+    d, labels = z.shape[-1], jnp.arange(len(push.means))
+
+    def of_kernel(other, radius):
+        D = features.distance(z[..., None, :], other)
+        # From a place that is not known, or from this very place, no way leads away.
+        D = jnp.where((D > 0) & _known(other), D, jnp.inf)
+        steep = jnp.where(jnp.isfinite(D), -kernel(D - radius, push.h) * (D - radius) / (push.h**2 * d * D), 0.0)
+        return steep[..., None] * jnp.where(_known(other)[..., None], z[..., None, :] - other, 0.0)
+    fellow = (labels != jnp.asarray(label)[..., None]) & (labels != push.favorite)
+    away = -of_kernel(push.center[label][..., None, :], push.radius[label][..., None])[..., 0, :]
+    return away + push.crowd[label][..., None] * (of_kernel(push.means, 0.0) * fellow[..., None]).sum(axis=-2)
+
+
 def _known(z):
     return jnp.isfinite(z).all(axis=-1)
 
@@ -129,6 +144,46 @@ class Bonus:
         psi, over = self.stream.so_far(memory.stream)
         z = psi / self.scale
         return jnp.concatenate([jnp.where(jnp.isfinite(z), z, 0.0), over[:, None]], axis=-1)
+
+
+class LinearMemory(typing.NamedTuple):
+    stream: typing.Any
+    total: jax.Array
+    count: jax.Array
+    due: jax.Array  # per robot, what its episode's rewards add up to so far
+    paid: jax.Array  # how much of that it got, which stays between minus the allowance and 0
+
+
+class LinearBonus(Bonus):
+    """The other way to deliver the push (end of Section 5.2), for a control.
+
+    P is replaced by its tangent at the place where the label is now, P(zbar) + slope (z - zbar). That is linear in
+    the signals of each step, so a step is paid for what the robot does in it and not for the last W steps. zbar is the
+    running mean that `refresh` gives after every iteration, and the direction follows it.
+
+    A tangent has no limits. So the sum over an episode is clipped to those that the kernel has by itself, from
+    minus the allowance e = beta (K - 1) to 0, and Proposition 1 holds as before.
+    """
+
+    def start(self, state):
+        nothing = jnp.zeros(len(state.done))
+        return LinearMemory(*super().start(state), nothing, nothing)
+
+    def step(self, memory, state, label, push):
+        tally, _ = super().step(Memory(*memory[:3]), state, label, push)  # zbar is found as before
+        everyone, seen = jnp.arange(self.labels), _known(push.means)
+        means = jnp.where(seen[:, None], push.means, 0.0)
+        added, charged, steps = self.stream.momentary(memory.stream, state.info["g"], state.done,
+                                                      means[label] * self.scale)
+        P = charge(means, everyone, push)[label] + (slope(means, everyone, push)[label] * added / self.scale).sum(-1)
+        # Nobody is paid for a label whose place is not known yet, nor for physics that breaks.
+        due = memory.due - jnp.where(charged & seen[label] & jnp.isfinite(P), push.weight[label] * P, 0.0) / steps
+        allowance = push.weight[label] * (self.labels - 1)
+        # If the allowance shrinks in the middle of an episode, as it does when settling begins, what was charged
+        # before is not paid back at once. That would be a reward for nothing.
+        paid = jnp.clip(due, jnp.minimum(-allowance, memory.paid), 0.0)
+        going = state.done == 0
+        return LinearMemory(*tally, due * going, paid * going), paid - memory.paid
 
 
 def refresh(state, push, rate):

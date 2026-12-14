@@ -111,6 +111,22 @@ def finish(mean):
     return jnp.concatenate([jnp.atleast_1d(p) for p in parts])
 
 
+def momentary(g, psi):
+    """What one step g of a gait does to the feature, for a gait that has the feature psi so far.
+
+    It is linear in `signals`, and its mean over an episode is the feature of that episode to first order.
+    """
+    now, feet = finish(signals(g)), g["foot_height"].shape[-1]  # a single step has no deviations yet
+    first = 3 + g["speed"].shape[-1] + ("heading" in g)
+    mean = jnp.array([0, *range(first, first + feet)])
+    deviation = jnp.array([1, *range(first + feet, first + 2 * feet)])
+    s = psi[deviation]
+    # Around the mean m, a step at x moves the deviation s by ((x - m)^2 - s^2) / 2s. Where nothing has moved
+    # so far, s has no slope.
+    moved = ((now[mean] - psi[mean]) ** 2 - s**2) / (2 * jnp.where(s > 0, s, 1.0))
+    return now.at[deviation].set(s + jnp.where(s > 0, moved, 0.0))
+
+
 def motion(g, alive, settle=0):
     """For repeating motions: statistics over time, which do not depend on the phase.
 
@@ -161,6 +177,12 @@ class Window:
         psi = jax.vmap(finish)(jax.tree.map(lambda x: x.mean(axis=0), kept))
         return Seen(next_age, kept), psi, age >= self.settle + self.size
 
+    def momentary(self, seen, g, done, psi):
+        """For every robot what this step alone adds to a psi, who is charged for it, and for how many steps of an
+        episode that is so. The mean over these steps is the change of psi, to first order."""
+        age, _ = _older(seen, done)
+        return jax.vmap(momentary)(g, psi) - psi, age >= self.settle + self.size, self.count
+
 
 class Snapshots:
     """The feature of a start-to-finish task, filled in as the episode passes its instants.
@@ -181,6 +203,13 @@ class Snapshots:
         age, next_age = _older(seen, done)
         kept = jnp.where((age[:, None] == self.instants)[..., None], g[:, None], seen.kept)
         return Seen(next_age, kept), kept.reshape(len(g), -1), (done > 0) & (age == self.length)
+
+    def momentary(self, seen, g, done, psi):
+        """As for a gait, but only the steps at which a snapshot is taken add anything, each to its own part of psi."""
+        age, _ = _older(seen, done)
+        taken, m = age[:, None] == self.instants, len(self.instants)
+        added = jnp.where(taken[..., None], g[:, None] - psi.reshape(len(g), m, -1), 0.0)
+        return m * added.reshape(len(g), -1), taken.any(axis=1), m
 
     def so_far(self, seen):
         """psi as far as this episode has filled it, with 0 for the rest, and the share of the episode that is over."""

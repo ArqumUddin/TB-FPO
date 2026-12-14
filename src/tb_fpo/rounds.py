@@ -22,8 +22,8 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import (census, direction, evaluation, features, fpopp, gate, measure, references, schedule, spacing,
-                    strips, tasks)
+from tb_fpo import (census, direction, evaluation, features, fpopp, gate, gaussian, measure, references, schedule,
+                    spacing, strips, tasks)
 from tb_fpo.judge import Clip, SimulatedJudge, rate, round_fits, utility, vote, winner
 
 
@@ -31,7 +31,9 @@ from tb_fpo.judge import Clip, SimulatedJudge, rate, round_fits, utility, vote, 
 CHOICES = {
     "push": (True, False), "weight": ("scheduled", "beta_epsilon", "beta_max"), "settle": (True, False),
     "gate": (True, False), "commitment": ("gradual", "immediate", "last"), "graded": (True, False),
-    "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random")}
+    "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random"),
+    "delivery": ("kernel", "linear"), "noise": ("fixed", "scheduled"), "networks": ("shared", "separate"),
+    "policy": ("flow", "gaussian")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,6 +76,11 @@ class Settings:
     radius: str = "scheduled"
     scout: bool = True
     direction: str = "fitted"
+    delivery: str = "kernel"
+    noise: str = "fixed"
+    noise_max: float = 1.0  # what noise: scheduled goes up to, and nothing else looks at
+    networks: str = "shared"
+    policy: str = "flow"
 
     def __post_init__(self):
         for name, choices in CHOICES.items():
@@ -113,6 +120,7 @@ class Plan(typing.NamedTuple):
     w: np.ndarray  # the shares
     direction: direction.Direction
     targets: np.ndarray  # (K, d), not a number for labels that stay on the ring
+    noise: float  # what the action noise of the challengers is multiplied by while they explore
 
 
 def fixed_direction(s, seed, d):
@@ -131,6 +139,12 @@ def plan(standing, s, rng, fixed=None):
     K, d = standing.z.shape
     beta = schedule.weight({"beta_epsilon": 0.0, "beta_max": 1.0}.get(s.weight, x), s.epsilon, s.e_max, K)
     beta_epsilon = schedule.floor_weight(s.epsilon, K)
+    noise = 1.0
+    if s.noise == "scheduled":
+        # "Confidence scales action noise in place of a feature-space radius." Without a radius there is no ring, no
+        # target and no width for the challengers to keep apart by, so nothing of the push is left while they explore.
+        # The tethers hold a label in its place and do not search, so they stay, with the width they always have.
+        noise, beta = schedule.radius(x, 1.0, s.noise_max), 0.0
     if not s.push:
         beta = beta_epsilon = 0.0  # "every bonus removed", so the tethers go too
     # What the shares take for the confidence. The first verdict has a winner also if the favorite held, and
@@ -146,7 +160,8 @@ def plan(standing, s, rng, fixed=None):
         sent = direction.targets(standing.z[standing.favorite], found, rho, standing.favorite, K, rng, s.scout)
         for k, t in sent.items():
             targets[k] = t
-    return Plan(c, x, rho, beta, beta_epsilon, schedule.shares(earned, K, s.w_max, standing.favorite), found, targets)
+    return Plan(c, x, rho, beta, beta_epsilon, schedule.shares(earned, K, s.w_max, standing.favorite), found, targets,
+                noise)
 
 
 def vendi(z, h):
@@ -255,14 +270,22 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
         "vendi": vendi(z[held], s.delta / 2), "calls": judge.calls - calls}
 
 
-def recycle(state, labels, favorite, noise, key):
+def recycle(state, labels, favorite, noise, key, separate=False):
     """Overwrites the two embeddings of some labels by the favorite's plus small noise.
 
     Everything else stays, as the proposal speaks of the embedding only. That includes the optimizer's
     moments for these rows. What is left in them of the old place moves the new one by about 10
     learning rates at most, which is far less than the noise.
+
+    With `separate` networks an embedding alone says nothing, so the favorite's two networks are copied too, as
+    population-based training does. They see their label's embedding like the shared one does, and so the same noise
+    on it sets the copy apart.
     """
     params = dict(state.params)
+    if separate:
+        for part in ("policy", "critic"):
+            for k in labels:
+                params[part] = jax.tree.map(lambda x: x.at[k].set(x[favorite]), params[part])
     for table, key in zip(("policy_label", "critic_label"), jax.random.split(key)):
         for k in labels:
             rows = params[table]
@@ -379,9 +402,12 @@ class Run:
         return schedule.stop(schedule.confidence(standing.n, s.n0), standing.ybar, s.c_stop, s.y_stop,
                              round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), self._fit(standing.round + 1))
 
-    def _train(self, iterations, push, w):
+    def _train(self, iterations, push, w, noise=1.0):
+        # One number per label, or the plain noise. Nobody sends the favorite anywhere, with noise as with the push.
+        scale = () if self.settings.noise == "fixed" else (
+            np.where(np.arange(self.settings.K) == push.favorite, 1.0, noise),)
         for _ in range(iterations):
-            self.state, push = spacing.refresh(self.trainer.iterate(self.state, w, push), push,
+            self.state, push = spacing.refresh(self.trainer.iterate(self.state, w, push, *scale), push,
                                                self.settings.means_rate)
         return push
 
@@ -394,18 +420,22 @@ class Run:
 
         push = spacing.explore(before.z, before.spread, before.favorite, planned.rho, planned.beta,
                                planned.beta_epsilon, planned.targets)
-        push = self._train(s.I_e, push, planned.w)
+        push = self._train(s.I_e, push, planned.w, planned.noise)
         landed = self.evaluate(self.state, key_land, s.N_land, range(K))
         # Without a settle phase its iterations go on exploring. Left out, they would make rounds half as long, and the
         # control would also be judged twice as often as the method.
-        self._train(s.I_s, spacing.settle(push, landed.z, landed.spread) if s.settle else push, planned.w)
+        if s.settle:
+            self._train(s.I_s, spacing.settle(push, landed.z, landed.spread), planned.w)
+        else:
+            self._train(s.I_s, push, planned.w, planned.noise)
         measured = self.evaluate(self.state, key_eval, s.N_eval, range(K))
         self.standing, decided = decide(before, measured.J, measured.z, measured.spread,
                                         lambda k: self.clip(self.state, k, measured), self.judge, s,
                                         final=not self._fit(before.round + 2))
         # As it was measured, for the animation of the search (Section 7.4). The critic is large and not needed there.
         self._keep_policy(f"policy_{before.round:03}.pkl", ("policy", "policy_label"))
-        self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle)
+        self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle,
+                             self.trainer.config.separate)
 
         end = self.end()
         # The z of a favorite without a behavior is a row of zeros, from where no way leads anywhere.
@@ -413,8 +443,8 @@ class Run:
         # Everything down to the targets is what this round ran with. Its n, ybar and new_J_ref are for the next.
         entry = {
             "round": before.round, "favorite": before.favorite, "c": planned.c, "x": planned.x, "rho": planned.rho,
-            "beta": planned.beta, "beta_epsilon": planned.beta_epsilon, "w": planned.w, "g": planned.direction.g,
-            "accuracy": planned.direction.accuracy, "eta": planned.direction.eta,
+            "beta": planned.beta, "beta_epsilon": planned.beta_epsilon, "noise": planned.noise, "w": planned.w,
+            "g": planned.direction.g, "accuracy": planned.direction.accuracy, "eta": planned.direction.eta,
             "cosine": direction.cosine(planned.direction.g, before.z[before.favorite], wanted),
             "targets": {k: t for k, t in enumerate(planned.targets) if np.isfinite(t).all()},
             "landed": {"J": landed.J, "z": landed.z, "spread": landed.spread,
@@ -496,6 +526,15 @@ def preference(config, task):
     return config["utility"][task]
 
 
+def learner(files, task):
+    """The settings of the task's learner, as fpopp.config_from_dict reads them. Labels are not in them yet."""
+    learners, rule = files.plan["tasks"][task]["learners"], files.config["rule"]
+    found = learners["fpopp"]
+    if rule["policy"] == "gaussian":
+        found = gaussian.learner(learners["ppo"], found.get("staggered", False))
+    return {**found, "separate": True} if rule["networks"] == "separate" else found
+
+
 def settings(files, task, rung=None):
     """The numbers for one task and rung. The same rule for all of them, and nothing set by hand per task."""
     config, delta = files.config, files.census["delta"][task]
@@ -505,13 +544,13 @@ def settings(files, task, rung=None):
         raise ValueError(f"there is no reference return for {task}{f', rung {rung}' if rung else ''} yet. It is the "
                          "top return of the census, and epsilon has to be fixed before the run")
     epsilon = files.census["tolerance"] * abs(top)
-    learner = fpopp.config_from_dict(files.plan["tasks"][task]["learners"]["fpopp"])
-    plain = learner.num_timesteps / learner.steps_per_iteration
+    plain = fpopp.config_from_dict(learner(files, task))
+    iterations = plain.num_timesteps / plain.steps_per_iteration
     return Settings(
         epsilon=epsilon, delta=delta, rho_min=config["rho_min"] * delta, rho_max=config["rho_max"] * delta,
-        e_max=config["e_max"] * epsilon, **{name: max(1, round(config[name] * plain)) for name in
+        e_max=config["e_max"] * epsilon, **{name: max(1, round(config[name] * iterations)) for name in
                                             ("I_e", "I_s", "I_final")},
-        simulation_budget=round(config["simulation_budget"] * learner.num_timesteps), **config["rule"])
+        simulation_budget=round(config["simulation_budget"] * plain.num_timesteps), **config["rule"])
 
 
 def prepare(files, task, rung, seed, folder, judge=None, strip=None):
@@ -523,13 +562,14 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     cell, liked, drawn = files.plan["tasks"][task], preference(config, task), config["wanted"][task]
     env = tasks.load(task, rung)
     training = tasks.load(task, rung, vary_command=True) if cell.get("vary_command") else env
-    learner = fpopp.config_from_dict(cell["learners"]["fpopp"], {"labels": s.K, "label_dim": config["label_dim"]})
-    length, scale, settle = learner.episode_length, files.scales[task], files.settle[task]
+    trained = fpopp.config_from_dict(learner(files, task), {"labels": s.K, "label_dim": config["label_dim"]})
+    length, scale, settle = trained.episode_length, files.scales[task], files.settle[task]
     window = round(config["window"] / env.dt) if task in measure.ROBOTS else None
-    bonus = spacing.Bonus(features.stream(task, length, window, settle), scale, s.K, config["inform_critic"][task])
-    trainer = fpopp.Trainer(features.recorded(task, training), learner, bonus)
-    evaluate = evaluator(features.TASKS[task], env, learner, scale, settle, strips.pose if strip else lambda data: ())
-    make_act = lambda env, params: fpopp.policy(*params[:2], learner, env, label=params[2])
+    delivery = {"kernel": spacing.Bonus, "linear": spacing.LinearBonus}[s.delivery]
+    bonus = delivery(features.stream(task, length, window, settle), scale, s.K, config["inform_critic"][task])
+    trainer = fpopp.Trainer(features.recorded(task, training), trained, bonus)
+    evaluate = evaluator(features.TASKS[task], env, trained, scale, settle, strips.pose if strip else lambda data: ())
+    make_act = lambda env, params: fpopp.policy(*params[:2], trained, env, label=params[2])
     qualities = measure.measurer(task, env, make_act, length, files.census, scale,
                                  evaluation.Push(**cell["push"]) if "push" in cell else None, settle)
     key = jax.random.PRNGKey(files.census["start_seed"])  # the census measures every policy from these start states

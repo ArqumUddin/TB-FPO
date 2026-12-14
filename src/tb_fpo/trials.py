@@ -144,7 +144,7 @@ def described(phase, job):
     except ValueError as error:
         raise ValueError(f"{title(job, seed=False)} cannot be run: {error}") from error
     about = {"job": job._asdict(), "arm": arm, "settings": numbers,
-             "learner": cell["learners"]["fpopp"], "push": cell.get("push"),
+             "learner": rounds.learner(files, job.task), "push": cell.get("push"),
              "vary_command": cell.get("vary_command", False), "label_dim": config["label_dim"],
              "window": config["window"], "inform_critic": config["inform_critic"][job.task],
              "scales": files.scales[job.task].tolist(), "settle": files.settle[job.task],
@@ -379,7 +379,7 @@ def benchmark(phase, found):
             curve = [{"steps": e["steps"], "seconds": s, "return": e["J"][chosen(e)]} for e, s in zip(t.log, seconds)]
             curve.append({"steps": result["steps"], "seconds": sum(e["seconds"] for e in t.log)
                           + t.outcome["other_seconds"], "return": result["J"]})
-            learner = fpopp.config_from_dict(phase.files.plan["tasks"][t.job.task]["learners"]["fpopp"])
+            learner = fpopp.config_from_dict(rounds.learner(files_of(phase, t.job.learner), t.job.task))
             results[t.job] = {**t.outcome, "curve": curve, "steps_per_iteration": learner.steps_per_iteration}
     if not any(t.outcome for t in found):
         return ["No run has finished yet.", ""]
