@@ -91,16 +91,20 @@ tasks:
         policy_hidden: [128, 128, 128, 128]
         policy_obs: state
         critic_obs: state
-      fpopp:  # the FPO++ authors' settings for Spot
+      # The network sizes are those that the FPO++ authors use for Spot, and so is the discount.
+      # Their 64 flow steps, 32 pairs and 32 updates are cut to 16, 8 and 16, as a run would take
+      # too long. Chosen on rung 3 with seed 0 from four trials (runs/spot_pilot_*), by the return
+      # without noise: the walker's network sizes gave 1 after 100M steps and 24 after 300M, these
+      # gave 4 after 100M with PPO's discount of 0.97 and 49 after 300M with 0.99. PPO gets 52.
+      fpopp:
         <<: *fpopp
-        flow: {hidden: [256, 256, 256], activation: elu, output_scale: 1.0, flow_steps: 64}
+        flow: {hidden: [256, 256, 256], activation: elu, output_scale: 1.0, flow_steps: 16}
         critic_hidden: [768, 768, 768]
-        num_pairs: 32
-        num_updates: 32
         value_coef: 0.5
         reward_scaling: 1.0
-        discount: 0.97
-        num_timesteps: 100000000
+        discount: 0.99
+        num_timesteps: 300000000  # three times PPO's, as on the other tasks
+        num_evals: 31
         policy_obs: state
         critic_obs: state
   push_t:
