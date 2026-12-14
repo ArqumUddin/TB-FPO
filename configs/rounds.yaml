@@ -1,0 +1,106 @@
+# The full method: rounds of training and deciding (Algorithm 2 of the proposal, src/tb_fpo/rounds.py).
+#
+# Names are those of the proposal's table of settings. That table gives K and M. It says of
+# everything else that it is chosen, so the choice is made here. "Figure 5" is the proposal's figure
+# of the schedule, whose caption has the only other numbers there are.
+#
+# No number is set by hand for one task. What has units is a multiple of something that every task
+# has: its delta, its epsilon, or the length of the plain learner's training.
+
+policies: phase_1.yaml  # the FPO++ settings of every task, which the method keeps
+census: census.yaml  # epsilon as a share of the top return, delta, and how the hidden qualities are measured
+
+# The top return that the census finds on a task and rung. Epsilon is census.yaml's share of it, so it
+# is absolute and the same for the whole run. To be filled in from reports/phase_2.md, once the owner
+# has seen it. A task without one is refused.
+reference_return:
+  walker: {1: null, 2: null, 3: null}
+  quadruped: {1: null, 2: null, 3: null}
+  push_t: null
+  xarm_reach: null
+  point_mass: null
+
+# The limits of the search radius, in multiples of delta. The proposal sets delta to rho_min. Its
+# Figure 5 has rho_min = 0.15 rho_max. A placeholder, rho_max is to be set in Phase 4.
+rho_min: 1.0
+rho_max: 6.67
+
+# The ceiling of the allowance, in multiples of epsilon. Section 5.2 works out a walker with K = 4 and
+# beta = 100, which it calls enough to make a different gait worth learning. With 1000 as the top
+# return that is an allowance of 300, or ten times epsilon. A placeholder, to be set in Phase 4.
+e_max: 10.0
+
+# Iterations of exploring, settling and closing, as shares of the plain learner's training. A round is
+# then a tenth of a plain run. Placeholders, to be set in Phase 4.
+I_e: 0.05
+I_s: 0.05
+I_final: 0.25
+
+# The most simulator steps of a run, in plain runs, with all evaluations and the closing stage. The
+# proposal expects "a small multiple of a plain run". Enough for about 35 rounds.
+simulation_budget: 4.0
+
+# W, the stretch of a gait that its feature is averaged over while training, in seconds. The proposal
+# asks for one or two strides. This is the stride of census.yaml, sure to hold a whole one.
+window: 1.2
+
+label_dim: 8  # size of the vector that each label owns, the default of fpopp.py
+
+# Whether the critic is told which snapshots the episode has taken so far. THIS GOES BEYOND THE
+# PROPOSAL, whose critic is V(s, k), and the owner has not seen it yet. The policy is never told.
+# The three scenes are charged once, on the last step, for the way they took. By then the state does
+# not show the way any more. A critic that does not know it cannot foresee the charge, and the choice
+# that caused it, some 90 steps earlier, is never held to account. On the small task with such a charge in
+# test_spacing.py both labels then stayed where they had started. A gait is charged all along, for what
+# its state shows, so there is nothing to tell. See spacing.Bonus.
+inform_critic: {push_t: true, xarm_reach: true, point_mass: true, walker: false, quadruped: false}
+
+# The simulated judge, until a budget for a real one is approved (Section 7.1).
+p: 0.85  # how often a single answer is right, as AGENT_INSTRUCTIONS.md asks for Phase 6
+
+# What the simulated judge wants to see, and what its grade is: 0 at `low` and 1 at `high`. Neither the
+# reward nor the method knows about it. One rule: 0 is the unwanted and 1 the wanted one of two motions
+# that are known without any trained policy. To be confirmed by the owner before Phase 6.
+utility:
+  # Torso height in metres. Scooting and upright walking in Figure 1 of the proposal.
+  walker: [{quantity: torso_height, low: 0.2, high: 1.23, weight: 1.0}]
+  # Smallest distance to the fragile item in metres. The two drawn motions of references.py.
+  push_t: [{quantity: clearance, low: 0.075, high: 0.175, weight: 1.0}]
+  point_mass: [{quantity: clearance, low: 0.01, high: 0.586, weight: 1.0}]
+  # Not set yet. The drawn motions of the arm are those of its hand, without the joints that a
+  # clearance is measured from. For the quadruped the proposal takes the gait that scores best on
+  # what no reward contains, among those that turn up in the census.
+  xarm_reach: null
+  quadruped: null
+
+rule:
+  K: 4  # labels, from the table
+  M: 4  # answers per pairing, half in each order, from the table
+  tries: 1  # how often a question may be sent. The simulated judge is always readable. 2 for the VLM (judge_check.yaml)
+  N_eval: 64  # episodes per label, as in census.yaml. The log has the standard error, to be compared with epsilon
+  N_land: 16  # "a few episodes" that locate the challengers between the two phases
+
+  n0: 4.0  # holds until confidence is 1/2, from Figure 5
+  alpha: 0.25  # weight of the newest grade. After 10 rounds the start at 0 has lost 94% of its weight
+  w_max: 0.75  # the most that the favorite gets of the robots, from Figure 5
+  c_stop: 0.75  # 12 holds in a row
+  y_stop: 0.5  # closer to the wanted motion than to the unwanted one
+
+  # Rounds that a challenger may stay Behind without gaining more than epsilon.
+  n_reset: 5  # half a plain run
+  recycle_noise: 0.1  # the entries of an embedding start out with a standard deviation of 1
+
+  # Comparisons and grades together. A round of K = 4 and M = 4 asks 13 at most, so this is enough
+  # for 30 of the worst ones (the rounds guessed in judge_check.yaml). Twice as many for 2 tries.
+  Q: 390
+
+  # The direction model (Section 5.8)
+  eta_max: 0.8  # a fifth of every target stays random, also with a model that is always right
+  L_min: 8  # comparisons before it is used. A coin gets three quarters of 4 right in 31% of cases, and of 8 in 14%
+  # Of the squared size of g. It is missing from the proposal's table. The gaps are divided by rho_max
+  # before the fit, so it means the same on every task. 1 gave the best or an equal cosine with a
+  # planted direction among 0.01, 0.1, 1, 10 and 100, for 11, 24 and 30 entries and for 8, 20 and 40
+  # comparisons with a judge that is right 85% of the time.
+  strength: 1.0
+
+  means_rate: 0.2  # weight of the newest iteration in the running means of the challengers, about 5 iterations
