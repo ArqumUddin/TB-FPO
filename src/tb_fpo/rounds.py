@@ -543,9 +543,12 @@ def read(path):
 
 def preference(config, task):
     """What the simulated judge wants to see on a task."""
-    if config["utility"][task] is None:
+    liked, stretch = config["utility"][task], config["utility_stretch"]
+    if liked is None:
         raise ValueError(f"nothing says yet what the simulated judge wants to see on {task}")
-    return config["utility"][task]
+    if stretch == 1:  # untouched, as working it out again could change the last digit
+        return liked
+    return [{**term, "high": term["low"] + stretch * (term["high"] - term["low"])} for term in liked]
 
 
 def learner(files, task):

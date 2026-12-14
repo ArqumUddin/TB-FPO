@@ -1,18 +1,17 @@
 """Phase 4: trains every seed with the push and without it, and compares what the labels hold."""
 
 import itertools
-import typing
 
 from tb_fpo import trials
-from tb_fpo.trials import loud, show
+from tb_fpo.trials import drag, loud, show
 
 EXPECTED = """**What was expected.** With the push the labels hold more behaviors than without it, all within epsilon
 of the best return. The favorite stays where it is. Only challengers are pushed, and it is tied to its own place."""
 
 NOT_SHOWN = """**What this does not show.** Whether a behavior is a good one, as nobody was asked: return alone chose
-the favorite. Only one setting of the push was tried (rho_max is {rho_max:g} delta and e_max is {e_max:g} epsilon, both
-first guesses), so a failure may come from these numbers and not from the idea. With {seeds} seeds a small difference
-can be chance."""
+the favorite. Only one setting of the push was tried here (rho_max is {rho_max:g} delta and e_max is {e_max:g}
+epsilon), so a failure may come from these numbers and not from the idea. The sweep before it,
+reports/phase_4_push.md, has more of them. With {seeds} seeds a small difference can be chance."""
 
 DRAGGED = """The favorite has left its place if it ended a round at least delta away from where it was one round
 before. By the method's own measure it has then become another behavior, and nobody chose that. It also moves because
@@ -33,23 +32,6 @@ after that. A dash means that it is not known: nothing was measured before the f
 behavior is in no place."""
 
 NO_PAIR = "No pair of runs has finished yet."
-
-
-class Drag(typing.NamedTuple):
-    """What became of the favorites of one run."""
-    left: int  # rounds in which one left its place
-    rounds: int  # rounds for which that is known
-    largest: float | None
-    farthest: float | None
-    below: int
-
-
-def drag(trial):
-    s, found = trial.settings, trials.moves(trial.log, trial.settings["delta"])
-    moved, since = ([getattr(m, name) for m in found if getattr(m, name) is not None] for name in ("moved", "since"))
-    return Drag(sum(x >= 1 for x in moved), len(moved), max(moved, default=None), max(since, default=None),
-                # Asked this way round, a return that is not a number is below too.
-                sum(not m.J >= e["J_ref"] - s["epsilon"] for m, e in zip(found, trial.log)))
 
 
 def pairs(phase, found):

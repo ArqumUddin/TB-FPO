@@ -21,17 +21,17 @@ reference_return:
   point_mass: null
 
 # The limits of the search radius, in multiples of delta. The proposal sets delta to rho_min. Its
-# Figure 5 has rho_min = 0.15 rho_max. A placeholder, rho_max is to be set in Phase 4.
+# Figure 5 has rho_min = 0.15 rho_max. A placeholder, rho_max is to be set in Phase 4, by phase_4_push.yaml.
 rho_min: 1.0
 rho_max: 6.67
 
 # The ceiling of the allowance, in multiples of epsilon. Section 5.2 works out a walker with K = 4 and
 # beta = 100, which it calls enough to make a different gait worth learning. With 1000 as the top
-# return that is an allowance of 300, or ten times epsilon. A placeholder, to be set in Phase 4.
+# return that is an allowance of 300, or ten times epsilon. A placeholder, to be set by phase_4_push.yaml too.
 e_max: 10.0
 
 # Iterations of exploring, settling and closing, as shares of the plain learner's training. A round is
-# then a tenth of a plain run. Placeholders, to be set in Phase 4.
+# then a tenth of a plain run. Placeholders. phase_4_push.yaml is to set the first two.
 I_e: 0.05
 I_s: 0.05
 I_final: 0.25
@@ -72,6 +72,11 @@ utility:
   # what no reward contains, among those that turn up in the census.
   xarm_reach: null
   quadruped: null
+
+# The version of a task in which no attainable behavior is acceptable (Section 7.4), by one rule for all tasks: every
+# `high` above is moved to low + utility_stretch (high - low). 1 is the task itself, and only the arm "nothing
+# acceptable" of phase_6.yaml has another value. `low` stays, so the better one of two behaviors stays the better one.
+utility_stretch: 1.0
 
 # Where the wanted behavior is: which of the drawn motions of references.py it is, counted from 0. Only the
 # log uses it, for the cosine between the direction of the past verdicts and the true one (Section 7.4).
@@ -149,7 +154,7 @@ rule:
   delivery: kernel
   noise: fixed  # scheduled: the challengers explore with more noise in their actions, and without the push
   # What that noise is multiplied by at an openness of 1. At 0 it is the plain noise. The proposal names no number.
-  # A placeholder, to be set in Phase 4 together with rho_max.
+  # A placeholder, to be set by phase_4_push.yaml like rho_max.
   noise_max: 3.0
   networks: shared  # separate: one policy and one critic per label
   policy: flow  # gaussian: a Gaussian policy with PPO's loss and with the PPO settings of phase_1.yaml

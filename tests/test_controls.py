@@ -6,6 +6,7 @@ import json
 import sys
 import types
 
+import mujoco
 import numpy as np
 import pytest
 import yaml
@@ -36,6 +37,13 @@ CHANGES = {
     "constant radius, rho_max": ({"radius": "rho_max"}, {}),
     "constant radius, rho_min": ({"radius": "rho_min"}, {}),
 }
+# The sweep of the radius, in the same form, and the version of a task in which nothing is acceptable.
+RADIUS = {
+    "rho_max = 3.33": ({}, {"rho_max": 3.33}), "rho_max = 13.3": ({}, {"rho_max": 13.3}),
+    "rho_min = 0.5": ({}, {"rho_min": 0.5}), "rho_min = 2": ({}, {"rho_min": 2.0}),
+    "n0 = 2": ({"n0": 2.0}, {}), "n0 = 8": ({"n0": 8.0}, {}),
+}
+NOTHING = "nothing acceptable"
 # The parts of a round's plan in which it may differ from the method's. Targets lie at distance rho.
 PLANNED = {
     "no push": {"beta", "beta_epsilon"}, "no gate": {"beta"}, "floor only": {"beta"}, "immediate commitment": {"w"},
@@ -453,7 +461,7 @@ def test_the_judge_is_swept_for_the_method_and_for_immediate_commitment():
 
 def test_a_group_can_run_alone_and_a_run_that_two_groups_share_is_done_once():
     groups = {name: jobs(name) for name in PHASE.config["groups"]}
-    assert list(groups) == ["method", "controls", "judge", "generators"]
+    assert list(groups) == ["method", "controls", "judge", "generators", "radius", "unacceptable"]
     assert len(jobs()) == len(set(jobs())) < sum(map(len, groups.values()))
     assert set(jobs()) == set().union(*groups.values())
     for found in groups.values():
@@ -473,7 +481,7 @@ def test_every_run_of_phase_6_can_be_described_once_the_owner_has_filled_in_the_
         if j.seed == 0:
             about = trials.described(found, j)
             assert yaml.safe_load(yaml.safe_dump(about)) == about
-            seen.setdefault(json.dumps([about["settings"], about["p"]]), []).append(j)
+            seen.setdefault(json.dumps([about["settings"], about["p"], about["utility"]]), []).append(j)
     # No two arms are the same run under two names. Tasks of equal length may share their numbers.
     assert all(len({j.learner for j in same}) == 1 for same in seen.values())
 
@@ -513,6 +521,128 @@ def test_a_group_is_chosen_on_the_command_line(phase, monkeypatch, tmp_path):
     trials.main(phase_6.__file__, phase_6.__doc__, phase_6.report)
     assert chosen == [("walker", "judge")]
     assert (tmp_path / "reports" / f"{phase.name}.md").read_text() == f"{phase.name}, 0 runs"
+
+
+# The sweep of the radius
+
+
+def test_every_number_of_the_radius_is_tried_below_and_above_its_value_and_nothing_else_changes():
+    assert {arm: changes(arm) for arm in RADIUS} == RADIUS
+    assert changes("n0 = 8")[0].keys() == {"n0"}  # the name in rounds.yaml of what the proposal calls n_0
+    files = PHASE.files.config
+    for name in ("rho_max", "rho_min", "n0"):
+        present = files["rule"][name] if name in files["rule"] else files[name]
+        tried = [{**rule, **more}[name] for rule, more in RADIUS.values() if name in {**rule, **more}]
+        assert len(tried) == 2 and min(tried) < present < max(tried)
+
+
+def test_the_radius_is_swept_on_the_runs_of_the_controls_beside_the_constant_radii():
+    group = PHASE.config["groups"]["radius"]
+    assert set(group["arms"]) == {"TB-FPO", *RADIUS, "constant radius, rho_max", "constant radius, rho_min"}
+    assert group["tasks"] == PHASE.config["groups"]["controls"]["tasks"]
+    found = ready(PHASE)
+    s = {arm: rounds.settings(trials.files_of(found, arm), "walker", 1) for arm in ("TB-FPO", *RADIUS)}
+    for arm in RADIUS:
+        mine, methods = (dataclasses.asdict(s[name]) for name in (arm, "TB-FPO"))
+        assert {name for name in mine if mine[name] != methods[name]} == {arm.split(" ")[0]}
+    assert s["rho_min = 2"].delta == s["TB-FPO"].delta  # what counts as another behavior stays the same
+    assert s["rho_min = 0.5"].rho_min == 0.5 * s["TB-FPO"].delta
+
+
+# The version of a task in which nothing is acceptable
+
+
+def liked(task, arm=NOTHING):
+    return rounds.preference(trials.files_of(PHASE, arm).config, task)
+
+
+def test_one_rule_moves_the_hidden_utility_of_every_task_and_the_method_is_left_alone():
+    assert changes(NOTHING) == ({}, {"utility_stretch": 3.0})
+    for task, spec in PHASE.files.config["utility"].items():
+        if spec is None:
+            with pytest.raises(ValueError, match="what the simulated judge wants"):
+                liked(task)
+            continue
+        for old, new in zip(spec, liked(task), strict=True):
+            assert new["high"] - new["low"] == pytest.approx(3 * (old["high"] - old["low"]))
+            assert {**new, "high": None} == {**old, "high": None}
+    # Every other arm gets exactly the numbers of rounds.yaml.
+    for arm in set(PHASE.config["arms"]) - {NOTHING}:
+        assert liked("walker", arm) == PHASE.files.config["utility"]["walker"]
+        assert trials.files_of(PHASE, arm).config["utility_stretch"] == 1
+    # What was run before this was added is still the same run.
+    assert trials.described(ready(PHASE), job())["utility"] == PHASE.files.config["utility"]["point_mass"]
+
+
+def tallest(model):
+    """The highest that the walker's torso can be above its lowest point, in any posture."""
+    data, rng, best = mujoco.MjData(model), np.random.default_rng(0), (0.0, None)
+    feet = [g for g in range(model.ngeom) if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE]
+    low, high = model.jnt_range[3:].T
+    for i in range(6000):
+        data.qpos[:] = 0
+        # At first anywhere, and then close to the best posture so far.
+        joints = rng.uniform(low, high) if i < 3000 else best[1] + rng.normal(0, 0.05, len(low))
+        data.qpos[3:] = np.clip(joints, low, high)
+        mujoco.mj_kinematics(model, data)
+        ends = [data.geom_xpos[g][2] - abs(data.geom_xmat[g][8]) * model.geom_size[g][1] - model.geom_size[g][0]
+                for g in feet]
+        height = data.body("torso").xpos[2] - min(ends)
+        best = max(best, (height, data.qpos[3:].copy()), key=lambda found: found[0])
+    return best[0]
+
+
+def test_nothing_that_can_be_attained_is_acceptable_and_the_better_one_is_still_better():
+    y_stop = PHASE.files.config["rule"]["y_stop"]
+    # The clearance is the smallest of a whole episode, so it is never more than at the start of it.
+    model = tasks.load("point_mass").mj_model
+    item, start = model.geom("fragile"), np.array([-0.7, 0.0])
+    farthest = np.linalg.norm(start - item.pos[:2]) - item.size[0] - model.geom("mass").size[0]
+    height = tallest(tasks.load("walker", 1).mj_model)
+    assert farthest == pytest.approx(0.706, abs=1e-3) and 1.3 < height < 1.5  # what phase_6.yaml says
+    for task, quantity, most in (("point_mass", "clearance", farthest), ("walker", "torso_height", height)):
+        wanted = PHASE.files.config["utility"][task][0]["high"]
+        grade = lambda x: judge.utility({quantity: x}, liked(task))
+        assert grade(most) < 0.9 * y_stop  # with room to spare
+        assert judge.utility({quantity: most}, liked(task, "TB-FPO")) >= y_stop  # and on the task itself it is fine
+        # From the unwanted motion to the best there can be, more is always better.
+        low = PHASE.files.config["utility"][task][0]["low"]
+        grades = [grade(x) for x in np.linspace(low, most, 50)]
+        assert grades[0] == 0 and (np.diff(grades) > 0).all() and grade(wanted) == pytest.approx(1 / 3)
+
+
+def test_the_judge_of_that_version_compares_like_the_one_of_the_task():
+    heights = np.random.default_rng(0).uniform(0.2, 1.4, (200, 2))
+    for a, b in heights:
+        clips = [[judge.Clip(judge.utility({"torso_height": x}, liked("walker", arm))) for x in (a, b)]
+                 for arm in (NOTHING, "TB-FPO")]
+        told = [judge.SimulatedJudge(1.0, 0).compare(*pair) for pair in clips]
+        # From 1.23 m on the task's own utility calls both perfect. This one still tells them apart.
+        assert told[0] == int(b > a) and (told[1] == told[0] or min(a, b) > 1.23)
+
+
+def test_a_run_in_which_nothing_is_acceptable_ends_with_its_budget_and_without_a_closing_stage(trainer, tmp_path):
+    grades = lambda x: judge.utility({"torso_height": 0.2 + 1.2 * x}, liked("walker"))
+
+    def asked(u):
+        return Fixed(votes=0, grade=grades(u))
+    s = dataclasses.replace(SHORT, simulation_budget=room(8), c_stop=0.5)
+    ends = {}
+    for name, made in (("nothing", asked(1.0)), ("the task", Fixed(votes=0, grade=1.0))):
+        ends[name] = make_run(trainer, tmp_path / name, s, made, evaluate=calm).run()
+    assert ends["the task"]["acceptable"] and ends["the task"]["stop"] == "confident"
+    assert ends["nothing"]["acceptable"] is False and ends["nothing"]["stop"] == "simulation budget"
+    assert 0 < ends["nothing"]["ybar"] < s.y_stop and ends["nothing"]["rounds"] == 8
+
+
+def test_a_misspelled_name_in_the_new_groups_is_refused(copied):
+    for change, named in (
+            (lambda c: c["arms"][NOTHING]["changes"].update(utility_strech=3.0), "utility_strech"),
+            (lambda c: c["arms"]["n0 = 2"]["changes"]["rule"].update(n_0=2.0), "n_0"),
+            (lambda c: c["groups"]["radius"]["arms"].append("rho_max = 12"), "rho_max = 12"),
+            (lambda c: c["groups"]["unacceptable"]["arms"].append("nothing acceptible"), "nothing acceptible")):
+        with pytest.raises(ValueError, match=named):
+            copied(change)
 
 
 # Where the wanted behavior is

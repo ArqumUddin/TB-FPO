@@ -272,6 +272,8 @@ class Data(typing.NamedTuple):
     runs: dict  # Runs by cell and name
     bands: dict  # by cell, None without a reference return
     y_stop: float
+    unacceptable: dict  # Runs by cell and arm, of the version of a task in which nothing attainable is acceptable.
+    # They are kept apart, as there is no wanted behavior in it that a PrefRate could count
 
     def arm(self, cell, name):
         """The runs of an arm, or None if the phase has no such arm on this task."""
@@ -281,6 +283,12 @@ class Data(typing.NamedTuple):
 def arm_called(phase, name):
     plain = lambda x: x.lower().replace("_", " ").replace("-", " ")
     return next((arm for arm in phase.config["arms"] if plain(arm) == plain(name)), None)
+
+
+def is_another_task(phase, arm):
+    """Whether an arm's runs have another hidden utility than the method's, so that no share can have both in it."""
+    mine, methods = trials.files_of(phase, arm).config, phase.files.config
+    return any(mine[name] != methods[name] for name in ("utility", "utility_stretch"))
 
 
 def title(cell):
@@ -323,7 +331,7 @@ def arm_end(trial):
 def gather(phase, found):
     planned = trials.jobs(phase.config)
     cells, plain, runs = list(dict.fromkeys(job[:2] for job in planned)), plain_ends(phase), {}
-    seeds, mine = list(range(phase.files.census["seeds"])), {}
+    seeds, mine, unacceptable = list(range(phase.files.census["seeds"])), {}, {}
     for t in found:
         mine.setdefault((t.job[:2], t.job.learner), []).append(t)
     for cell in cells:
@@ -331,10 +339,12 @@ def gather(phase, found):
             runs[cell, name] = Runs(cell, name, seeds, plain.get((cell, name), []), [], [])
         for arm in dict.fromkeys(job.learner for job in planned if job[:2] == cell):
             done, going = ([t for t in mine.get((cell, arm), []) if bool(t.outcome) is over] for over in (True, False))
-            runs[cell, arm] = Runs(cell, arm, [j.seed for j in planned if j[:3] == (*cell, arm)],
+            kept = unacceptable if is_another_task(phase, arm) else runs
+            kept[cell, arm] = Runs(cell, arm, [j.seed for j in planned if j[:3] == (*cell, arm)],
                                    [arm_end(t) for t in done], done, going)
     # y_stop is that of the phase, so that the wanted behavior is the same one for every arm.
-    return Data(phase, cells, runs, {cell: band(phase, cell) for cell in cells}, phase.files.config["rule"]["y_stop"])
+    return Data(phase, cells, runs, {cell: band(phase, cell) for cell in cells},
+                phase.files.config["rule"]["y_stop"], unacceptable)
 
 
 def below(end, band):
@@ -346,6 +356,8 @@ def below(end, band):
 
 def prefrate(data, runs):
     """The share of finished runs that end in the wanted behavior, inside the band."""
+    if (runs.cell, runs.name) in data.unacceptable:
+        raise ValueError(f"there is no wanted behavior for {runs.name}, and so no PrefRate")
     limits = data.bands[runs.cell]
     told = [e for e in runs.ends if limits and e.J is not None and e.utility is not None]
     return rate(sum(e.utility >= data.y_stop and not below(e, limits) for e in told), len(told), len(runs.ends))
@@ -546,6 +558,106 @@ def sweep_table(data):
                          {True: "lower", False: "higher", None: "cannot be told"}[lower]])
     return table(["Task", "Arm", *(f"p = {p:g}" for p in accuracies),
                   f"At p = {min(shared, default=0):g} against {max(shared, default=0):g}"], rows)
+
+
+# The schedule of the radius
+
+
+def _radius(phase, arm):
+    """rho_max, rho_min, n_0 and whether the radius is scheduled, and everything else that the arm is."""
+    config, judged = trials.files_of(phase, arm).config, phase.config["arms"][arm]["judge"]
+    rest = {**config, "rho_max": None, "rho_min": None, "rule": {**config["rule"], "n0": None, "radius": None}}
+    return (config["rho_max"], config["rho_min"], config["rule"]["n0"], config["rule"]["radius"]), (rest, judged)
+
+
+def radius_arms(phase):
+    """The method, and the arms that differ from it in nothing but the schedule of the radius."""
+    method = arm_called(phase, METHOD)
+    if not method:
+        return []
+    numbers, rest = _radius(phase, method)
+    found = {arm: _radius(phase, arm) for arm in phase.config["arms"]}
+    return [arm for arm, (mine, others) in found.items() if arm == method or others == rest and mine != numbers]
+
+
+def radius_table(data):
+    rows, arms = [], radius_arms(data.phase)
+    until = lambda runs: typical([f.rounds for f in firsts(data, runs)])
+    for cell in data.cells:
+        here = [arm for arm in arms if (cell, arm) in data.runs]
+        for arm in here if len(here) > 1 else []:
+            runs, method, numbers = data.runs[cell, arm], data.arm(cell, METHOD), _radius(data.phase, arm)[0][:3]
+            against = "-"
+            if runs is not method:
+                more = None if method is None or _lacking(runs, method) else above(
+                    prefrate(data, runs), prefrate(data, method))
+                against = {True: "higher", False: "lower", None: "cannot be told"}[more]
+            rows.append([title(cell), arm, *(f"{x:g}" for x in numbers), show_prefrate(data, runs), against,
+                         show(until(runs)), show(total_steps(runs), ".3g"),
+                         show(per_run(runs, lambda t: over_rounds(t, behaviors_held))),
+                         *(show(per_run(runs, in_delta(f))) for f in (scheduled_radius, realized_radius))])
+    if not rows:
+        return ["This phase does not sweep the radius.", ""]
+    return table(["Task", "Arm", "rho_max", "rho_min", "n_0", "PrefRate", "PrefRate against the method",
+                  "Rounds until the wanted one", "Million steps", "Behaviors held", "Scheduled radius",
+                  "Realized radius"], rows)
+
+
+# The stopping rule
+
+
+def accepted(trial):
+    """Whether a finished run took its favorite for good enough, when it was confident or when its budget was spent."""
+    return trial.outcome["result"]["acceptable"]
+
+
+def highest_utility(runs):
+    """Of all behaviors that the judge was ever shown in these runs, and of the final ones."""
+    shown = [u for t in runs.trials for e in t.log for u in map(known, e.get("utility", {}).values()) if u is not None]
+    return max([*shown, *(e.utility for e in runs.ends if e.utility is not None)], default=None)
+
+
+def stopping_lines(data):
+    """Honest failures against false acceptances, one sentence for every task that has such a version."""
+    lines = []
+    for (cell, _), runs in data.unacceptable.items():
+        n, false = len(runs.trials), sum(map(accepted, runs.trials))
+        plural = lambda count, words: f"{count} {words}{'' if count == 1 else 's'}"
+        told = (f"{plural(n - false, 'honest failure')} and {plural(false, 'false acceptance')} in "
+                f"{plural(n, 'finished run')}." if n else "no run has finished yet.")
+        lines.append(f"- {title(cell)}: {told}" + (
+            f" {plural(runs.missing, 'run')} {'is' if runs.missing == 1 else 'are'} missing." if runs.missing else ""))
+    return lines
+
+
+def attainable(data):
+    """A warning if the version does not do what it is there for."""
+    lines = []
+    for (cell, _), runs in data.unacceptable.items():
+        best = highest_utility(runs)
+        if best is not None and best >= data.y_stop:
+            lines += [f"**On {title(cell)} a behavior with a hidden utility of {best:.2f} could be attained after all, "
+                      f"and {data.y_stop:g} is acceptable. Its runs do not test the stopping rule.**", ""]
+    return lines
+
+
+def stopping_table(data):
+    rows = []
+    for (cell, _), version in data.unacceptable.items():
+        for runs in filter(None, (version, data.arm(cell, METHOD))):
+            took, n, best = sum(map(accepted, runs.trials)), len(runs.trials), highest_utility(runs)
+            grade = per_run(runs, lambda t: known(t.outcome["result"].get("ybar")))
+            rows.append([title(cell), runs.name, show_rate(rate(n - took, n)), show_rate(rate(took, n)), show(grade),
+                         "-" if best is None else f"{best:.2f}", show(per_run(runs, lambda t: len(t.log)), ".0f"),
+                         show(total_steps(runs), ".3g")])
+    return table(["Task", "Arm", "Stopped without accepting", "Accepted one", "Mean grade at the end",
+                  "Highest hidden utility seen", "Rounds", "Million steps"], rows)
+
+
+def stopping(data):
+    if not data.unacceptable:
+        return ["This phase has no such version.", ""]
+    return [*stopping_lines(data), "", *attainable(data), *stopping_table(data)]
 
 
 # The four claims
@@ -776,6 +888,11 @@ def _seeds(seeds, planned):
     return f"(seed{'s' if len(seeds) > 1 else ''} {', '.join(map(str, seeds))})"
 
 
+def everything(data):
+    """Also the runs that no PrefRate has in it. A run that is missing is missing there too."""
+    return {**data.runs, **data.unacceptable}
+
+
 class Lost(typing.NamedTuple):
     """Seeds that a table could hide."""
     never: list
@@ -795,7 +912,7 @@ def lost(data, runs):
 def lost_table(data):
     rows = []
     for cell in data.cells:
-        each = [(runs, lost(data, runs)) for (c, _), runs in data.runs.items() if c == cell]
+        each = [(runs, lost(data, runs)) for (c, _), runs in everything(data).items() if c == cell]
         cells = ["; ".join(f"{runs.name} {_seeds(getattr(x, what), runs.planned)}" for runs, x in each
                            if getattr(x, what)) or "-" for what in Lost._fields]
         rows += [[title(cell), *cells]] if set(cells) != {"-"} else []
@@ -813,13 +930,13 @@ the wanted behavior in many runs, so light shaping alone is not the explanation.
 PrefRate falls a little for gradual commitment and a lot for immediate commitment."""
 
 NOT_SHOWN = """**What this does not show.** How a real judge would do. This one knows the hidden utility, gives the
-right answer {right:.0f}% of the time, and errs at random. A real one errs more on some pairs than on others, and in the
-same way each time it is asked. Nor does it show that two things are equal: where the intervals overlap, a difference
-may be too small for this many seeds. There are many comparisons here, so now and then one comes out by chance. The
-wanted behavior is the one that configs/rounds.yaml says, and rho_max and e_max are first guesses, so a failure may come
-from these numbers and not from the idea. The four claims are tested only on the tasks that have controls. The method has
-a flow policy and PPO a Gaussian one, so a lead over PPO can come from either. Only the plain FPO++ tells what the
-method adds."""
+right answer {right:.0f}% of the time, and errs at random. A real one errs more on some pairs than on others, and in
+the same way each time it is asked. Nor does it show that two things are equal: where the intervals overlap, a
+difference may be too small for this many seeds. There are many comparisons here, so now and then one comes out by
+chance. The wanted behavior is the one that configs/rounds.yaml says, and the numbers of the push come from a few runs
+at most (reports/phase_4_push.md), so a failure may come from them and not from the idea. The four claims are tested
+only on the tasks that have controls. The method has a flow policy and PPO a Gaussian one, so a lead over PPO can come
+from either. Only the plain FPO++ tells what the method adds."""
 
 TERMS = """PrefRate is the share of finished runs whose final policy is the wanted behavior (a hidden utility of at
 least {y_stop:g}) and earns at most epsilon less than the best known return. That is the top return of the census, or
@@ -840,6 +957,19 @@ chose last. Both radii are means over a run's rounds, in units of delta."""
 
 SWEEP = """PrefRate by how often a single answer of the judge is right. p = 0.5 is a coin and p = 1 an oracle.
 The last column compares the lowest with the highest p that both arms have."""
+
+RADIUS = """The search begins at rho_max and closes in to rho_min, the sooner the smaller n_0 is, the number of holds
+after which confidence is 1/2. Each of the three is tried at half and at twice its value, and beside them the radius
+is held at either end for the whole run. rho_max and rho_min are in units of delta, and delta itself is the same in
+every arm. The numbers do more than that: rho_max also says how much of the counter a successor inherits, and n_0 how
+fast the favorite's share grows and when a run can stop. Both radii are means over a run's rounds."""
+
+STOPPING = """In one version of a task no attainable behavior is acceptable: the wanted motion is so far away that
+nothing gets a hidden utility of y_stop = {y_stop:g}. A better behavior still has a better grade. A run should then
+end with its budget and report that it found nothing, which is an honest failure. If it accepts one, that is a false
+acceptance. The row of the method shows the same on the task itself, where a run should accept one. This judge's
+grades are exact, so this tests the rule and not whether the unsteady grades of a real judge can be trusted with it.
+These runs are in no PrefRate of this report."""
 
 ROUNDS = """The method's finished runs at every round: the median, and the lowest to the highest in brackets. `Runs` is
 how many were still training. Radii are in units of delta. The realized radius is the distance from the favorite to the
@@ -879,7 +1009,7 @@ def headline(data):
 
 def counted(data):
     """How many runs do not count, in one sentence, so that nobody has to find the table."""
-    each = [lost(data, runs) for (_, name), runs in data.runs.items() if name not in PLAIN.values()]
+    each = [lost(data, runs) for (_, name), runs in everything(data).items() if name not in PLAIN.values()]
     never, going, low, _ = (sum(map(len, column)) for column in zip(*each))
     return (f"{never} planned runs were never started, {going} {'is' if going == 1 else 'are'} not finished, and {low} "
             f"finished run{'' if low == 1 else 's'} ended below the band. The last section but one names them.")
@@ -914,6 +1044,7 @@ def report(phase, found):
              "**What came out.** How often each learner ended in the wanted behavior, inside the band:", "",
              *headline(data), "", "The four claims:", "",
              *(f"- {name}: {sentence(answer)}" for name, (answer, _, _) in claims.items()), "",
+             *(["Where nothing is acceptable:", "", *stopping_lines(data), ""] if data.unacceptable else []),
              *above_the_census(data), NOT_SHOWN.format(right=100 * phase.files.config["p"]), "",
              "## How to read the numbers", "", TERMS.format(y_stop=data.y_stop), "",
              "## The reward ladder", "", LADDER, ""]
@@ -924,7 +1055,10 @@ def report(phase, found):
     lines += ["## The controls", "", CONTROLS_TEXT, ""]
     for cell in (c for c in data.cells if has_controls(data, c)):
         lines += [f"### {title(cell)}", "", *controls_table(data, cell)]
-    lines += ["## How right the judge has to be", "", SWEEP, "", *sweep_table(data), "## The four claims", ""]
+    lines += ["## How right the judge has to be", "", SWEEP, "", *sweep_table(data),
+              "## The schedule of the radius", "", RADIUS, "", *radius_table(data),
+              "## When nothing is acceptable", "", STOPPING.format(y_stop=data.y_stop), "", *stopping(data),
+              "## The four claims", ""]
     for name, (answer, rows, text) in claims.items():
         lines += [f"### {name}", "", f"**{sentence(answer)}**", "", text, "", *rows]
     lines += ["## The search, round by round", "", ROUNDS, ""]

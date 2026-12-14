@@ -34,3 +34,9 @@ fpo-check:
 .PHONY: phase3 phase4 phase5 phase6
 phase3 phase4 phase5 phase6: phase%:
 	python scripts/phase_$*.py --config configs/phase_$*.yaml
+
+# Sets the numbers of the push, and so comes before phase4. The point mass first, then the walker. Its report ends with
+# the setting to put into configs/rounds.yaml.
+.PHONY: phase4-push
+phase4-push:
+	python scripts/phase_4_push.py --config configs/phase_4_push.yaml

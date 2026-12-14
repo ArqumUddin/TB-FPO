@@ -1,0 +1,100 @@
+# Phase 4, before everything else in it: the sweep that sets the push. rounds.yaml has five numbers that are guesses,
+# rho_max, e_max, I_e, I_s and noise_max. On toys with learner settings like those of the real tasks, no challenger
+# left its place in any of 23 runs with the push. So it may be too weak, or exploring too short. This finds out, with
+# one number changed at a time, and ends with a rule that chooses (`choice`).
+#
+# These are numbers of the method and not of a reward. The rewards stay as docs/TASKS.md has them (rule 5 of
+# AGENT_INSTRUCTIONS.md). The push is paid by the trainer, outside of the task, and is in no return that is reported.
+rounds: rounds.yaml  # every number that is not changed below
+
+changes:
+  # The present values, written out again. rounds.yaml gets new ones once the sweep has chosen, and the sweep has to
+  # stay what it was, or its runs would no longer fit their settings.
+  rho_max: 6.67
+  e_max: 10.0
+  I_e: 0.05
+  I_s: 0.05
+  # All else is that of phase_4.yaml, for the reasons given there. Nobody is asked, so the radius stays at rho_max and
+  # the weight at its ceiling in every round, and both can be seen at work for the whole run.
+  simulation_budget: 2.08
+  I_final: 0
+  rule:
+    noise_max: 3.0
+    w_max: 0.25
+    n_reset: 1000
+
+# The seeds are none that a later phase uses. A setting that had luck with a seed would look good on it again.
+#
+# Hours are for this machine, with 4 minutes for a plain run on the point mass and 30 on the walker. A run of the sweep
+# is as long as 2.08 of them.
+groups:
+  # All settings, as it takes minutes. `python scripts/phase_4_push.py --config ... --group point_mass` runs it alone.
+  point_mass:  # 48 runs, about 7 hours
+    arms: [present, no push, "rho_max = 3.33", "rho_max = 13.3", "e_max = 5", "e_max = 20", "I_e = 0.025", "I_e = 0.1",
+           "I_e = 0.2", "I_s = 0.025", "I_s = 0.1", "I_e = I_s = 0.1", "rho_max = 13.3, e_max = 20", "noise_max = 3",
+           "noise_max = 1.5", "noise_max = 6"]
+    tasks:
+      point_mass: {seeds: &seeds [100, 101, 102]}
+  # The changes that make the push stronger or exploring longer, which is what may be wrong with it. Only a setting of
+  # this group can be chosen. If the point mass shows that another one is better, it has to be added here first.
+  walker:  # 18 runs, about 19 hours
+    arms: [present, no push, "rho_max = 3.33", "e_max = 20", "I_e = 0.1", "I_e = I_s = 0.1"]
+    tasks:
+      walker: {seeds: *seeds, rungs: [1]}
+
+# One number each, at half and at twice the present value. Twice is as far as e_max can go: at 33 the allowance is the
+# whole top return, and a challenger might do nothing at all.
+arms:
+  present: {push: true, judge: false}
+  no push: {push: false, judge: false}  # what labels do by themselves, and how much a favorite moves while it learns
+  # A wider ring is a weaker push. The slope of the ring term at the favorite falls as 1 / rho, for the same allowance.
+  # delta is half the distance of the two closest drawn motions, so the next behavior may be only 2 delta away.
+  rho_max = 3.33: {push: true, judge: false, changes: {rho_max: 3.33}}
+  rho_max = 13.3: {push: true, judge: false, changes: {rho_max: 13.3}}
+  e_max = 5: {push: true, judge: false, changes: {e_max: 5.0}}
+  e_max = 20: {push: true, judge: false, changes: {e_max: 20.0}}
+  # With one value more on the side that is in doubt. On the point mass 0.05 is 6 iterations.
+  I_e = 0.025: {push: true, judge: false, changes: {I_e: 0.025}}
+  I_e = 0.1: {push: true, judge: false, changes: {I_e: 0.1}}
+  I_e = 0.2: {push: true, judge: false, changes: {I_e: 0.2}}
+  I_s = 0.025: {push: true, judge: false, changes: {I_s: 0.025}}
+  I_s = 0.1: {push: true, judge: false, changes: {I_s: 0.1}}
+
+  # Two pairs. Who explores for longer gets farther and lands lower, and needs longer to climb back. With only one of
+  # the two changed, a challenger either never leaves or has no time to return to the band.
+  I_e = I_s = 0.1: {push: true, judge: false, changes: {I_e: 0.1, I_s: 0.1}}
+  # Twice as wide and with twice the allowance, the slope is the present one. If this works and rho_max = 13.3 alone
+  # does not, the wide ring was too weak and not too far away.
+  rho_max = 13.3, e_max = 20: {push: true, judge: false, changes: {rho_max: 13.3, e_max: 20.0}}
+
+  # The control "noise schedule" of Phase 6 has a number of its own. It explores with noise and without the ring, so it
+  # competes with none of the others. On the point mass only, as it is a control.
+  noise_max = 3: {push: true, judge: false, changes: {rule: {noise: scheduled}}}
+  noise_max = 1.5: {push: true, judge: false, changes: {rule: {noise: scheduled, noise_max: 1.5}}}
+  noise_max = 6: {push: true, judge: false, changes: {rule: {noise: scheduled, noise_max: 6.0}}}
+
+# The rule that chooses, written down on 2026-12-14, before any run, and the same for every task. It goes by returns and
+# places. Nobody is asked in these runs, and the hidden utility is not even measured.
+#
+# A setting passes if it does so on every task:
+#   1. In at least `found` of the rounds, a challenger was delta or more away from the favorite when exploring ended,
+#      and at the end of the round it was tied with the best return, had a single behavior and was still that far away.
+#   2. Its favorites left their place in at most `dragged` more of the rounds than those of the runs without the push.
+# Of those that pass, the one whose labels hold the most behaviors is taken, by its worst task. Up to `equal` fewer are
+# as many, and then the one that gave up the least return while exploring is taken, in units of epsilon.
+# If none passes, none is taken, and the report says so.
+choice:
+  left_out: 0.5  # share of a run's rounds that does not count, the first ones. The labels still learn the task then
+  found: 0.5  # a tie is held open more often than not
+  dragged: 0.1  # 3 of the 30 rounds that three runs have
+  equal: 0.1  # behaviors. The same 3 rounds in 30 with one behavior more
+
+# Not swept:
+# - delta and epsilon. The census fixed them before any policy was compared.
+# - rho_min and n_0. They matter once the search closes in, which takes a judge. Phase 6 sweeps them (group `radius`).
+# - The bandwidth, which the proposal sets to half the radius, and the window W, which is one stride.
+# - I_final and the simulation budget. Nothing is pushed in the closing stage, and these runs have none.
+# - K, the shares, recycling and the direction model, which are no part of the push. All settings of the learner.
+# - Any other combination, and the other tasks and rungs. One setting has to do for all of them, in units of their own
+#   delta, epsilon and length of training.
+# - noise_max on the walker.

@@ -352,7 +352,6 @@ def test_a_task_without_controls_is_left_out_of_their_tables_and_of_the_claims(t
 
 
 def test_the_sweep_has_the_method_and_immediate_commitment_at_every_accuracy(tmp_path):
-    made = lambda **changes: {**EVERYTHING, "changes": changes}
     at_once = {"rule": {"commitment": "immediate"}}
     arms = {ladder.METHOD: made(), "immediate commitment": made(**at_once), "coin": made(p=0.5),
             "p = 0.6": made(p=0.6), "immediate commitment, p = 0.6": made(**at_once, p=0.6)}
@@ -368,6 +367,112 @@ def test_the_sweep_has_the_method_and_immediate_commitment_at_every_accuracy(tmp
     found = [a_trial(t.job.seed, (float(t.job.learner == ladder.METHOD),), arm=t.job.learner) for t in found]
     gradual, _ = rows_of(section(ladder.report(a_phase(tmp_path, arms), found), "## How right the judge has to be"))
     assert gradual[last] == "lower"
+
+
+# The sweep of the radius
+
+
+def made(**changes):
+    return {**EVERYTHING, "changes": changes}
+
+
+RADII = {ladder.METHOD: made(), "rho_max = 3": made(rho_max=3.0), "n0 = 8": made(rule={"n0": 8.0}),
+         "constant radius, rho_min": made(rule={"radius": "rho_min"}), "coin": made(p=0.5),
+         "both": made(p=0.5, rho_max=3.0)}
+
+
+def test_the_radius_has_a_table_with_the_three_numbers_of_every_arm_and_the_constant_radii(tmp_path):
+    found = [a_trial(seed, (0.0, 1.0)) for seed in range(6)]
+    found += [a_trial(seed, (0.0, 0.0), arm="rho_max = 3", rho=2.0) for seed in range(6)]
+    rows = rows_of(section(ladder.report(a_phase(tmp_path, RADII), found), "## The schedule of the radius"))
+    # The other arms change something else, or something else too.
+    assert [r["Arm"] for r in rows] == [ladder.METHOD, "rho_max = 3", "n0 = 8", "constant radius, rho_min"]
+    assert [(r["rho_max"], r["rho_min"], r["n_0"]) for r in rows] == [
+        ("6.67", "1", "4"), ("3", "1", "4"), ("6.67", "1", "8"), ("6.67", "1", "4")]
+    method, narrow, patient, _ = rows
+    assert method["PrefRate"].startswith("100% (6 of 6)") and method["PrefRate against the method"] == "-"
+    assert method["Rounds until the wanted one"].startswith("2") and method["Scheduled radius"].startswith("3.00")
+    assert narrow["PrefRate against the method"] == "lower" and narrow["Scheduled radius"].startswith("2.00")
+    assert narrow["Rounds until the wanted one"].startswith("never")
+    assert patient["PrefRate"] == "no run yet, 6 missing"
+    assert patient["PrefRate against the method"] == "cannot be told"
+
+
+def test_without_a_sweep_of_the_radius_the_report_says_so(tmp_path):
+    text = section(ladder.report(a_phase(tmp_path, [ladder.METHOD, "no push"]), []), "## The schedule of the radius")
+    assert "does not sweep the radius" in text and rows_of(text) == []
+
+
+# The version in which nothing is acceptable
+
+UNACCEPTABLE = "nothing acceptable"
+
+
+def stopping(tmp_path, accepted, finished=6, cells=("walker",), **more):
+    """A phase with the method and this version, and its runs. `accepted` says of each whether it took something."""
+    arms = {ladder.METHOD: made(), UNACCEPTABLE: made(utility_stretch=3.0)}
+    phase = a_phase(tmp_path, arms, {"walker": [1], "point_mass": None} if len(cells) > 1 else None)
+    found = [a_trial(seed, (0.0, 1.0)) for seed in range(6)]
+    for seed, took in enumerate(accepted):
+        run = a_trial(seed, (0.1, 0.3), arm=UNACCEPTABLE, finished=seed < finished, **more)
+        if run.outcome:
+            run.outcome["result"].update(acceptable=took, ybar=0.6 if took else 0.3,
+                                         stop="confident" if took else "simulation budget")
+        found.append(run)
+    return phase, found
+
+
+def test_honest_failures_are_counted_against_false_acceptances(tmp_path):
+    text = ladder.report(*stopping(tmp_path, [False] * 5 + [True]))
+    part = section(text, "## When nothing is acceptable")
+    version, method = rows_of(part)
+    assert version["Arm"] == UNACCEPTABLE and method["Arm"] == ladder.METHOD
+    assert version["Stopped without accepting"].startswith("83% (5 of 6)")
+    assert version["Accepted one"].startswith("17% (1 of 6)")
+    assert version["Mean grade at the end"].startswith("0.30") and version["Highest hidden utility seen"] == "0.30"
+    assert method["Accepted one"].startswith("100% (6 of 6)")
+    said = "walker, rung 1: 5 honest failures and 1 false acceptance in 6 finished runs."
+    assert said in part and said in text[: text.index("## How to read the numbers")]
+
+
+def test_a_run_of_that_version_that_is_not_finished_is_neither(tmp_path):
+    phase, found = stopping(tmp_path, [False] * 4, finished=3)
+    text = ladder.report(phase, found)
+    assert "walker, rung 1: 3 honest failures and 0 false acceptances in 3 finished runs. 3 runs are missing." in text
+    lost, = rows_of(section(text, "## Runs that are missing or do not count"))
+    assert f"{UNACCEPTABLE} (seed 3)" in lost["Not finished"]
+    assert f"{UNACCEPTABLE} (seeds 4, 5)" in lost["Never started"]
+    assert "2 planned runs were never started, 1 is not finished" in text
+    nothing = ladder.report(*stopping(tmp_path, []))
+    assert "walker, rung 1: no run has finished yet. 6 runs are missing." in nothing
+
+
+def test_the_runs_of_that_version_are_in_no_prefrate(tmp_path):
+    phase, found = stopping(tmp_path, [False] * 6)
+    with_them, without = (ladder.report(phase, runs) for runs in (found, found[:6]))
+    data = ladder.gather(phase, found)
+    assert data.arm(CELL, UNACCEPTABLE) is None and not any(name == UNACCEPTABLE for _, name in data.runs)
+    with pytest.raises(ValueError, match=UNACCEPTABLE):
+        ladder.prefrate(data, data.unacceptable[CELL, UNACCEPTABLE])
+    for text in (with_them, without):
+        for row in rows_of(text):
+            assert "PrefRate" not in row or UNACCEPTABLE not in row.values()
+    for title in ("## The reward ladder", "## The controls", "## How right the judge has to be", "## The four claims",
+                  "## The schedule of the radius", "## The search, round by round"):
+        assert section(with_them, title) == section(without, title)
+
+
+def test_the_report_warns_if_something_acceptable_could_be_attained_after_all(tmp_path):
+    good = ladder.report(*stopping(tmp_path, [False] * 6))
+    assert "could be attained" not in good
+    bad = ladder.report(*stopping(tmp_path, [True] * 6, log=[entry(0, 0.55)]))
+    assert "**On walker, rung 1 a behavior with a hidden utility of 0.55 could be attained after all" in bad
+
+
+def test_a_phase_without_that_version_says_so(tmp_path):
+    text = ladder.report(a_phase(tmp_path), [a_trial(seed) for seed in range(6)])
+    assert "has no such version" in section(text, "## When nothing is acceptable")
+    assert "honest failure" not in text[: text.index("## How to read the numbers")]
 
 
 # The claims
@@ -583,3 +688,6 @@ def test_every_field_is_read_from_a_log_that_rounds_wrote(tmp_path):
 def test_every_arm_that_the_report_looks_for_is_in_the_shipped_config():
     phase = trials.read(CONFIGS / "phase_6.yaml")
     assert [name for name in ladder.CONTROLS if ladder.arm_called(phase, name) is None] == []
+    groups = phase.config["groups"]
+    assert set(ladder.radius_arms(phase)) == set(groups["radius"]["arms"])
+    assert [arm for arm in phase.config["arms"] if ladder.is_another_task(phase, arm)] == groups["unacceptable"]["arms"]

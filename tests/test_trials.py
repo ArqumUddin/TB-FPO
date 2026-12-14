@@ -104,7 +104,7 @@ def toy(trainer, phase, monkeypatch):
             return rounds.Clip(utility(seen["z"][k, 0]), measured={"recovery": 0.25})
         world.prepared.append(folder)
         # What the job's arm changes. All numbers are the toy's own.
-        switches = {name: files.config["rule"][name] for name in (*rounds.CHOICES, "eta_max")}
+        switches = {name: files.config["rule"][name] for name in (*rounds.CHOICES, "eta_max", "n0")}
         return rounds.Run(trainer, world.evaluate, show, judge or world.asked or rounds.SimulatedJudge(1.0, seed),
                           dataclasses.replace(world.rule, **switches), seed, folder)
     # It is called like the real one or not at all.
@@ -189,6 +189,13 @@ def test_the_grid_goes_seed_by_seed_and_can_be_limited_to_one_task(phase):
     assert {j.task for j in trials.jobs(phase.config, "walker")} == {"walker"}
     with pytest.raises(ValueError, match="wolker"):
         trials.jobs(phase.config, "wolker")
+
+
+def test_a_group_can_name_its_seeds_or_say_how_many():
+    config = {"arms": {"push on": ON}, "groups": {
+        "some": {"arms": ["push on"], "tasks": {"point_mass": {"seeds": 2}}},
+        "these": {"arms": ["push on"], "tasks": {"point_mass": {"seeds": [7, 100]}}}}}
+    assert [j.seed for j in trials.jobs(config)] == [0, 1, 7, 100]
 
 
 # The two parts that an arm can take out
@@ -464,6 +471,15 @@ def test_a_favorite_without_a_behavior_has_not_moved_by_any_known_distance():
     found = trials.moves(log, delta=1.0)
     assert [m.moved for m in found] == [None, None, None, None, pytest.approx(1)]
     assert [m.since for m in found] == [None, None, None, pytest.approx(1), pytest.approx(2)]
+
+
+def test_rounds_at_the_start_can_be_left_out_and_still_say_where_the_favorite_came_from(toy, phase):
+    toy.make(job(), DRAGGED)
+    trial, = trials.collect(phase)
+    whole, late, last = (trials.drag(trial, skip) for skip in (0, 2, 3))
+    assert (whole.left, whole.rounds, whole.below) == (1, 3, 2)
+    assert (late.left, late.rounds, late.below) == (1, 2, 2) and late.largest == pytest.approx(2)
+    assert (last.left, last.rounds) == (0, 1)
 
 
 # The reports

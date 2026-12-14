@@ -74,7 +74,8 @@ def files_of(phase, name):
 
 def _of_group(group, task):
     cells = {name: cell for name, cell in group["tasks"].items() if task in (None, name)}
-    found = [job for name, cell in cells.items() for job in experiment.jobs({"seeds": range(cell["seeds"]), "tasks": {
+    seeds = lambda cell: range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"]  # so many, or these
+    found = [job for name, cell in cells.items() for job in experiment.jobs({"seeds": seeds(cell), "tasks": {
         name: {"rungs": cell.get("rungs", [None]), "learners": group["arms"]}}})]
     return sorted(found, key=lambda job: job.seed)  # a part of a group then covers every cell already
 
@@ -337,6 +338,24 @@ def moves(log, delta):
     return found
 
 
+class Drag(typing.NamedTuple):
+    """What became of the favorites of one run."""
+    left: int  # rounds in which one left its place
+    rounds: int  # rounds for which that is known
+    largest: float | None
+    farthest: float | None
+    below: int
+
+
+def drag(trial, skip=0):
+    """`skip` rounds at the start are not counted. They only say where the favorite came from."""
+    s, found = trial.settings, moves(trial.log, trial.settings["delta"])[skip:]
+    moved, since = ([getattr(m, name) for m in found if getattr(m, name) is not None] for name in ("moved", "since"))
+    return Drag(sum(x >= 1 for x in moved), len(moved), max(moved, default=None), max(since, default=None),
+                # Asked this way round, a return that is not a number is below too.
+                sum(not m.J >= e["J_ref"] - s["epsilon"] for m, e in zip(found, trial.log[skip:])))
+
+
 # What the reports share
 
 
@@ -392,8 +411,9 @@ def benchmark(phase, found):
             "final return in this table.", "", experiment.benchmark_tables(rows)]
 
 
-def main(script, description, report):
-    """The command line of a phase. `report(phase, found)` gives the text of its report."""
+def main(script, description, report, check=lambda phase: None):
+    """The command line of a phase. `report(phase, found)` gives the text of its report. `check(phase)` raises if
+    something is wrong with what only the report reads, which should not turn up after the runs."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--job", help="train only this one, as JSON")
@@ -402,6 +422,7 @@ def main(script, description, report):
     parser.add_argument("--no-train", action="store_true", help="only write the report, from the runs there are")
     args = parser.parse_args()
     phase = read(args.config)
+    check(phase)
     if args.job:
         return run(phase, experiment.Job(*json.loads(args.job)))
     failed = [] if args.no_train else run_missing(script, args.config, phase, args.task, args.group)
