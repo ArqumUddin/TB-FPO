@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 import pytest
+import warp as wp
 from mujoco_playground._src import mjx_env
 
 from tb_fpo import scenes, tasks
@@ -188,3 +189,19 @@ def test_episodes_end_on_time_under_the_training_wrappers(name):
         done.append(float(state.done[0]))
     assert done == [0, 0, 1]
     np.testing.assert_allclose(state.data.qpos, start)  # back at the start
+
+
+@pytest.mark.skipif(jax.default_backend() != "gpu", reason="only a GPU records its steps")
+def test_a_step_is_recorded_once_and_not_for_every_place_in_memory(monkeypatch):
+    # Warp records a step as a GPU program. By default it does so again whenever the data lies elsewhere, and each
+    # recording keeps its own addresses: 1 GB on the arm, where training crashed at the 32nd.
+    recorded, enter = [], wp.ScopedCapture.__enter__
+    monkeypatch.setattr(wp.ScopedCapture, "__enter__", lambda self: recorded.append(1) or enter(self))
+    env = tasks.load("point_mass")
+    state, step = jax.vmap(env.reset)(jax.random.split(jax.random.PRNGKey(0), 4)), jax.jit(jax.vmap(env.step))
+    kept = [state]  # no place in memory becomes free again
+    for _ in range(6):
+        kept.append(jax.block_until_ready(step(kept[-1], jnp.zeros((4, env.action_size)))))
+        if len(kept) == 2:
+            first = len(recorded)
+    assert first > 0 and len(recorded) == first

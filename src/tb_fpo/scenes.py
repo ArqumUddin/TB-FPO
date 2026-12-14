@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import mujoco
 from ml_collections import config_dict
 from mujoco import mjx
+from mujoco.mjx.warp.types import GraphMode
 from mujoco_playground._src import mjx_env
 
 ASSETS = Path(__file__).parent / "assets"
@@ -29,7 +30,12 @@ class Scene(mjx_env.MjxEnv):
     def __init__(self, model, config):
         super().__init__(config_dict.create(**config))
         self._mj_model = model
-        self._mjx_model = mjx.put_model(model, impl=self._config.impl)
+        # By default Warp records a step again for every place in memory that its data has lain in,
+        # and each recording keeps addresses for all of its buffers. Those are 1 GB on the arm, and
+        # FPO++ crashed at the 32nd, with a third of the GPU still free. Staged, it copies the data
+        # to one fixed place and records once.
+        staged = {"graph_mode": GraphMode.WARP_STAGED} if self._config.impl == "warp" else {}
+        self._mjx_model = mjx.put_model(model, impl=self._config.impl, **staged)
 
     def _start(self, qpos, **fields):
         c = self._config
