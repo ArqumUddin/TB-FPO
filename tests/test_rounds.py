@@ -634,10 +634,11 @@ def test_a_run_that_found_nothing_acceptable_says_so_and_has_no_closing_stage(tr
 # Whether it works
 
 
-# Made for speed. With LEARNER the labels take hundreds of iterations to move apart, as in test_spacing. The vectors
-# of the labels are long, because with 32 numbers the push on the challenger dragged the favorite along on 4 of 6
-# seeds. With 128 the judge got to install the wanted way on seeds 0, 1, 2 and 4 of 0 to 5, and only 0 and 1 still had
-# it inside the band after the closing stage. So this shows that the loop can work and not how often it does.
+# Made for speed. With LEARNER the labels take hundreds of iterations to move apart, as in test_spacing. This learner
+# does not hold still: with its wide clip range the favorite wandered to the other way on 19 of 24 seeds without any
+# push, and on 23 with it. The judge got to install the wanted way on seeds 0, 1, 2 and 4 of 0 to 5, and only 0 and 1
+# still had it inside the band after the closing stage. So this shows that the parts of the loop work together. It is
+# no evidence that the push finds new ways, nor that it drags the favorite along.
 QUICK = dataclasses.replace(
     LEARNER, flow=dataclasses.replace(LEARNER.flow, flow_steps=5), num_pairs=4, learning_rate=5e-3, num_envs=64,
     num_minibatches=4, num_updates=4, limits=dataclasses.replace(LEARNER.limits, clip=0.1), label_dim=128)
