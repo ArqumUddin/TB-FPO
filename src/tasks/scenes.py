@@ -60,15 +60,15 @@ class Scene(mjx_env.MjxEnv):
         return self._mjx_model
 
 
-def _config(impl, ctrl_dt, sim_dt, episode_length, contacts, njmax):
-    return dict(impl=impl, ctrl_dt=ctrl_dt, sim_dt=sim_dt, episode_length=episode_length,
+def _config(impl, ctrl_dt, sim_dt, contacts, njmax):
+    return dict(impl=impl, ctrl_dt=ctrl_dt, sim_dt=sim_dt, episode_length=100,
                 action_repeat=1, naconmax=contacts * 4096, naccdmax=contacts * 4096, njmax=njmax)
 
 
 class PointMass(Scene):
     def __init__(self, impl):
         super().__init__(mujoco.MjModel.from_xml_path(str(ASSETS / "point_mass.xml")),
-                         _config(impl, ctrl_dt=0.05, sim_dt=0.01, episode_length=100, contacts=4, njmax=16))
+                         _config(impl, ctrl_dt=0.05, sim_dt=0.01, contacts=4, njmax=16))
 
     def reset(self, rng):
         x = jax.random.uniform(rng, (), minval=-0.7, maxval=-0.5)
@@ -103,7 +103,7 @@ class PushT(Scene):
 
     def __init__(self, impl):
         super().__init__(mujoco.MjModel.from_xml_path(str(ASSETS / "push_t.xml")),
-                         _config(impl, ctrl_dt=0.1, sim_dt=0.01, episode_length=100, contacts=8, njmax=32))
+                         _config(impl, ctrl_dt=0.1, sim_dt=0.01, contacts=8, njmax=32))
         self._points = _tee_points()
 
     def reset(self, rng):
@@ -159,7 +159,7 @@ def _arm_model():
 class XArmReach(Scene):
     def __init__(self, impl):
         super().__init__(_arm_model(),
-                         _config(impl, ctrl_dt=0.05, sim_dt=0.005, episode_length=100, contacts=16, njmax=96))
+                         _config(impl, ctrl_dt=0.05, sim_dt=0.005, contacts=16, njmax=96))
         self._hand = self._mj_model.site("attachment_site").id
         self._hits = jnp.array([self._mj_model.sensor(i).adr[0] for i in range(self._mj_model.nsensor)])
 

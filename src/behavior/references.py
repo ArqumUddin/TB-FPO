@@ -50,20 +50,18 @@ def _progress():
 
 
 def _around(start, end, *sideways):
-    """A half-sine detour between two points, at its widest halfway."""
+    """Half-sine detours between two points, at their widest halfway, one for each way to the side."""
     p = _progress()[:, None]
     straight = (1 - p) * np.array(start) + p * np.array(end)
-    return [straight + np.sin(np.pi * p) * np.array(s) for s in sideways]
+    return [features.snapshots(8)(jnp.asarray(straight + np.sin(np.pi * p) * np.array(s)), None) for s in sideways]
 
 
 def _point_mass():
-    paths = _around((-0.6, 0.0), scenes.POINT_MASS_GOAL, (0.0, 0.3), (0.0, -0.3))
-    return [features.snapshots(8)(jnp.asarray(path), None) for path in paths]
+    return _around((-0.6, 0.0), scenes.POINT_MASS_GOAL, (0.0, 0.3), (0.0, -0.3))
 
 
 def _arm():
-    paths = _around((0.23, 0.0, 0.2), scenes.ARM_TARGET, (0.0, 0.19, 0.0), (0.0, -0.19, 0.0), (0.0, 0.0, 0.25))
-    return [features.snapshots(8)(jnp.asarray(path), None) for path in paths]
+    return _around((0.23, 0.0, 0.2), scenes.ARM_TARGET, (0.0, 0.19, 0.0), (0.0, -0.19, 0.0), (0.0, 0.0, 0.25))
 
 
 def _push_t():

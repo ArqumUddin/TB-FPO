@@ -54,12 +54,13 @@ def learner(ppo, staggered):
     if not ppo["normalize_observations"]:
         raise ValueError("fpopp.Trainer always normalizes the observations")
     s = {**{name: p.default for name, p in inspect.signature(brax_ppo.train).parameters.items()}, **ppo}
-    names = {"discount": "discounting", "num_updates": "num_updates_per_batch", **{name: name for name in (
-        "learning_rate", "max_grad_norm", "gae_lambda", "reward_scaling", "entropy_cost", "num_envs", "unroll_length",
-        "batch_size", "num_minibatches", "num_timesteps", "num_evals", "num_eval_envs", "episode_length")}}
+    same = ("learning_rate", "max_grad_norm", "gae_lambda", "reward_scaling", "entropy_cost", "num_envs",
+            "unroll_length", "batch_size", "num_minibatches", "num_timesteps", "num_evals", "num_eval_envs",
+            "episode_length")
     return {
         "objective": "ppo", "flow": {"hidden": s["policy_hidden"], "activation": "silu"},
-        "critic_hidden": s["value_hidden"], **{ours: s[theirs] for ours, theirs in names.items()},
+        "critic_hidden": s["value_hidden"], "discount": s["discounting"],
+        "num_updates": s["num_updates_per_batch"], **{name: s[name] for name in same},
         "limits": {"clip": s["clipping_epsilon"], "loss": math.inf, "log_ratio": math.inf},
         "num_pairs": 1, "value_coef": 0.5 * s["vf_loss_coefficient"],
         "staggered": staggered, **{name: s[name] for name in ("policy_obs", "critic_obs") if name in s}}

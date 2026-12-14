@@ -11,14 +11,14 @@ VIEWS = {("walker", 3): ["side"], ("quadruped", 3): ["track"], ("point_mass", No
          ("push_t", None): ["scene"], ("xarm_reach", None): ["scene", "top"]}
 
 
-def draw(env, data, camera, width=640, height=480):
+def draw(env, data, camera):
     model = env.mj_model
     frame = mujoco.MjData(model)
     frame.qpos[:] = np.asarray(data.qpos)
     if model.nmocap:
         frame.mocap_pos[:] = np.asarray(data.mocap_pos)
     mujoco.mj_forward(model, frame)
-    with mujoco.Renderer(model, height, width) as renderer:
+    with mujoco.Renderer(model, height=480, width=640) as renderer:
         renderer.update_scene(frame, camera)
         return renderer.render()
 
