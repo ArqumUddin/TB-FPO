@@ -1,5 +1,6 @@
 """A grid of runs: what is left to do, and how its results are summarized."""
 
+import importlib.util
 import json
 
 import jax
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 
 from tb_fpo import evaluation, experiment, tasks
+from tb_fpo.runlog import REPO
 from tb_fpo.scenes import PointMass
 
 CONFIG = {
@@ -121,3 +123,17 @@ class Paying(PointMass):
 def test_the_curve_is_scored_on_the_evaluation_task_and_not_the_training_task(learner):
     curve, _ = experiment.LEARNERS[learner].train(Paying(1.0), SMALL[learner], 0, lambda point: None, eval_env=Paying(3.0))
     assert [p["return"] for p in curve] == pytest.approx([60.0] * len(curve))  # 20 steps
+
+
+def test_what_was_written_by_hand_is_still_there_after_the_tables_are_made_again(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("phase_1", REPO / "scripts/phase_1.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script.experiment, "learner_check", lambda *args: "")
+    results = {job: result(job, 10.0) for job in experiment.jobs(CONFIG)}
+    config = {**CONFIG, "learner_check": {}}
+    script.write_report(tmp_path / "phase_1.md", config, results)
+    assert "Found by hand." not in (tmp_path / "phase_1.md").read_text()
+    (tmp_path / "phase_1_findings.md").write_text("Found by hand.\n")
+    script.write_report(tmp_path / "phase_1.md", config, results)
+    assert "Found by hand." in (tmp_path / "phase_1.md").read_text()

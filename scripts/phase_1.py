@@ -11,6 +11,8 @@ from tb_fpo.runlog import REPO
 def write_report(path, config, results):
     planned = experiment.jobs(config)
     missing = [j for j in planned if j not in results]
+    # Written by hand, and kept apart so that the tables can be made again.
+    findings = path.with_name(f"{path.stem}_findings.md")
     lines = ["# Phase 1: the two plain learners", "",
              f"Runs finished: {len(planned) - len(missing)} of {len(planned)}. "
              "Values are mean ± standard deviation over seeds.", "",
@@ -19,6 +21,7 @@ def write_report(path, config, results):
              "run in this report. Held-out starts are drawn from a separate random stream. The push is a "
              "sudden change of body speed that repeats through the episode, and the changed friction is "
              f"{config['evaluation']['friction']} times the normal one.", "",
+             *([findings.read_text()] if findings.exists() else []),
              "## Is our FPO++ sound?", "",
              "FPO's ten Playground tasks, zero-sampled, mean ± standard deviation over seeds. With FPO's own number "
              "of simulator steps FPO++ falls short on six of them, so those six were trained again with three times "
