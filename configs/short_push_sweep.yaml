@@ -1,7 +1,7 @@
 # The short plan (docs/FULL_PLAN.md): the sweep that sets the push, 18 runs of 8 minutes.
-based_on: phase_4_push.yaml
+based_on: push_sweep.yaml
 rounds: short_rounds.yaml
-# The point mass alone. Whether the setting it chooses also works on the walker is what short_phase_4.yaml shows.
+# The point mass alone. Whether the setting it chooses also works on the walker is what short_push.yaml shows.
 leave_out: [groups.walker]
 groups:
   point_mass:

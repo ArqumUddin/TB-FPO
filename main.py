@@ -1,0 +1,129 @@
+"""TB-FPO: choosing among equally rewarded behaviors with a labeled flow policy. Every command starts here."""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent
+CONFIGS = REPO / "configs"
+sys.path.insert(0, str(REPO / "src"))
+# Warp allocates GPU memory outside JAX. With JAX's default of reserving 75% of the card up front the two compete, and
+# peak memory cannot be measured. JAX reads this when it is imported, so every command imports only what it needs.
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+
+
+def report(args):
+    from tb_fpo import reports
+    print(reports.write(args.config))
+
+
+def train(args):
+    from tb_fpo import configs, experiment
+    config, name = configs.read(args.config), args.config.stem
+    if args.job:
+        return experiment.run(name, config, experiment.Job(*json.loads(args.job)))
+    experiment.run_missing(args.config, experiment.jobs(config, args.learner), REPO / "runs" / name)
+    report(args)
+
+
+def census(args):
+    from tb_fpo import tie_census
+    tie_census.train_missing(args.config, args.learner)
+    report(args)
+
+
+def run(args):
+    from tb_fpo import experiment, reports, trials
+    study = trials.read(args.config)
+    if args.job:
+        return trials.run(study, experiment.Job(*json.loads(args.job)))
+    reports.of_study(study)
+    failed = trials.run_missing(args.config, study, args.task, args.group)
+    report(args)
+    if failed:
+        raise SystemExit("These runs did not get to their end: "
+                         + "; ".join(f"{trials.title(job)}, {job.learner}" for job in failed))
+
+
+def animate(args):
+    from tb_fpo import animation, configs
+    start_seed = configs.read(CONFIGS / "census.yaml")["start_seed"]
+    out = args.out or args.run / "animation.mp4"
+    frames = animation.film(args.run, out, configs.read(args.config)["strips"], args.seconds, args.fps, start_seed)
+    print(f"{out}, {frames} frames")
+
+
+def feature_scales(args):
+    from tb_fpo import feature_scales
+    feature_scales.measure_missing(args.config)
+
+
+def render_tasks(args):
+    from tb_fpo import render
+    render.draw_all(args.out)
+
+
+def judge_estimate(args):
+    from tb_fpo import configs, judge_check
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(judge_check.request(configs.read(args.config)))
+    print(args.out)
+
+
+def check_learner(args):
+    from tb_fpo import fpo_tasks
+    if args.task:
+        return fpo_tasks.run_one(args.config, args.task, args.seed)
+    fpo_tasks.run_missing(args.config)
+
+
+def parse(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def command(work, text):
+        added = commands.add_parser(work.__name__.replace("_", "-"), help=text, description=text)
+        added.set_defaults(work=work)
+        return added.add_argument
+
+    def config(option, default=None):
+        option("--config", type=Path, required=default is None, default=default and CONFIGS / default)
+
+    option = command(train, "Train the plain learners of a config, and write their report.")
+    config(option)
+    option("--learner", help="only this learner's runs")
+    option("--job", help="only this one, as JSON, in this process")
+    option = command(census, "Train the seeds that a census lacks, measure every policy, and count the ties.")
+    config(option)
+    option("--learner", help="train only this learner's runs")
+    option = command(run, "Run a config with arms, and write its report. An interrupted run goes on where it stopped.")
+    config(option)
+    option("--task", help="only this task's runs")
+    option("--group", help="only this group of runs, for a config that has groups")
+    option("--job", help="only this one, as JSON, in this process")
+    config(command(report, "Write the report of any config from the runs there are, without training."))
+    option = command(animate, "Make a video of the search of one finished run.")
+    option("run", type=Path, help="the folder of the run")
+    config(option, "judge_check.yaml")
+    option("--out", type=Path, help="animation.mp4 in that folder, unless given")
+    option("--seconds", type=float, default=4.0, help="how long every round is shown")
+    option("--fps", type=float, default=20.0, help="frames per second, at most one per step")
+    config(command(feature_scales, "Measure what the features are divided by, where that is not stored yet."),
+           "feature_scales.yaml")
+    option = command(render_tasks, "Draw the start of every task.")
+    option("--out", type=Path, default=REPO / "docs" / "images")
+    option = command(judge_estimate, "Write how many calls a VLM judge would need. Nothing is sent.")
+    config(option, "judge_check.yaml")
+    option("--out", type=Path, required=True)
+    option = command(check_learner, "Train the learner of a config on the ten tasks of FPO's Table 1.")
+    config(option)
+    option("--task", help="only this one, in this process")
+    option("--seed", type=int, default=0, help="for --task")
+    return parser.parse_args(arguments)
+
+
+if __name__ == "__main__":
+    args = parse()
+    args.work(args)

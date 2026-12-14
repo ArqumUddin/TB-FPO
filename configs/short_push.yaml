@@ -1,5 +1,5 @@
 # The short plan (docs/FULL_PLAN.md): 12 runs, about 4 hours.
-based_on: phase_4.yaml
+based_on: push.yaml
 rounds: short_rounds.yaml
 leave_out: [tasks.push_t]
 tasks: {walker: [1]}

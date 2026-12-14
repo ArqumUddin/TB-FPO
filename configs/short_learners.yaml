@@ -1,11 +1,11 @@
 # The short plan (docs/FULL_PLAN.md): the plain learners on the two small tasks, as Phase 1 has them.
-based_on: phase_1.yaml
+based_on: learners.yaml
 leave_out: [tasks.quadruped, tasks.push_t, tasks.xarm_reach]
 tasks:
   walker:
     rungs: [1]
     # Half of Phase 1's. Its five runs were within 1 to 2% of their final return by then, and epsilon is 3%. Chosen on
     # 2026-12-14 to save time, after those runs had been seen. The method trains by the same number, so both learners
-    # of every comparison have it. What is left of Phase 1 in runs/short_plain are links to the runs with settings that
+    # of every comparison have it. What is left of Phase 1 in runs/short_learners are links to the runs with settings that
     # did not change: PPO on the walker, and both learners on the point mass.
     learners: {fpopp: {num_timesteps: 90000000}}

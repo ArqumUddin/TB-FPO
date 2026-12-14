@@ -9,16 +9,32 @@ Rebuild the environment from nothing, from the repository root:
 conda env remove -n tb-fpo -y     # only if it already exists
 conda env create -f environment.yml
 conda activate tb-fpo
-make sync                         # installs uv.lock, then fetches the robot models (2 GB)
-make test
+# Install what uv.lock says. --inexact: uv must leave alone what conda installed (uv itself, pip).
+UV_PROJECT_ENVIRONMENT="$CONDA_PREFIX" uv sync --locked --inexact
+# Fetch the robot models, 2 GB, at the commit Playground pins. It would otherwise do so in the middle of a run.
+python -c "from mujoco_playground._src import mjx_env; mjx_env.ensure_menagerie_exists()"
 ```
 
 Conda provides Python, uv and ffmpeg. Every Python package comes from `uv.lock`.
 
-To change a package, edit `pyproject.toml`, run `uv lock`, then `make sync`, and commit
-both files. Do not use `pip install` or `conda install` for Python packages.
+To change a package, edit `pyproject.toml`, run `uv lock`, then the two commands above, and
+commit both files. Do not use `pip install` or `conda install` for Python packages.
 
-`make phase0` reproduces `reports/phase_0.md`.
+## Commands
+
+Everything starts with `python main.py`, from the repository root. `python main.py --help` lists the commands, and
+`python main.py run --help` the options of one.
+
+```bash
+python main.py train --config configs/learners.yaml     # the plain learners
+python main.py census --config configs/census.yaml      # more seeds of them, and which behaviors tie
+python main.py run --config configs/method.yaml         # any config with arms
+python main.py report --config configs/method.yaml      # only the report, from the runs there are
+python main.py animate runs/method/seed0-...            # a video of the search of one run
+```
+
+All of them skip what is finished and go on with what was interrupted. A run's folder is `runs/<config>/`, and its
+report `reports/<config>.md`. `main.py` keeps JAX from reserving most of the GPU's memory, as Warp needs some of it.
 
 ## Why these versions
 

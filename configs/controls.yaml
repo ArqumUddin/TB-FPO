@@ -1,5 +1,5 @@
 # Phase 6: the whole method with the simulated judge, its controls, and the sweep of the judge's accuracy
-# (Section 7.4 of the proposal). The plain learners of the reward ladder are those of runs/phase_1, trained and
+# (Section 7.4 of the proposal). The plain learners of the reward ladder are those of runs/learners, trained and
 # measured for the census, and are not trained again.
 rounds: rounds.yaml  # nothing of it is changed for the method itself
 

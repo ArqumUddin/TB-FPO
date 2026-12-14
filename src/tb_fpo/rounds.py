@@ -20,7 +20,6 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
-import yaml
 
 from tb_fpo import (census, configs, direction, evaluation, features, fpopp, gate, gaussian, measure, references,
                     reppo, schedule, smerl, spacing, strips, tasks)
@@ -526,20 +525,24 @@ class Run:
 class Files(typing.NamedTuple):
     """configs/rounds.yaml and everything it builds on."""
     config: dict
-    plan: dict  # phase_1.yaml, for the learner
+    plan: dict  # learners.yaml
     census: dict  # census.yaml, for epsilon, delta and how a policy is measured
     scales: dict
     settle: dict
+
+
+def scales(folder):
+    """What the features of every task are divided by, and how many steps at the start they leave out."""
+    measured = json.loads((folder / "feature_scales.json").read_text())
+    drawn = configs.read(folder / "feature_scales.yaml")["tasks"]
+    return {k: np.array(v) for k, v in measured.items()}, {k: c.get("settle", 0) for k, c in drawn.items()}
 
 
 def read(path):
     """Reads configs/rounds.yaml and the files it names."""
     folder, config = path.parent, configs.read(path)
     plan, counted = (configs.read(folder / config[name]) for name in ("policies", "census"))
-    drawn = yaml.safe_load((folder / "feature_scales.yaml").read_text())["tasks"]
-    scales = json.loads((folder / "feature_scales.json").read_text())
-    return Files(config, plan, counted, {k: np.array(v) for k, v in scales.items()},
-                 {k: c.get("settle", 0) for k, c in drawn.items()})
+    return Files(config, plan, counted, *scales(folder))
 
 
 def preference(config, task):

@@ -1,6 +1,6 @@
 # The short plan (docs/FULL_PLAN.md): the census on the two small tasks. Thresholds and measurement are the full plan's.
 based_on: census.yaml
 leave_out: [fewer_seeds.quadruped]
-policies: short_plain.yaml
+policies: short_learners.yaml
 # PPO keeps its 20, as a run takes minutes. census.yaml says what ten can miss.
 fewer_seeds: {walker: {fpopp: 10}, point_mass: {fpopp: 10}}

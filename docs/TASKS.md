@@ -4,7 +4,7 @@ Every task the project trains on. Rewards and coefficients were fixed before any
 training run and are never adjusted. Features are what the method uses to describe
 how a task was done (Section 4.2 of the proposal). They are not shown to the learner.
 
-`scripts/render_tasks.py` draws the pictures below.
+`python main.py render-tasks` draws the pictures below.
 
 ## Walker
 
@@ -176,7 +176,7 @@ The statistics of a gait leave out the first 200 steps. The walker starts in a r
 and often has to get up first. This was added after a trial on 45 PPO policies: with the
 start included, all five walkers on rung 3 counted as having no single behavior (spread 1.1
 to 1.3), although each has one steady gait (0.02 to 0.03 without it). Policies that really
-switch between two gaits stayed at 2 or more either way. `reports/phase_2.md` gives the
+switch between two gaits stayed at 2 or more either way. The report of the census gives the
 result for both.
 
 The threshold delta is half the distance of the two closest of a few drawn motions that a

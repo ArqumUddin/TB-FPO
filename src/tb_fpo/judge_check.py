@@ -142,11 +142,11 @@ def request(plan):
     seeds = [source(f"Seeds, {name}" + (f", on each of {len(cell['rungs'])} rungs" if "rungs" in cell else ""),
                     cell["seeds"]) for name, cell in final["tasks"].items()]
     return "\n".join([
-        "# Phase 7: what the VLM judge would be asked", "",
+        "# What the VLM judge would be asked", "",
         "Nothing has been sent. Every question is a paid call and waits for approval of a budget. "
         "This text has no price in it, as none has been looked up.", "",
         "## The numbers behind the estimate", "",
-        "A guess stays one until Phase 6, or for the pairs the census of Phase 2, has been run.", "",
+        "A guess stays one until the controls have been run, or for the pairs the census.", "",
         "| Number | Value | Source |", "|---|---|---|",
         source("Pairs per distance range", offline["pairs_per_bin"]),
         source("Distance ranges", len(offline["distance_edges"])), *seeds, source("Labels, K", final["K"]),

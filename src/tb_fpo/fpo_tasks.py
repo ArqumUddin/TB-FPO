@@ -3,36 +3,31 @@
 Finished runs are skipped, so an interrupted check continues where it stopped.
 """
 
-import argparse
 import json
-import pickle
 import statistics
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-import yaml
+import jax
 
-from tb_fpo.runlog import REPO, start_run
+from tb_fpo import configs, envs, fpopp, rounds
+from tb_fpo.benchmark import GpuMemory, convergence_index
+from tb_fpo.runlog import MAIN, REPO, start_run
 
 PUBLISHED = 759.3  # FPO, arXiv:2507.21053, Table 1
 
 
-def run_one(name, config, task, seed):
-    import jax
-
-    from tb_fpo import envs, fpopp
-    from tb_fpo.benchmark import GpuMemory, convergence_index
-
+def run_one(config_path, task, seed):
+    config = configs.read(config_path)
     learner = {**config["learner"], **config["overrides"].get(task, {})}
-    run_dir = start_run(name, {"task": task, "impl": config["impl"], "learner": learner}, seed)
+    run_dir = start_run(config_path.stem, {"task": task, "impl": config["impl"], "learner": learner}, seed)
     cpu = time.process_time()
     with GpuMemory() as memory:
         result = fpopp.train(envs.load(task, config["impl"]), fpopp.config_from_dict(learner), seed,
                              progress=lambda point: print(task, seed, point, flush=True))
     hit = result.curve[convergence_index([p["return"] for p in result.curve])]
-    (run_dir / "params.pkl").write_bytes(pickle.dumps(jax.device_get((result.params, result.normalizer))))
+    rounds.save(run_dir / "params.pkl", jax.device_get((result.params, result.normalizer)))
     # Written last: its presence is what marks the run as finished.
     (run_dir / "result.json").write_text(json.dumps({
         "task": task, "seed": seed, "curve": result.curve, "final_return": result.curve[-1]["return"],
@@ -46,8 +41,8 @@ def finished(name):
     return {(r["task"], r["seed"]): r for r in results}
 
 
-def summarize(name, config):
-    done, means = finished(name), []
+def summarize(config, done):
+    means = []
     for task in config["tasks"]:
         returns = [done[task, s]["final_return"] for s in config["seeds"] if (task, s) in done]
         if returns:
@@ -58,24 +53,14 @@ def summarize(name, config):
         print(f"average over {len(means)} tasks: {statistics.mean(means):.1f}   FPO published: {PUBLISHED}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--task")
-    parser.add_argument("--seed", type=int)
-    args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text())
-    if args.task:
-        return run_one(args.config.stem, config, args.task, args.seed)
-    # Seed by seed, so a partial check already covers every task. Each run gets
-    # its own process, which is what makes its peak memory its own.
+def run_missing(config_path):
+    """Every run gets its own process, which is what makes its peak memory its own."""
+    config, done = configs.read(config_path), finished(config_path.stem)
+    # Seed by seed, so a partial check already covers every task.
     for seed in config["seeds"]:
         for task in config["tasks"]:
-            if (task, seed) not in finished(args.config.stem):
-                subprocess.run([sys.executable, __file__, "--config", args.config, "--task", task,
-                                "--seed", str(seed)], check=True)
-    summarize(args.config.stem, config)
-
-
-if __name__ == "__main__":
-    main()
+            if (task, seed) not in done:
+                subprocess.run([sys.executable, str(MAIN), "check-learner", "--config", str(config_path), "--task",
+                                task, "--seed", str(seed)], check=True)
+                done = finished(config_path.stem)
+    summarize(config, done)

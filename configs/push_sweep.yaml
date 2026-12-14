@@ -14,7 +14,7 @@ changes:
   e_max: 10.0
   I_e: 0.05
   I_s: 0.05
-  # All else is that of phase_4.yaml, for the reasons given there. Nobody is asked, so the radius stays at rho_max and
+  # All else is that of push.yaml, for the reasons given there. Nobody is asked, so the radius stays at rho_max and
   # the weight at its ceiling in every round, and both can be seen at work for the whole run.
   simulation_budget: 2.08
   I_final: 0
@@ -28,7 +28,7 @@ changes:
 # Hours are for this machine, with 4 minutes for a plain run on the point mass and 30 on the walker. A run of the sweep
 # is as long as 2.08 of them.
 groups:
-  # All settings, as it takes minutes. `python scripts/phase_4_push.py --config ... --group point_mass` runs it alone.
+  # All settings, as it takes minutes. `python main.py run --config ... --group point_mass` runs it alone.
   point_mass:  # 48 runs, about 7 hours
     arms: [present, no push, "rho_max = 3.33", "rho_max = 13.3", "e_max = 5", "e_max = 20", "I_e = 0.025", "I_e = 0.1",
            "I_e = 0.2", "I_s = 0.025", "I_s = 0.1", "I_e = I_s = 0.1", "rho_max = 13.3, e_max = 20", "noise_max = 3",

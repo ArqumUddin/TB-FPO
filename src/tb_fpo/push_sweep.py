@@ -1,6 +1,6 @@
-"""The sweep that sets the push (Phase 4): what every setting did, and which one the rule chooses.
+"""The sweep that sets the push: what every setting did, and which one the rule chooses.
 
-The rule stands under `choice` in configs/phase_4_push.yaml and was written down before any run. It goes by returns and
+The rule stands under `choice` in configs/push_sweep.yaml and was written down before any run. It goes by returns and
 places alone. These runs have no judge, and the hidden utility is not measured in them.
 """
 
@@ -13,7 +13,7 @@ from tb_fpo import gate, ladder, trials
 from tb_fpo.ladder import title
 from tb_fpo.trials import show
 
-FAMILIES = {"push": "The push", "noise": "The noise schedule, a control of Phase 6"}
+FAMILIES = {"push": "The push", "noise": "The noise schedule, a control"}
 
 EXPECTED = """**What was expected.** With the present values no challenger leaves the favorite's place, as on the
 toys. With a stronger push or longer exploring some do, and after settling they are back within epsilon of the best
@@ -21,18 +21,18 @@ return, as another behavior. The favorite stays where it is. If no setting does 
 not its numbers."""
 
 NOT_SWEPT = """**What was not swept.** delta and epsilon, which the census fixed before any policy was compared.
-rho_min and n_0, which matter once the search closes in, and that takes a judge: Phase 6 sweeps them. The bandwidth,
-which is half the radius, and the window of a gait. I_final and the simulation budget, as nothing is pushed in the
-closing stage. K, the shares, recycling and all settings of the learner. Combinations other than the two pairs, the
-other tasks and rungs, and noise_max on the walker."""
+rho_min and n_0, which matter once the search closes in, and that takes a judge: configs/controls.yaml sweeps them. The
+bandwidth, which is half the radius, and the window of a gait. I_final and the simulation budget, as nothing is pushed
+in the closing stage. K, the shares, recycling and all settings of the learner. Combinations other than the two pairs,
+the other tasks and rungs, and noise_max on the walker."""
 
 NO_REWARD = """All of these are numbers of the method, and no reward is touched (rule 5 of AGENT_INSTRUCTIONS.md). The
 push is paid by the trainer, outside of the task, and every return here is the task's alone."""
 
 NOT_SHOWN = """**What this does not show.** Whether any of the behaviors is a good one, as nobody was asked. Nor that
-the push is worth having, which is what the second part of Phase 4 is for. Labels can also end up apart by chance, and
-the row `no push` shows how often they do. The best of many settings on {seeds} seeds each looks better than it is, so
-the one that is chosen is tried again in Phase 4, on other seeds."""
+the push is worth having, which is what configs/push.yaml is for. Labels can also end up apart by chance, and the row
+`no push` shows how often they do. The best of many settings on {seeds} seeds each looks better than it is, so the one
+that is chosen is tried again there, on other seeds."""
 
 TERMS = """Only the last {counted:.0f}% of a run's rounds count, as the labels still learn the task before that. All
 seeds of a setting are taken together.
@@ -42,12 +42,12 @@ seeds of a setting are taken together.
 - `Back in the band`: how many of those that were away ended the round within epsilon of the best return, with a
   single behavior that is still at least delta from the favorite's.
 - `Rounds with one`: the rounds in which at least one challenger did both. The rule goes by these.
-- `Behaviors held` and `Vendi score` are means over the rounds, and count what Phase 4 counts.
+- `Behaviors held` and `Vendi score` are means over the rounds, and count what every report counts.
 - `Given up while exploring`: how far challengers were below the best return of any favorite when exploring ended, as
   a median, in epsilon and as a share of the allowance e_max. Without the push it is what they lack for other reasons.
 - `The favorite left its place`: the rounds that it ended at least delta from where it was one round before."""
 
-RULE = """This rule was fixed in configs/phase_4_push.yaml before any run. It is the same for every task, and it knows
+RULE = """This rule was fixed in configs/push_sweep.yaml before any run. It is the same for every task, and it knows
 neither a judge nor the hidden utility. A setting passes if two things are so on every task:
 
 1. In at least {found:.0f}% of the rounds a challenger was away when exploring ended and back in the band at the end.
@@ -66,30 +66,30 @@ class Rule(typing.NamedTuple):
     equal: float
 
 
-def rule(phase):
+def rule(study):
     """The numbers of the rule. Raises if one is misspelled or missing, or if a task has no runs without the push."""
-    given = phase.config.get("choice", {})
+    given = study.config.get("choice", {})
     if wrong := given.keys() ^ set(Rule._fields):
-        raise ValueError(f"the choice of {phase.name} has to have {', '.join(Rule._fields)}. Wrong: {', '.join(wrong)}")
+        raise ValueError(f"the choice of {study.name} has to have {', '.join(Rule._fields)}. Wrong: {', '.join(wrong)}")
     if wrong := [name for name in ("left_out", "found", "dragged") if not 0 <= given[name] < 1]:
-        raise ValueError(f"{', '.join(wrong)} in the choice of {phase.name} has to be a share, from 0 to 1")
-    for cell, arms in planned(phase).items():
-        if not any(family(phase, arm) is None for arm in arms):
+        raise ValueError(f"{', '.join(wrong)} in the choice of {study.name} has to be a share, from 0 to 1")
+    for cell, arms in planned(study).items():
+        if not any(family(study, arm) is None for arm in arms):
             raise ValueError(f"{title(cell)} has no runs without the push to compare with")
     return Rule(**given)
 
 
-def planned(phase):
+def planned(study):
     """The settings of every task and rung, in the order of the config."""
     found = {}
-    for job in trials.jobs(phase.config):
+    for job in trials.jobs(study.config):
         found.setdefault(job[:2], set()).add(job.learner)
-    return {cell: [arm for arm in phase.config["arms"] if arm in arms] for cell, arms in found.items()}
+    return {cell: [arm for arm in study.config["arms"] if arm in arms] for cell, arms in found.items()}
 
 
-def family(phase, arm):
+def family(study, arm):
     """Which number a setting is there for: one of the push or that of the noise schedule. None without the push."""
-    rule = trials.files_of(phase, arm).config["rule"]
+    rule = trials.files_of(study, arm).config["rule"]
     return None if not rule["push"] else "noise" if rule["noise"] == "scheduled" else "push"
 
 
@@ -153,10 +153,10 @@ def _row(jobs, found, left_out):
         sum(d.left for d in drags), sum(d.rounds for d in drags))
 
 
-def rows(phase, found):
+def rows(study, found):
     """A row for every planned setting, by task and rung and arm."""
-    left_out, jobs, by_job = rule(phase).left_out, {}, {t.job: t for t in found}
-    for job in trials.jobs(phase.config):
+    left_out, jobs, by_job = rule(study).left_out, {}, {t.job: t for t in found}
+    for job in trials.jobs(study.config):
         jobs.setdefault((job[:2], job.learner), []).append(job)
     return {key: _row(mine, [by_job[job] for job in mine if job in by_job], left_out) for key, mine in jobs.items()}
 
@@ -186,9 +186,9 @@ class Choice(typing.NamedTuple):
     text: str
 
 
-def _numbers(phase, arm):
+def _numbers(study, arm):
     """The numbers of a setting that are not the present ones, named as in rounds.yaml."""
-    mine, present = trials.files_of(phase, arm).config, phase.files.config
+    mine, present = trials.files_of(study, arm).config, study.files.config
     flat = lambda config: {**config, **config["rule"], "rule": None, "push": None, "noise": None}
     return {name: value for name, value in flat(mine).items() if value != flat(present)[name]}
 
@@ -202,13 +202,13 @@ def _best(arms, results, cells, limits):
     return min(as_many, key=lambda arm: max(price(results[cell, arm]) for cell in cells))
 
 
-def choose(phase, results, kind):
+def choose(study, results, kind):
     """Applies the rule to what `rows` gives, for the settings of one of the FAMILIES."""
-    limits, arms = rule(phase), {cell: [arm for arm in arms if family(phase, arm) == kind]
-                                 for cell, arms in planned(phase).items()}
+    limits, arms = rule(study), {cell: [arm for arm in arms if family(study, arm) == kind]
+                                 for cell, arms in planned(study).items()}
     cells = [cell for cell, mine in arms.items() if mine]
     everybody = list(dict.fromkeys(arm for cell in cells for arm in arms[cell]))
-    without = {cell: next(arm for arm in planned(phase)[cell] if family(phase, arm) is None) for cell in cells}
+    without = {cell: next(arm for arm in planned(study)[cell] if family(study, arm) is None) for cell in cells}
     said = {arm: [passes(results[cell, arm], results[cell, without[cell]], limits)
                   for cell in cells if arm in arms[cell]] for arm in everybody}
     candidates = [arm for arm in everybody if all(arm in arms[cell] for cell in cells)]
@@ -230,7 +230,7 @@ def choose(phase, results, kind):
     if not best:
         return Choice(None, "**No setting passes.** None is taken, and the present values stay what they are, "
                             f"which is guesses. The limits are not moved to let one pass.{aside}")
-    numbers = _numbers(phase, best)
+    numbers = _numbers(study, best)
     put = (f"configs/rounds.yaml gets {', '.join(f'{name}: {value:g}' for name, value in numbers.items())}." if numbers
            else "The present values stay in configs/rounds.yaml.")
     others = [f"`{arm}`" for arm in passed if arm != best]
@@ -241,15 +241,15 @@ def choose(phase, results, kind):
 # The report
 
 
-def table(phase, results, cell):
-    limits, lines = rule(phase), []
-    arms = planned(phase)[cell]
-    without = results[cell, next(arm for arm in arms if family(phase, arm) is None)]
+def table(study, results, cell):
+    limits, lines = rule(study), []
+    arms = planned(study)[cell]
+    without = results[cell, next(arm for arm in arms if family(study, arm) is None)]
     for arm in arms:
         row = results[cell, arm]
         lost = f"{row.missing} run{'s' if row.missing > 1 else ''} missing" if row.missing else ""
         verdict = {True: "**yes**", False: "no", None: f"not known, {lost or 'as `no push` is not finished'}"}
-        said = ("-" + (f", {lost}" if lost else "") if family(phase, arm) is None
+        said = ("-" + (f", {lost}" if lost else "") if family(study, arm) is None
                 else verdict[passes(row, without, limits)])
         far = "-" if row.distance is None else f"{show(row.distance)}, at most {show(row.farthest)}"
         paid = "-" if row.given_up is None else f"{show(row.price, '.1f')} epsilon ({100 * row.given_up:.0f}%)"
@@ -261,27 +261,27 @@ def table(phase, results, cell):
                          "Given up while exploring", "The favorite left its place", "Passes"], lines)
 
 
-def _whether_anybody_left(phase, results):
+def _whether_anybody_left(study, results):
     """The worry that the sweep began with, answered for the setting that changes nothing."""
-    present = next(arm for arm in phase.config["arms"] if family(phase, arm) == "push" and not _numbers(phase, arm))
+    present = next(arm for arm in study.config["arms"] if family(study, arm) == "push" and not _numbers(study, arm))
     where = " and ".join(f"in {row.runs_away} of {row.runs} runs on {title(cell)}"
                          for (cell, arm), row in results.items() if arm == present and row.runs)
     return (f"With the present values a challenger was away from the favorite when exploring ended {where}." if where
             else "No run with the present values has finished yet.")
 
 
-def report(phase, found):
-    """The text of reports/phase_4_push.md. The rule and what it chose stand at its end."""
-    limits, results = rule(phase), rows(phase, found)
-    choices = {kind: choose(phase, results, kind).text for kind in FAMILIES}
+def report(study, found):
+    """The text of the report. The rule and what it chose stand at its end."""
+    limits, results = rule(study), rows(study, found)
+    choices = {kind: choose(study, results, kind).text for kind in FAMILIES}
     seeds = max(row.runs + row.missing for row in results.values())
-    lines = ["# Phase 4, first part: setting the push", "", trials.progress(phase, found), "", EXPECTED, "",
-             f"**What came out.** {_whether_anybody_left(phase, results)} {choices['push']}", "",
+    lines = ["# Setting the push", "", trials.progress(study, found), "", EXPECTED, "",
+             f"**What came out.** {_whether_anybody_left(study, results)} {choices['push']}", "",
              NO_REWARD, "", NOT_SWEPT, "", NOT_SHOWN.format(seeds=seeds), "",
              "## What every setting did", "", TERMS.format(counted=100 * (1 - limits.left_out)), ""]
-    for cell in planned(phase):
-        lines += [f"### {title(cell)}", "", *table(phase, results, cell)]
-    lines += ["## Benchmark", "", *trials.benchmark(phase, found), "## The choice", "",
+    for cell in planned(study):
+        lines += [f"### {title(cell)}", "", *table(study, results, cell)]
+    lines += ["## Benchmark", "", *trials.benchmark(study, found), "## The choice", "",
               RULE.format(found=100 * limits.found, dragged=100 * limits.dragged, equal=limits.equal), ""]
     for kind, words in FAMILIES.items():
         lines += [f"{words}: {choices[kind]}", ""]

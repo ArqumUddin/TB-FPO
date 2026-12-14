@@ -34,8 +34,6 @@ INK, QUIET, FAINT = "#191919", "#666666", "#c9c9c9"
 MEANS = {"favorite": "the favorite", "rival": "rival: ties but differs", "ahead": "ahead: earns more",
          "behind": "behind: earns too little", "duplicate": "duplicate: does the same",
          "mixed": "mixed: no one behavior"}
-STOPS = {"confident": "confident in a favorite with good grades", "budget": "the judge's budget is spent",
-         "simulation budget": "the simulation budget is spent", "judged": "the judge has chosen among all labels"}
 
 
 # The feature space in two dimensions
@@ -186,7 +184,7 @@ def view(log, i, settings, plane):
 
 
 def ending(result):
-    text = (f"Stopped after {result['rounds']} rounds: {STOPS.get(result['stop'], result['stop'])}. "
+    text = (f"Stopped after {result['rounds']} rounds: {trials.STOPS.get(result['stop'], result['stop'])}. "
             f"What is left is label {result['favorite']}")
     text += ", and its return is below the band." if result["slipped"] else ", inside the band."
     return text + ("" if result["acceptable"] else " Its grades are too low, so the run found no acceptable behavior.")

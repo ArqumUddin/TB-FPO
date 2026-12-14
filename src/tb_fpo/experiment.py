@@ -16,7 +16,7 @@ import jax
 
 from tb_fpo import evaluation, fpopp, ppo, rounds, tasks
 from tb_fpo.benchmark import GpuMemory, convergence_index
-from tb_fpo.runlog import start_run
+from tb_fpo.runlog import MAIN, REPO, start_run
 
 
 class Job(typing.NamedTuple):
@@ -62,7 +62,7 @@ def title(task, rung):
 def disturbed(env, act_on, cell, test, length, seed):
     """The return on held-out starts, and for the robots under a push and on another floor.
 
-    `act_on(env)` is the policy in an environment, `cell` the task in phase_1.yaml, and `test` its `evaluation`.
+    `act_on(env)` is the policy in an environment, `cell` the task in learners.yaml, and `test` its `evaluation`.
     """
     variants = {"held_out": (env, None)}
     if cell.get("push"):
@@ -103,11 +103,12 @@ def finished(directory):
     return {Job(**r["job"]): r for r in results}
 
 
-def run_missing(script, config_path, wanted, directory):
+def run_missing(config_path, wanted, directory):
     done = finished(directory)
     for job in wanted:
         if job not in done:
-            subprocess.run([sys.executable, script, "--config", config_path, "--job", json.dumps(job)], check=True)
+            subprocess.run([sys.executable, str(MAIN), "train", "--config", str(config_path), "--job",
+                            json.dumps(job)], check=True)
             done = finished(directory)  # somebody else may be at work in there too
 
 
@@ -194,5 +195,27 @@ def learner_check(root, names):
               for t in sorted(equal)]
     averages = [statistics.mean(statistics.mean(s[t]) for t in equal) for s in (fpo, equal, {**equal, **longer})]
     lines.append("| **Average** | " + " | ".join(f"{a:.0f}" for a in averages) + " |")
-    return "\n".join([*lines, "", f"FPO's published average is {names['published']} (arXiv:2507.21053, Table 1). The FPO "
-                      "column is our own run of it with the same trainer."])
+    return "\n".join([*lines, "", f"FPO's published average is {names['published']} (arXiv:2507.21053, Table 1). The "
+                      "FPO column is our own run of it with the same trainer."])
+
+
+def report(config, results, findings=""):
+    """The text of the report on the plain learners. `findings` is what somebody wrote by hand."""
+    planned = jobs(config)
+    missing = [j for j in planned if j not in results]
+    return "\n".join([
+        "# The plain learners", "",
+        f"Runs finished: {len(planned) - len(missing)} of {len(planned)}. "
+        "Values are mean ± standard deviation over seeds.", "",
+        "Convergence is the first evaluation from which return stays within 2% of its final value. "
+        "Times include compiling. The best known return of a task is the highest final return of any "
+        "run in this report. Held-out starts are drawn from a separate random stream. The push is a "
+        "sudden change of body speed that repeats through the episode, and the changed friction is "
+        f"{config['evaluation']['friction']} times the normal one.", "",
+        *([findings] if findings else []),
+        "## Is our FPO++ sound?", "",
+        "FPO's ten Playground tasks, zero-sampled, mean ± standard deviation over seeds. With FPO's own number "
+        "of simulator steps FPO++ falls short on six of them, so those six were trained again with three times "
+        "as many and nothing else changed.", "",
+        learner_check(REPO / "runs", config["learner_check"]), "", "## Benchmark", "",
+        benchmark_tables(summarize({j: results[j] for j in planned if j in results}))])

@@ -2,7 +2,7 @@
 
 This is for the control "Gaussian", the complete method on this policy. Only plain PPO may stand beside its results, so
 it is the same learner as that of ppo.py: Brax's policy, whose network also gives the standard deviations, Brax's loss,
-and the settings of Phase 1.
+and its settings in learners.yaml.
 """
 
 import dataclasses
@@ -59,9 +59,9 @@ def entropy(params, settings, obs, noise):
 
 
 def learner(ppo, staggered):
-    """The PPO settings of phase_1.yaml under the names of fpopp.Config, as a dictionary like the ones of FPO++.
+    """The PPO settings of learners.yaml under the names of fpopp.Config, as a dictionary like the ones of FPO++.
 
-    What phase_1.yaml does not name, like the clip range, was Brax's default there and is here. `staggered` belongs to
+    What learners.yaml does not name, like the clip range, was Brax's default there and is here. `staggered` belongs to
     the method's short rounds and not to PPO, so it is that of FPO++.
     """
     if not ppo["normalize_observations"]:

@@ -1,9 +1,9 @@
 # The census of ties: which behaviors chance alone ends in (Section 7.1 of the proposal).
-policies: phase_1.yaml  # trained with exactly these settings, only with more seeds
+policies: learners.yaml  # trained with exactly these settings, only with more seeds
 seeds: 20
 # Fewer than the 20 that the proposal asks for, which the owner agreed to on 2026-12-14, before any of these runs was
 # compared. One run takes 2.7 hours with another one beside it, so the other ten on three rungs are 80 hours of runs.
-# The price: a behavior that one run in ten ends in stays unseen in 35% of all sets of ten, and in 12% of sets of twenty.
+# The price: a behavior that one run in ten ends in is missed by 35% of all sets of ten, and by 12% of sets of twenty.
 fewer_seeds: {quadruped: {fpopp: 10}}
 start_seed: 2000000  # every policy is measured from the same start states, none from training
 
@@ -32,9 +32,9 @@ whole_episode:
   scales: feature_scales_whole_episode.json
   delta: {walker: 1.73, quadruped: 10.7}
 
-# How every final policy is measured. The push is that of phase_1.yaml, given once.
+# How every final policy is measured. The push is that of learners.yaml, given once.
 episodes: 64
-friction: 0.5  # times the normal one, as in phase_1.yaml
+friction: 0.5  # times the normal one, as in learners.yaml
 payload: 0.2  # extra weight on the torso, as a share of the robot's mass
 reached: 0.05  # m from the target at the end, to count the arm's task or the point mass's as solved
 stride: 1.2  # s, sure to hold one whole stride: foot lift is the highest point in each such stretch

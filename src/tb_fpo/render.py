@@ -1,8 +1,5 @@
 """Draws the start of every task, to check by eye that each scene looks right."""
 
-import argparse
-from pathlib import Path
-
 import jax
 import mujoco
 import numpy as np
@@ -26,19 +23,12 @@ def draw(env, data, camera, width=640, height=480):
         return renderer.render()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path("docs/images"))
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+def draw_all(folder):
+    folder.mkdir(parents=True, exist_ok=True)
     for (name, rung), cameras in VIEWS.items():
         env = tasks.load(name, rung)
         data = jax.jit(env.reset)(jax.random.PRNGKey(0)).data
         for camera in cameras:
-            path = args.out / f"{name}_{camera}.png"
+            path = folder / f"{name}_{camera}.png"
             Image.fromarray(draw(env, data, camera)).save(path)
             print(path)
-
-
-if __name__ == "__main__":
-    main()

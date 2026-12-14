@@ -1,4 +1,4 @@
-"""Quantities every phase's report uses (Section 4 of the instructions)."""
+"""Quantities every report uses (Section 4 of the instructions)."""
 
 import os
 import subprocess

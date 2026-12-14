@@ -1,6 +1,6 @@
 """Reads a config, which can be another one with a few changes.
 
-    based_on: phase_3.yaml           # in the same folder
+    based_on: labels.yaml            # in the same folder
     leave_out: [tasks.push_t]        # what it does not take over
     tasks: {walker: [1]}             # what it has instead
 

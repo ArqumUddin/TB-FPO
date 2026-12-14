@@ -1,4 +1,4 @@
-"""The report of Phase 6: the reward ladder, the controls, and the four claims (Section 7 of the proposal).
+"""The report of the controls: the reward ladder, the controls, and the four claims (Section 7 of the proposal).
 
 Every sentence that judges a result is worked out from the numbers. Two things count as different only if their 95%
 intervals are apart, and only if no run of either is missing. Everything else "cannot be told".
@@ -17,22 +17,23 @@ from tb_fpo import census, experiment, judge, measure, rounds, schedule, trials
 from tb_fpo.trials import table
 
 METHOD = "TB-FPO"
-PLAIN = {"ppo": "PPO", "fpopp": "FPO++"}  # the learners of Phase 1, as they are called here
+PLAIN = {"ppo": "PPO", "fpopp": "FPO++"}  # the plain learners, as they are called here
 REFERENCE = "FPO++"  # the plain learner with the method's policy class. No comparison crosses classes
 
-# The arms that a claim or a section of this report needs, as configs/phase_6.yaml calls them.
+# The arms that a claim or a section of this report needs, as configs/controls.yaml calls them.
 NO_PUSH, NO_GATE, COIN, ORACLE = "no push", "no gate", "coin", "oracle"
 UNDIRECTED, NO_SCOUT, RANDOM = "undirected", "no scout", "random direction"
 IMMEDIATE, LAST = "immediate commitment", "choose last"
 
 # How many terms the reward has on each rung, counted in docs/TASKS.md. Only describes, and decides nothing.
-_TERMS = {"walker": {1: 1, 2: 3, 3: 3}, "quadruped": {1: 2, 2: 5, 3: 14}, "push_t": 3, "xarm_reach": 2, "point_mass": 1}
+REWARD_TERMS = {"walker": {1: 1, 2: 3, 3: 3}, "quadruped": {1: 2, 2: 5, 3: 14}, "push_t": 3, "xarm_reach": 2,
+                "point_mass": 1}
 
-EDGES = (1, 2, 4)  # of the distance between two behaviors, in units of delta. Those of judge_check.yaml
+DISTANCE_EDGES = (1, 2, 4)  # of the distance between two behaviors, in units of delta. Those of judge_check.yaml
 
 
 def terms(task, rung):
-    return _TERMS[task][rung] if rung else _TERMS[task]
+    return REWARD_TERMS[task][rung] if rung else REWARD_TERMS[task]
 
 
 # What was recorded. None means that it was not recorded, which is never the same as zero.
@@ -74,11 +75,11 @@ def favorite_share(entry):
     return known(entry["w"][entry["favorite"]]) if entry.get("w") else None
 
 
-def judge_of(phase, arm):
+def judge_of(study, arm):
     """p of an arm, the share of single answers that are right, and everything else that the arm is."""
-    arm = phase.config["arms"][arm]
+    arm = study.config["arms"][arm]
     changes = dict(arm.get("changes", {}))
-    return changes.pop("p", phase.files.config["p"]), {**arm, "changes": changes}
+    return changes.pop("p", study.files.config["p"]), {**arm, "changes": changes}
 
 
 class Verdict(typing.NamedTuple):
@@ -237,7 +238,7 @@ class Band(typing.NamedTuple):
 
 
 class Data(typing.NamedTuple):
-    phase: trials.Phase
+    study: trials.Study
     cells: list  # (task, rung)
     runs: dict  # Runs by cell and name
     bands: dict  # by cell, None without a reference return
@@ -246,18 +247,18 @@ class Data(typing.NamedTuple):
     # They are kept apart, as there is no wanted behavior in it that a PrefRate could count
 
     def arm(self, cell, name):
-        """The runs of an arm, or None if the phase has no such arm on this task."""
-        return self.runs.get((cell, arm_called(self.phase, name)))
+        """The runs of an arm, or None if the study has no such arm on this task."""
+        return self.runs.get((cell, arm_called(self.study, name)))
 
 
-def arm_called(phase, name):
+def arm_called(study, name):
     plain = lambda x: x.lower().replace("_", " ").replace("-", " ")
-    return next((arm for arm in phase.config["arms"] if plain(arm) == plain(name)), None)
+    return next((arm for arm in study.config["arms"] if plain(arm) == plain(name)), None)
 
 
-def is_another_task(phase, arm):
+def is_another_task(study, arm):
     """Whether an arm's runs have another hidden utility than the method's, so that no share can have both in it."""
-    mine, methods = trials.files_of(phase, arm).config, phase.files.config
+    mine, methods = trials.files_of(study, arm).config, study.files.config
     return any(mine[name] != methods[name] for name in ("utility", "utility_stretch"))
 
 
@@ -265,21 +266,21 @@ def title(cell):
     return trials.title(experiment.Job(*cell, "", 0), seed=False)
 
 
-def band(phase, cell):
+def band(study, cell):
     try:
-        return Band(rounds.reference(phase.files, *cell), rounds.settings(phase.files, *cell).epsilon)
+        return Band(rounds.reference(study.files, *cell), rounds.settings(study.files, *cell).epsilon)
     except ValueError:  # the reference return is not filled in yet
         return None
 
 
-def plain_ends(phase):
+def plain_ends(study):
     """The final policies of the census, by task and rung and learner."""
-    folder, found = phase.runs.parent / Path(phase.files.config["policies"]).stem, {}
+    folder, found = study.runs.parent / Path(study.files.config["policies"]).stem, {}
     for path in sorted(folder.glob("*/result.json")):
         job = experiment.Job(**json.loads(path.read_text())["job"])
-        if job.seed >= census.seeds(phase.files.census, job.task, job.learner):
+        if job.seed >= census.seeds(study.files.census, job.task, job.learner):
             continue
-        kept, wanted = path.parent / "measure.json", phase.files.config["utility"][job.task]
+        kept, wanted = path.parent / "measure.json", study.files.config["utility"][job.task]
         measured = json.loads(kept.read_text()) if kept.exists() else {}
         try:
             utility = judge.utility(measured, wanted) if wanted and measured else None
@@ -296,24 +297,24 @@ def arm_end(trial):
                trial.outcome.get("measured") or {}, result["slipped"])
 
 
-def gather(phase, found):
-    planned = trials.jobs(phase.config)
-    cells, plain, runs = list(dict.fromkeys(job[:2] for job in planned)), plain_ends(phase), {}
+def gather(study, found):
+    planned = trials.jobs(study.config)
+    cells, plain, runs = list(dict.fromkeys(job[:2] for job in planned)), plain_ends(study), {}
     mine, unacceptable = {}, {}
     for t in found:
         mine.setdefault((t.job[:2], t.job.learner), []).append(t)
     for cell in cells:
         for learner, name in PLAIN.items():
-            seeds = list(range(census.seeds(phase.files.census, cell[0], learner)))
+            seeds = list(range(census.seeds(study.files.census, cell[0], learner)))
             runs[cell, name] = Runs(cell, name, seeds, plain.get((cell, name), []), [], [])
         for arm in dict.fromkeys(job.learner for job in planned if job[:2] == cell):
             done, going = ([t for t in mine.get((cell, arm), []) if bool(t.outcome) is over] for over in (True, False))
-            kept = unacceptable if is_another_task(phase, arm) else runs
+            kept = unacceptable if is_another_task(study, arm) else runs
             kept[cell, arm] = Runs(cell, arm, [j.seed for j in planned if j[:3] == (*cell, arm)],
                                    [arm_end(t) for t in done], done, going)
-    # y_stop is that of the phase, so that the wanted behavior is the same one for every arm.
-    return Data(phase, cells, runs, {cell: band(phase, cell) for cell in cells},
-                phase.files.config["rule"]["y_stop"], unacceptable)
+    # y_stop is that of the study, so that the wanted behavior is the same one for every arm.
+    return Data(study, cells, runs, {cell: band(study, cell) for cell in cells},
+                study.files.config["rule"]["y_stop"], unacceptable)
 
 
 def below(end, band):
@@ -489,12 +490,12 @@ def in_delta(read):
 
 
 def has_controls(data, cell):
-    return any(data.arm(cell, name) for name in data.phase.config["arms"] if name != METHOD)
+    return any(data.arm(cell, name) for name in data.study.config["arms"] if name != METHOD)
 
 
 def controls_table(data, cell):
     rows = []
-    for arm in data.phase.config["arms"]:
+    for arm in data.study.config["arms"]:
         runs = data.runs.get((cell, arm))
         if runs:
             rows.append([arm, show_prefrate(data, runs), show(shortfall(data, runs)), show(total_calls(runs), ".0f"),
@@ -506,21 +507,21 @@ def controls_table(data, cell):
                   "Stopped as confident", "Scheduled radius", "Realized radius"], rows)
 
 
-def _same_but_for_p(phase, name):
+def _same_but_for_p(study, name):
     """The arms that differ from this one in the judge's accuracy only, by that accuracy."""
-    name = arm_called(phase, name)
+    name = arm_called(study, name)
     if not name:
         return {}
-    found = {arm: judge_of(phase, arm) for arm in phase.config["arms"]}
+    found = {arm: judge_of(study, arm) for arm in study.config["arms"]}
     # The arm itself comes last, so that it is the one that counts if another one has the same p.
     return {found[arm][0]: arm for arm in [*found, name] if found[arm][1] == found[name][1]}
 
 
 def sweep_table(data):
-    swept = {name: _same_but_for_p(data.phase, name) for name in (METHOD, IMMEDIATE)}
+    swept = {name: _same_but_for_p(data.study, name) for name in (METHOD, IMMEDIATE)}
     accuracies = sorted({p for arms in swept.values() for p in arms}, reverse=True)
     if len(accuracies) < 2:
-        return ["This phase has the judge at one accuracy only.", ""]
+        return ["This study has the judge at one accuracy only.", ""]
 
     # Only the method has a coin, so the two fall from and to the accuracies that both have.
     shared = [p for p in accuracies if all(p in arms for arms in swept.values() if arms)]
@@ -542,29 +543,29 @@ def sweep_table(data):
 # The schedule of the radius
 
 
-def _radius(phase, arm):
+def _radius(study, arm):
     """rho_max, rho_min, n_0 and whether the radius is scheduled, and everything else that the arm is."""
-    config, judged = trials.files_of(phase, arm).config, phase.config["arms"][arm]["judge"]
+    config, judged = trials.files_of(study, arm).config, study.config["arms"][arm]["judge"]
     rest = {**config, "rho_max": None, "rho_min": None, "rule": {**config["rule"], "n0": None, "radius": None}}
     return (config["rho_max"], config["rho_min"], config["rule"]["n0"], config["rule"]["radius"]), (rest, judged)
 
 
-def radius_arms(phase):
+def radius_arms(study):
     """The method, and the arms that differ from it in nothing but the schedule of the radius."""
-    method = arm_called(phase, METHOD)
+    method = arm_called(study, METHOD)
     if not method:
         return []
-    numbers, rest = _radius(phase, method)
-    found = {arm: _radius(phase, arm) for arm in phase.config["arms"]}
+    numbers, rest = _radius(study, method)
+    found = {arm: _radius(study, arm) for arm in study.config["arms"]}
     return [arm for arm, (mine, others) in found.items() if arm == method or others == rest and mine != numbers]
 
 
 def radius_table(data):
-    rows, arms = [], radius_arms(data.phase)
+    rows, arms = [], radius_arms(data.study)
     for cell in data.cells:
         here = [arm for arm in arms if (cell, arm) in data.runs]
         for arm in here if len(here) > 1 else []:
-            runs, method, numbers = data.runs[cell, arm], data.arm(cell, METHOD), _radius(data.phase, arm)[0][:3]
+            runs, method, numbers = data.runs[cell, arm], data.arm(cell, METHOD), _radius(data.study, arm)[0][:3]
             against = "-"
             if runs is not method:
                 more = None if method is None or _lacking(runs, method) else above(
@@ -575,7 +576,7 @@ def radius_table(data):
                          show(per_round(runs, behaviors_held)),
                          *(show(per_run(runs, in_delta(f))) for f in (scheduled_radius, realized_radius))])
     if not rows:
-        return ["This phase does not sweep the radius.", ""]
+        return ["This study does not sweep the radius.", ""]
     return table(["Task", "Arm", "rho_max", "rho_min", "n_0", "PrefRate", "PrefRate against the method",
                   "Rounds until the wanted one", "Million steps", "Behaviors held", "Scheduled radius",
                   "Realized radius"], rows)
@@ -634,7 +635,7 @@ def stopping_table(data):
 
 def stopping(data):
     if not data.unacceptable:
-        return ["This phase has no such version.", ""]
+        return ["This study has no such version.", ""]
     return [*stopping_lines(data), "", *attainable(data), *stopping_table(data)]
 
 
@@ -758,7 +759,7 @@ def selection(data):
             rows.append([title(cell), runs.name, *cells(s), s.equal, show_prefrate(data, runs)])
     far = [v for cell in data.cells if data.arm(cell, METHOD) for v in _all_verdicts(data.arm(cell, METHOD))]
     by_distance = []
-    for low, high in zip(EDGES, (*EDGES[1:], math.inf)):
+    for low, high in zip(DISTANCE_EDGES, (*DISTANCE_EDGES[1:], math.inf)):
         some = [v for v in far if v.distance is not None and low <= v.distance < high]
         by_distance.append([f"{low} to {high} delta" if high < math.inf else f"{low} delta or more",
                             *cells(score(some))])
@@ -905,7 +906,7 @@ right answer {right:.0f}% of the time, and errs at random. A real one errs more 
 the same way each time it is asked. Nor does it show that two things are equal: where the intervals overlap, a
 difference may be too small for this many seeds. There are many comparisons here, so now and then one comes out by
 chance. The wanted behavior is the one that configs/rounds.yaml says, and the numbers of the push come from a few runs
-at most (reports/phase_4_push.md), so a failure may come from them and not from the idea. The four claims are tested
+at most (reports/push_sweep.md), so a failure may come from them and not from the idea. The four claims are tested
 only on the tasks that have controls. The method has a flow policy and PPO a Gaussian one, so a lead over PPO can come
 from either. Only the plain FPO++ tells what the method adds."""
 
@@ -957,8 +958,8 @@ def headline(data):
     """What came out, in plain words: the PrefRate on every task and rung."""
     # No comparison crosses policy classes, so the method on a Gaussian policy stands beside PPO and nothing else. The
     # method itself is held against PPO too, as that is what one would use without it. NOT_SHOWN says what follows.
-    gaussian = [arm for arm in data.phase.config["arms"]
-                if trials.files_of(data.phase, arm).config["rule"]["policy"] == "gaussian"]
+    gaussian = [arm for arm in data.study.config["arms"]
+                if trials.files_of(data.study, arm).config["rule"]["policy"] == "gaussian"]
     share = lambda runs: (f"{runs.name} in {(x := prefrate(data, runs)).hits} of {x.n} runs" if runs.ends
                           else f"{runs.name} has no run yet")
     than = lambda runs, other: "cannot be told, as runs are missing." if _lacking(runs, other) else {
@@ -995,28 +996,28 @@ def above_the_census(data):
             "is too low.**", ""] if names else []
 
 
-def benchmark(phase, found):
-    """The table that every phase reports, and the names of the runs that it cannot take."""
+def benchmark(study, found):
+    """The table that every study reports, and the names of the runs that it cannot take."""
     scores = lambda t: (t.outcome["result"]["J"], *(t.outcome.get(k) for k in ("held_out", "push", "friction")))
     # A mean and a standard deviation over seeds do not exist with one of these among them.
     broken = [t for t in found if t.outcome and any(x is not None and not math.isfinite(x) for x in scores(t))]
     names = "; ".join(f"{trials.title(t.job)}, {t.job.learner}" for t in broken)
     return ([f"Left out, as a return is not a number: {names}.", ""] if broken else []) + trials.benchmark(
-        phase, [t for t in found if t not in broken])
+        study, [t for t in found if t not in broken])
 
 
-def report(phase, found):
-    """The text of reports/phase_6.md."""
-    data = gather(phase, found)
+def report(study, found):
+    """The text of the report."""
+    data = gather(study, found)
     tasks = list(dict.fromkeys(task for task, _ in data.cells))
     claims = {name: (*work(data), text) for name, (work, text) in CLAIMS.items()}
-    lines = ["# Phase 6: the full method with the simulated judge", "", trials.progress(phase, found), "",
+    lines = ["# The full method with the simulated judge, and its controls", "", trials.progress(study, found), "",
              counted(data), "", EXPECTED, "",
              "**What came out.** How often each learner ended in the wanted behavior, inside the band:", "",
              *headline(data), "", "The four claims:", "",
              *(f"- {name}: {sentence(answer)}" for name, (answer, _, _) in claims.items()), "",
              *(["Where nothing is acceptable:", "", *stopping_lines(data), ""] if data.unacceptable else []),
-             *above_the_census(data), NOT_SHOWN.format(right=100 * phase.files.config["p"]), "",
+             *above_the_census(data), NOT_SHOWN.format(right=100 * study.files.config["p"]), "",
              "## How to read the numbers", "", TERMS.format(y_stop=data.y_stop), "",
              "## The reward ladder", "", LADDER, ""]
     for task in tasks:
@@ -1038,4 +1039,4 @@ def report(phase, found):
         if runs and runs.trials:
             lines += [f"### {title(cell)}", "", *by_round(runs)]
     lines += ["## Runs that are missing or do not count", "", LOST, "", *lost_table(data)]
-    return "\n".join([*lines, "## Benchmark", "", *benchmark(phase, found)])
+    return "\n".join([*lines, "## Benchmark", "", *benchmark(study, found)])

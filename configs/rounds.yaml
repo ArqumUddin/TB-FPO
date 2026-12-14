@@ -7,11 +7,11 @@
 # No number is set by hand for one task. What has units is a multiple of something that every task
 # has: its delta, its epsilon, or the length of the plain learner's training.
 
-policies: phase_1.yaml  # the FPO++ settings of every task, which the method keeps
+policies: learners.yaml  # the FPO++ settings of every task, which the method keeps
 census: census.yaml  # epsilon as a share of the top return, delta, and how the hidden qualities are measured
 
 # The top return that the census finds on a task and rung. Epsilon is census.yaml's share of it, so it
-# is absolute and the same for the whole run. To be filled in from reports/phase_2.md, once the owner
+# is absolute and the same for the whole run. To be filled in from reports/census.md, once the owner
 # has seen it. A task without one is refused.
 reference_return:
   walker: {1: null, 2: null, 3: null}
@@ -21,17 +21,17 @@ reference_return:
   point_mass: null
 
 # The limits of the search radius, in multiples of delta. The proposal sets delta to rho_min. Its
-# Figure 5 has rho_min = 0.15 rho_max. A placeholder, rho_max is to be set in Phase 4, by phase_4_push.yaml.
+# Figure 5 has rho_min = 0.15 rho_max. A placeholder, rho_max is to be set in Phase 4, by push_sweep.yaml.
 rho_min: 1.0
 rho_max: 6.67
 
 # The ceiling of the allowance, in multiples of epsilon. Section 5.2 works out a walker with K = 4 and
 # beta = 100, which it calls enough to make a different gait worth learning. With 1000 as the top
-# return that is an allowance of 300, or ten times epsilon. A placeholder, to be set by phase_4_push.yaml too.
+# return that is an allowance of 300, or ten times epsilon. A placeholder, to be set by push_sweep.yaml too.
 e_max: 10.0
 
 # Iterations of exploring, settling and closing, as shares of the plain learner's training. A round is
-# then a tenth of a plain run. Placeholders. phase_4_push.yaml is to set the first two.
+# then a tenth of a plain run. Placeholders. push_sweep.yaml is to set the first two.
 I_e: 0.05
 I_s: 0.05
 I_final: 0.25
@@ -75,7 +75,7 @@ utility:
 
 # The version of a task in which no attainable behavior is acceptable (Section 7.4), by one rule for all tasks: every
 # `high` above is moved to low + utility_stretch (high - low). 1 is the task itself, and only the arm "nothing
-# acceptable" of phase_6.yaml has another value. `low` stays, so the better one of two behaviors stays the better one.
+# acceptable" of controls.yaml has another value. `low` stays, so the better one of two behaviors stays the better one.
 utility_stretch: 1.0
 
 # Where the wanted behavior is: which of the drawn motions of references.py it is, counted from 0. Only the
@@ -85,7 +85,7 @@ utility_stretch: 1.0
 wanted: {walker: 0, push_t: 1, point_mass: 0, xarm_reach: null, quadruped: null}
 
 # The numbers of two published pushes that can stand in the place of ours (the control "substitute generators" of
-# Section 7.4). Only the arms SMERL and RePPO of phase_6.yaml look at them. K and epsilon stay those of the method.
+# Section 7.4). Only the arms SMERL and RePPO of controls.yaml look at them. K and epsilon stay those of the method.
 smerl:  # S. Kumar et al., arXiv:2010.14484
   alpha: 10.0  # weight of the pay for being recognized, the one used there out of 0.1, 0.5, 1 and 10
   # The discriminator. The paper does not say what it looks like. These are the only sizes and the only rate in its
@@ -135,7 +135,7 @@ rule:
   means_rate: 0.2  # weight of the newest iteration in the running means of the challengers, about 5 iterations
 
   # One switch per component, for the controls of Section 7.4. These values are the method itself, and only an
-  # arm of phase_6.yaml changes them. Where the proposal leaves room, rounds.py says what was chosen and why.
+  # arm of controls.yaml changes them. Where the proposal leaves room, rounds.py says what was chosen and why.
   push: true  # false: every bonus is removed, the two tethers too
   weight: scheduled  # beta while exploring. beta_epsilon or beta_max: held there in every round
   settle: true  # false: the I_s iterations go on exploring
@@ -148,16 +148,16 @@ rule:
   scout: true  # false: every challenger is directed
   direction: fitted  # random: one random direction for the whole run, followed as far as the fitted one would be
 
-  # The same for the controls that exchange a whole part, the group `generators` of phase_6.yaml.
+  # The same for the controls that exchange a whole part, the group `generators` of controls.yaml.
   # linear: each step is paid for along the slope of the push at the label's place, with the sum over an episode
   # clipped to the allowance (end of Section 5.2)
   delivery: kernel
   noise: fixed  # scheduled: the challengers explore with more noise in their actions, and without the push
   # What that noise is multiplied by at an openness of 1. At 0 it is the plain noise. The proposal names no number.
-  # A placeholder, to be set by phase_4_push.yaml like rho_max.
+  # A placeholder, to be set by push_sweep.yaml like rho_max.
   noise_max: 3.0
   networks: shared  # separate: one policy and one critic per label
-  policy: flow  # gaussian: a Gaussian policy with PPO's loss and with the PPO settings of phase_1.yaml
+  policy: flow  # gaussian: a Gaussian policy with PPO's loss and with the PPO settings of learners.yaml
   # smerl: the push of SMERL does all the work of ours. Labels that solve the task are paid for being recognized
   recognition: none
   # reppo: the push of RePPO does it. Every label is pushed away from those that do nearly the same. It needs

@@ -20,7 +20,7 @@ changes:
   # Twenty rounds, or two plain runs: about ten to learn the task at all, as Phase 3 has, and as many to
   # see whether behaviors are still held after that.
   simulation_budget: 2.08
-  # The next three are those of phase_3.yaml, for the reasons given there.
+  # The next three are those of labels.yaml, for the reasons given there.
   I_final: 0
   rule:
     w_max: 0.25
