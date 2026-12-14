@@ -24,7 +24,6 @@ REFERENCE = "FPO++"  # the plain learner with the method's policy class. No comp
 NO_PUSH, NO_GATE, COIN, ORACLE = "no push", "no gate", "coin", "oracle"
 UNDIRECTED, NO_SCOUT, RANDOM = "undirected", "no scout", "random direction"
 IMMEDIATE, LAST = "immediate commitment", "choose last"
-CONTROLS = (METHOD, NO_PUSH, NO_GATE, COIN, ORACLE, UNDIRECTED, NO_SCOUT, RANDOM, IMMEDIATE, LAST)
 
 # How many terms the reward has on each rung, counted in docs/TASKS.md. Only describes, and decides nothing.
 _TERMS = {"walker": {1: 1, 2: 3, 3: 3}, "quadruped": {1: 2, 2: 5, 3: 14}, "push_t": 3, "xarm_reach": 2, "point_mass": 1}
@@ -36,12 +35,27 @@ def terms(task, rung):
     return _TERMS[task][rung] if rung else _TERMS[task]
 
 
-# What was recorded. Every name in a log, an outcome or a config is read in one of these functions and nowhere else.
-# None means that it was not recorded, which is never the same as zero.
+# What was recorded. None means that it was not recorded, which is never the same as zero.
 
 
 def known(x):
     return x if x is not None and math.isfinite(x) else None
+
+
+def logged(name):
+    """Reads one number of a round's log entry."""
+    return lambda entry: known(entry.get(name))
+
+
+scheduled_radius, confidence, accuracy, directedness = map(logged, ("rho", "c", "accuracy", "eta"))
+behaviors_held, vendi = map(logged, ("behaviors", "vendi"))
+realized_radius = logged("realized_radius")  # from the favorite to the farthest label, at the end of a round
+cosine = logged("cosine")  # of the direction model and the way from the favorite to the wanted behavior
+
+
+def explored_radius(entry):
+    """The realized radius where exploring ended, before everybody settled."""
+    return known(entry.get("landed", {}).get("realized_radius"))
 
 
 def favorite_utility(entry):
@@ -56,52 +70,8 @@ def wanted_is_favorite(entry, y_stop):
     return None if utility is None else utility >= y_stop
 
 
-def realized_radius(entry):
-    """From the favorite to the farthest label, at the end of a round."""
-    return known(entry.get("realized_radius"))
-
-
-def explored_radius(entry):
-    """The same where exploring ended, before everybody settled."""
-    return known(entry.get("landed", {}).get("realized_radius"))
-
-
-def scheduled_radius(entry):
-    return known(entry.get("rho"))
-
-
-def accuracy(entry):
-    return known(entry.get("accuracy"))
-
-
-def directedness(entry):
-    return known(entry.get("eta"))
-
-
-def cosine(entry):
-    """Between the direction model and the true direction from the favorite to the wanted behavior."""
-    return known(entry.get("cosine"))
-
-
-def confidence(entry):
-    return known(entry.get("c"))
-
-
 def favorite_share(entry):
     return known(entry["w"][entry["favorite"]]) if entry.get("w") else None
-
-
-def behaviors_held(entry):
-    return known(entry.get("behaviors"))
-
-
-def vendi(entry):
-    return known(entry.get("vendi"))
-
-
-def quality(outcome):
-    """What measure.measurer gives for the final policy. Empty if it was not kept."""
-    return outcome.get("measured") or {}
 
 
 def judge_of(phase, arm):
@@ -297,11 +267,9 @@ def title(cell):
 
 def band(phase, cell):
     try:
-        epsilon = rounds.settings(phase.files, *cell).epsilon
+        return Band(rounds.reference(phase.files, *cell), rounds.settings(phase.files, *cell).epsilon)
     except ValueError:  # the reference return is not filled in yet
         return None
-    top = phase.files.config["reference_return"][cell[0]]
-    return Band(top[cell[1]] if isinstance(top, dict) else top, epsilon)
 
 
 def plain_ends(phase):
@@ -324,8 +292,8 @@ def plain_ends(phase):
 
 def arm_end(trial):
     result = trial.outcome["result"]
-    return End(trial.job.seed, result["J"], known(trial.outcome.get("utility")), quality(trial.outcome),
-               result["slipped"])
+    return End(trial.job.seed, result["J"], known(trial.outcome.get("utility")),
+               trial.outcome.get("measured") or {}, result["slipped"])
 
 
 def gather(phase, found):
@@ -380,8 +348,18 @@ def per_run(runs, read):
     return typical([read(t) for t in runs.trials])
 
 
+def per_round(runs, read):
+    """`read` of every round, as the median over the runs of each one's mean."""
+    return per_run(runs, lambda t: over_rounds(t, read))
+
+
 def firsts(data, runs):
     return [first_reached(t, data.y_stop) for t in runs.trials]
+
+
+def rounds_until(data, runs):
+    """How many rounds it took until the wanted behavior was the favorite."""
+    return typical([first.rounds for first in firsts(data, runs)])
 
 
 def show_firsts(first):
@@ -479,7 +457,7 @@ def ladder_outcomes(data, task):
             unknown if _lacking(rungs[rung], reference) else f"next to the plain {REFERENCE} on rung 3 {told}"))
     sooner = {True: "reached sooner on rung 2 than on rung 1.", False: "reached later on rung 2 than on rung 1.",
               None: "not known to be reached sooner or later on rung 2 than on rung 1, as the intervals overlap."}
-    one, two = (typical([f.rounds for f in firsts(data, rungs[r])]) if rungs[r] else None for r in (1, 2))
+    one, two = (rounds_until(data, rungs[r]) if rungs[r] else None for r in (1, 2))
     lines.append(f"- Speed-up from light shaping, {task}: " + (
         unknown if _lacking(rungs[1], rungs[2]) else f"the wanted behavior is {sooner[above(one, two)]}"))
     hit = prefrate(data, light)
@@ -583,7 +561,6 @@ def radius_arms(phase):
 
 def radius_table(data):
     rows, arms = [], radius_arms(data.phase)
-    until = lambda runs: typical([f.rounds for f in firsts(data, runs)])
     for cell in data.cells:
         here = [arm for arm in arms if (cell, arm) in data.runs]
         for arm in here if len(here) > 1 else []:
@@ -594,8 +571,8 @@ def radius_table(data):
                     prefrate(data, runs), prefrate(data, method))
                 against = {True: "higher", False: "lower", None: "cannot be told"}[more]
             rows.append([title(cell), arm, *(f"{x:g}" for x in numbers), show_prefrate(data, runs), against,
-                         show(until(runs)), show(total_steps(runs), ".3g"),
-                         show(per_run(runs, lambda t: over_rounds(t, behaviors_held))),
+                         show(rounds_until(data, runs)), show(total_steps(runs), ".3g"),
+                         show(per_round(runs, behaviors_held)),
                          *(show(per_run(runs, in_delta(f))) for f in (scheduled_radius, realized_radius))])
     if not rows:
         return ["This phase does not sweep the radius.", ""]
@@ -722,10 +699,6 @@ def _on_all(counted):
     return "The claim " + " and ".join(parts) + "."
 
 
-def shifted(x, by):
-    return x._replace(low=x.low + by, high=x.high + by)
-
-
 def _arms(data, cell, names):
     """The runs that stand below each other in the table of a claim. None where there is nothing to compare."""
     runs = [runs for runs in (data.arm(cell, name) for name in names) if runs]
@@ -734,11 +707,10 @@ def _arms(data, cell, names):
 
 def repulsion(data):
     """More behaviors inside the tie band, at a bounded cost in return."""
-    held = lambda runs: per_run(runs, lambda t: over_rounds(t, behaviors_held))
-
     def parts(on, off):
-        return [above(held(on), held(off)), above(rate(1, 1)._replace(low=1.0, high=1.0), per_run(on, given_up))]
-    rows = [[title(cell), runs.name, show(held(runs)), show(per_run(runs, lambda t: over_rounds(t, vendi))),
+        return [above(per_round(on, behaviors_held), per_round(off, behaviors_held)),
+                above(rate(1, 1)._replace(low=1.0, high=1.0), per_run(on, given_up))]
+    rows = [[title(cell), runs.name, show(per_round(runs, behaviors_held)), show(per_round(runs, vendi)),
              show(per_run(runs, given_up)), show(shortfall(data, runs))]
             for cell in data.cells for runs in _arms(data, cell, (METHOD, NO_PUSH, NO_GATE))]
     return (findings(data, (METHOD, NO_PUSH), parts),
@@ -800,15 +772,13 @@ def selection(data):
 
 def direction(data):
     """Past verdicts lead to the wanted behavior in fewer rounds than an undirected ring."""
-    until = lambda runs: typical([f.rounds for f in firsts(data, runs)])
     rows = []
     for cell in data.cells:
         for runs in _arms(data, cell, (METHOD, UNDIRECTED, NO_SCOUT, RANDOM)):
-            first = firsts(data, runs)
-            rows.append([title(cell), runs.name, *show_firsts(first),
-                         show(per_run(runs, lambda t: over_rounds(t, directedness))),
-                         show(per_run(runs, lambda t: over_rounds(t, cosine)))])
-    return (findings(data, (METHOD, UNDIRECTED), lambda on, off: [above(until(off), until(on))]),
+            rows.append([title(cell), runs.name, *show_firsts(firsts(data, runs)),
+                         show(per_round(runs, directedness)), show(per_round(runs, cosine))])
+    return (findings(data, (METHOD, UNDIRECTED),
+                     lambda on, off: [above(rounds_until(data, off), rounds_until(data, on))]),
             table(["Task", "Arm", "Rounds until the wanted one", "Million steps until then", "Judge's calls until then",
                    "Directedness", "Cosine with the true direction"], rows))
 
@@ -822,7 +792,7 @@ def commitment(data):
                 False if worse else above(total_steps(last), total_steps(gradual))]
     rows = [[title(cell), runs.name, show_prefrate(data, runs), show(total_steps(runs), ".3g"),
              show(total_calls(runs), ".0f"), show(per_run(runs, switches), ".0f"),
-             show(per_run(runs, lambda t: over_rounds(t, behaviors_held)))]
+             show(per_round(runs, behaviors_held))]
             for cell in data.cells for runs in _arms(data, cell, (METHOD, IMMEDIATE, LAST))]
     return (findings(data, (METHOD, IMMEDIATE, LAST), parts),
             table(["Task", "Arm", "PrefRate", "Million steps", "Judge's calls", "Switches", "Behaviors held"], rows))

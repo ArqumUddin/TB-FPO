@@ -72,7 +72,7 @@ def _renderer(model, width, height):
     return mujoco.Renderer(model, height, width)
 
 
-def _camera(model, data, settings):
+def _camera(data, settings):
     """The camera for the first frame. Only its position follows the robot after that."""
     camera = mujoco.MjvCamera()
     camera.distance, camera.azimuth, camera.elevation = (settings[k] for k in ("distance", "azimuth", "elevation"))
@@ -94,7 +94,7 @@ def draw(model, qpos, mocap, alive, settings):
             data.qpos[:], data.mocap_pos[:] = qpos[step], mocap[step]
             mujoco.mj_forward(model, data)
             if i == 0:
-                camera = _camera(model, data, view)
+                camera = _camera(data, view)
             camera.lookat[:] = view["lookat"]
             if "follow" in view:
                 # The center of mass moves more evenly than the body itself.

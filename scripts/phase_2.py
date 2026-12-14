@@ -8,7 +8,7 @@ import jax
 import numpy as np
 import yaml
 
-from tb_fpo import census, configs, evaluation, experiment, measure, tasks
+from tb_fpo import census, configs, evaluation, experiment, measure, rounds, tasks
 from tb_fpo.runlog import REPO, start_run
 
 
@@ -49,7 +49,7 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
                                     evaluation.Push(**cell["push"]) if "push" in cell else None, settle[task],
                                     whole_scales.get(task))
         for run_dir in run_dirs:
-            result = measured(experiment.restore(run_dir / "params.pkl"), key)
+            result = measured(rounds.load(run_dir / "params.pkl"), key)
             (run_dir / "measure.json").write_text(json.dumps(result, indent=1))
         print(task, rung, learner, len(run_dirs), "measured", flush=True)
 
@@ -73,8 +73,7 @@ def write_report(path, config, plan, directory):
              "behavior after walkers that limp had been seen, so each table also says what is found without it. A policy "
              "whose episodes differ by too much among themselves has no single behavior.", ""]
     for (task, rung), rows in sorted(cells.items(), key=str):
-        title = task + (f", rung {rung}" if rung else "")
-        lines.append(census.report(title, rows, config["delta"][task], config["tolerance"],
+        lines.append(census.report(experiment.title(task, rung), rows, config["delta"][task], config["tolerance"],
                                    config["whole_episode"]["delta"].get(task),
                                    config["without_side"]["delta"].get(task)))
     path.write_text("\n".join(lines))

@@ -366,8 +366,9 @@ class Run:
     """One run in its own folder. `run` trains until it is done, also from where a killed run stood.
 
     `evaluate` is what `evaluator` gives, and `clip(state, k, measured)` what the judge is shown of
-    label k. The folder gets settings.json, checkpoint.pkl, and for every round a line in rounds.jsonl
-    and its policy as policy_000.pkl and so on. In the end it gets policy.pkl and result.json.
+    label k, or with None in the place of `measured` all that is known of it. The folder gets settings.json,
+    checkpoint.pkl, and for every round a line in rounds.jsonl and its policy as policy_000.pkl and so on.
+    In the end it gets policy.pkl and result.json.
     `wanted` is the z of the behavior that the hidden preference asks for, where it is known. Only the log uses it.
     """
 
@@ -617,9 +618,12 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     qualities = measure.measurer(task, env, make_act, length, files.census, scale,
                                  evaluation.Push(**cell["push"]) if "push" in cell else None, settle)
     key = jax.random.PRNGKey(files.census["start_seed"])  # the census measures every policy from these start states
+    graded = {term["quantity"] for term in liked if "quantity" in term}
 
     def clip(state, k, measured):
-        hidden = qualities((state.params, state.normalizer, k), key)
+        # In a round nobody reads more than the utility, and the rest would take longer than the round's own
+        # measurements. The final policy, for which nothing is `measured`, gets all of it.
+        hidden = qualities((state.params, state.normalizer, k), key, None if measured is None else graded)
         drawing = strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip else None
         return Clip(utility(hidden, liked), drawing, hidden)
     wanted = None if drawn is None else np.asarray(references.MOTIONS[task]()[drawn]) / scale

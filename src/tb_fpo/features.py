@@ -299,11 +299,11 @@ def stream(name, length, window=None, settle=0):
     return Snapshots(SNAPSHOTS[name], length) if name in SNAPSHOTS else Window(window, length, settle)
 
 
-def episodes(name, env, act, key, num_envs, length, push=None, settle=0):
+def episodes(name, env, act, key, num_envs, length):
     """Return and unscaled psi of whole episodes, one row per start state."""
     measure, summarize = TASKS[name]
-    reward, alive, g = evaluation.rollout(env, act, key, num_envs, length, push, measure(env))
-    return (reward * alive).sum(axis=0), jax.vmap(lambda g, a: summarize(g, a, settle), in_axes=1)(g, alive)
+    reward, alive, g = evaluation.rollout(env, act, key, num_envs, length, record=measure(env))
+    return (reward * alive).sum(axis=0), jax.vmap(lambda g, a: summarize(g, a, 0), in_axes=1)(g, alive)
 
 
 def random_episodes(name, env, key, num_envs, length, settle=0, batch=2048):

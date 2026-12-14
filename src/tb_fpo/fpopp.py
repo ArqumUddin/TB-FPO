@@ -426,9 +426,6 @@ class Trainer:
         # Always of the same type, or the iteration would be compiled once for each.
         return jnp.asarray([1 / k] * k if shares is None else shares, jnp.float32) if k else None
 
-    def policy(self, state, label=None, noise_scale=0.0):
-        return policy(state.params, state.normalizer, self.config, self.env, noise_scale, label)
-
 
 def train(env, config, seed, progress=lambda point: None, eval_env=None):
     """Trains on `env`. The learning curve is scored on `eval_env` if one is given."""

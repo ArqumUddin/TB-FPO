@@ -10,6 +10,7 @@ import typing
 import numpy as np
 
 from tb_fpo import gate, ladder, trials
+from tb_fpo.ladder import title
 from tb_fpo.trials import show
 
 FAMILIES = {"push": "The push", "noise": "The noise schedule, a control of Phase 6"}
@@ -76,10 +77,6 @@ def rule(phase):
         if not any(family(phase, arm) is None for arm in arms):
             raise ValueError(f"{title(cell)} has no runs without the push to compare with")
     return Rule(**given)
-
-
-def title(cell):
-    return ladder.title(cell)
 
 
 def planned(phase):
@@ -186,12 +183,11 @@ def passes(row, without, limits):
 
 class Choice(typing.NamedTuple):
     name: str | None  # None as long as nothing can be taken
-    numbers: dict | None  # what it changes, named as in rounds.yaml
     text: str
 
 
 def _numbers(phase, arm):
-    """The numbers of a setting that are not the present ones."""
+    """The numbers of a setting that are not the present ones, named as in rounds.yaml."""
     mine, present = trials.files_of(phase, arm).config, phase.files.config
     flat = lambda config: {**config, **config["rule"], "rule": None, "push": None, "noise": None}
     return {name: value for name, value in flat(mine).items() if value != flat(present)[name]}
@@ -229,17 +225,17 @@ def choose(phase, results, kind):
         shown = "; ".join(f"{trials.title(job)}, {job.learner}" for job in lacking[:5])
         more = f" and {len(lacking) - 5} more" if len(lacking) > 5 else ""
         so_far = f"So far it would be `{best}`." if best else "So far no setting passes that has all of its runs."
-        return Choice(None, None, f"**Not settled yet.** Runs are missing that could change the choice: {shown}{more}. "
-                                  f"{so_far}{aside}")
+        return Choice(None, f"**Not settled yet.** Runs are missing that could change the choice: {shown}{more}. "
+                            f"{so_far}{aside}")
     if not best:
-        return Choice(None, None, "**No setting passes.** None is taken, and the present values stay what they are, "
-                                  f"which is guesses. The limits are not moved to let one pass.{aside}")
+        return Choice(None, "**No setting passes.** None is taken, and the present values stay what they are, "
+                            f"which is guesses. The limits are not moved to let one pass.{aside}")
     numbers = _numbers(phase, best)
     put = (f"configs/rounds.yaml gets {', '.join(f'{name}: {value:g}' for name, value in numbers.items())}." if numbers
            else "The present values stay in configs/rounds.yaml.")
     others = [f"`{arm}`" for arm in passed if arm != best]
     beaten = f" Also passed: {', '.join(others)}." if others else " No other setting passed."
-    return Choice(best, numbers, f"**`{best}` is taken.** {put}{beaten}{aside}")
+    return Choice(best, f"**`{best}` is taken.** {put}{beaten}{aside}")
 
 
 # The report

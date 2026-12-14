@@ -36,11 +36,6 @@ def _solved(name, env, reached):
     return lambda d: jnp.linalg.norm(d.qpos - jnp.array(scenes.POINT_MASS_GOAL)) <= reached
 
 
-def _forward_speed(name, env):
-    record = features.TASKS[name][0](env)
-    return lambda data: record(data)["speed"][0]
-
-
 def feet(name, env):
     """What a limp is measured from, per pair of feet and with the right one first."""
     record, pairs = features.TASKS[name][0](env), jnp.array(features.PAIRS[name])
@@ -61,7 +56,7 @@ def posture(height, tilt, alive, settle):
 
 
 def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, whole_scale=None):
-    """Compiles the measurements of one task once. Returns `measure(params, key)`.
+    """Compiles the measurements of one task once. Returns `measure(params, key, needed=None)`.
 
     `make_act(env, params)` gives the policy for a task, also for one whose robot was
     changed. Taking the parameters as an input is what lets hundreds of policies share
@@ -70,11 +65,14 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
     The robots also get their behavior without the entries for which foot leads, which
     were added later. `whole_scale` gives it as it was measured at first, also without these
     entries, with the start of every episode included and in the units of that time.
+
+    `needed` names the quantities that somebody will read. Recovery and the returns on other floors and with a payload
+    take episodes of their own, and are left out if they are not among them. Without it everything is measured.
     """
     n, robot = settings["episodes"], name in ROBOTS
     record, summarize = features.TASKS[name]
     g_of = record(env)
-    forward = _forward_speed(name, env) if robot else None
+    forward = (lambda d: g_of(d)["speed"][0]) if robot else None
     solved = None if robot else _solved(name, env, settings["reached"])
     feet_of = feet(name, env) if robot else None
     extra = ((lambda d: (power(d), forward(d), feet_of(d), (g_of(d)["height"], g_of(d)["tilt"]))) if robot
@@ -102,7 +100,7 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
         changes = {"friction_return": scored_on(evaluation.with_friction(env, settings["friction"])),
                    "payload_return": scored_on(quality.with_payload(env, settings["payload"]))}
 
-    def measure(params, key):
+    def measure(params, key, needed=None):
         returns, (psi, whole), alive, more = plain(params, key)
         z, spread = features.behavior(psi / scale)
         result = {"return": float(returns.mean()), "z": np.asarray(z).tolist(), "spread": float(spread)}
@@ -124,7 +122,10 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
         uneven = quality.limp(**gait, alive=alive, settle=settle, stride=stride)
         result.update({k: float(v) for k, v in uneven.items()})
         result.update(posture(*torso, alive, settle))
-        result.update({label: float(score(params, key).mean()) for label, score in changes.items()})
-        alive, speed = pushed(params, key)
-        return {**result, "recovery": float(quality.recovered(speed, alive, at, window, second).mean())}
+        result.update({label: float(score(params, key).mean()) for label, score in changes.items()
+                       if needed is None or label in needed})
+        if needed is None or "recovery" in needed:
+            alive, speed = pushed(params, key)
+            result["recovery"] = float(quality.recovered(speed, alive, at, window, second).mean())
+        return result
     return measure

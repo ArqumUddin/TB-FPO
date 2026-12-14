@@ -12,31 +12,18 @@ import typing
 import jax
 import jax.numpy as jnp
 import optax
-from mujoco_playground import wrapper
 
-from tb_fpo import flow
+from tb_fpo import features, flow
 
 
-class Next(wrapper.Wrapper):
-    """Keeps what the robot sees after each step in `info`.
-
-    On the last step of an episode the training wrappers replace it by what the next one starts with, but leave `info`
-    alone. So this goes inside them, like features.Recorder.
-    """
+class Next(features.Recorder):
+    """Keeps what the robot sees after each step in `info`, which the training wrappers replace like the physics state."""
 
     def __init__(self, env, policy_obs):
-        super().__init__(env)
-        self._policy_obs = policy_obs
-
-    def reset(self, rng):
-        return self._record(self.env.reset(rng))
-
-    def step(self, state, action):
-        return self._record(self.env.step(state, action))
+        super().__init__(env, lambda state: state.obs if policy_obs is None else state.obs[policy_obs])
 
     def _record(self, state):
-        obs = state.obs if self._policy_obs is None else state.obs[self._policy_obs]
-        return state.replace(info={**state.info, "next_obs": obs})
+        return state.replace(info={**state.info, "next_obs": self._measure(state)})
 
 
 class Episode(typing.NamedTuple):

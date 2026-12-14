@@ -6,7 +6,6 @@ interrupted continues with the runs that are missing.
 
 import json
 import math
-import pickle
 import statistics
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import typing
 
 import jax
 
-from tb_fpo import evaluation, fpopp, ppo, tasks
+from tb_fpo import evaluation, fpopp, ppo, rounds, tasks
 from tb_fpo.benchmark import GpuMemory, convergence_index
 from tb_fpo.runlog import start_run
 
@@ -56,12 +55,26 @@ def jobs(config, learner=None):
             for rung in cell.get("rungs", [None]) for name in cell["learners"] if learner in (None, name)]
 
 
-def save(path, params):
-    path.write_bytes(pickle.dumps(jax.device_get(params)))
+def title(task, rung):
+    return task + (f", rung {rung}" if rung else "")
 
 
-def restore(path):
-    return pickle.loads(path.read_bytes())
+def disturbed(env, act_on, cell, test, length, seed):
+    """The return on held-out starts, and for the robots under a push and on another floor.
+
+    `act_on(env)` is the policy in an environment, `cell` the task in phase_1.yaml, and `test` its `evaluation`.
+    """
+    variants = {"held_out": (env, None)}
+    if cell.get("push"):
+        variants["push"] = (env, evaluation.Push(**cell["push"]))
+        variants["friction"] = (evaluation.with_friction(env, test["friction"]), None)
+    # The same start states for every variant and learner, and none from training.
+    key, found = jax.random.PRNGKey(1_000_000 + seed), {}
+    for variant, (changed, push) in variants.items():
+        act = act_on(changed)
+        score = jax.jit(lambda k: evaluation.returns(changed, act, k, test["num_envs"], length, push))
+        found[variant] = float(score(key).mean())
+    return found
 
 
 def run(name, config, job):
@@ -78,19 +91,9 @@ def run(name, config, job):
     result = {"job": job._asdict(), "curve": curve, "gpu_memory_mib": memory.peak,
               "cpu_seconds": time.process_time() - cpu,
               "steps_per_iteration": learner.steps_per_iteration(settings)}
-    save(run_dir / "params.pkl", params)
-
-    variants = {"held_out": (env, None)}
-    if cell.get("push"):
-        variants["push"] = (env, evaluation.Push(**cell["push"]))
-        variants["friction"] = (evaluation.with_friction(env, test["friction"]), None)
-    # The same start states for every variant and learner, and none from training.
-    key = jax.random.PRNGKey(1_000_000 + job.seed)
-    for variant, (changed, push) in variants.items():
-        act = learner.policy(changed, settings, params)
-        score = jax.jit(lambda k: evaluation.returns(changed, act, k, test["num_envs"],
-                                                     settings["episode_length"], push))
-        result[variant] = float(score(key).mean())
+    rounds.save(run_dir / "params.pkl", jax.device_get(params))
+    result.update(disturbed(env, lambda env: learner.policy(env, settings, params), cell, test,
+                            settings["episode_length"], job.seed))
     # Written last: its presence is what marks the run as finished.
     (run_dir / "result.json").write_text(json.dumps(result, indent=2))
 
@@ -101,9 +104,11 @@ def finished(directory):
 
 
 def run_missing(script, config_path, wanted, directory):
+    done = finished(directory)
     for job in wanted:
-        if job not in finished(directory):
+        if job not in done:
             subprocess.run([sys.executable, script, "--config", config_path, "--job", json.dumps(job)], check=True)
+            done = finished(directory)  # somebody else may be at work in there too
 
 
 def _spread(values):
@@ -162,7 +167,7 @@ def benchmark_tables(rows):
         cells.setdefault((task, rung), {})[learner] = row
     text = []
     for (task, rung), learners in cells.items():
-        text += [f"### {task}" + (f", rung {rung}" if rung else ""), "",
+        text += [f"### {title(task, rung)}", "",
                  "| Quantity | " + " | ".join(learners) + " |", "|---" * (len(learners) + 1) + "|",
                  "| Seeds | " + " | ".join(str(r["seeds"]) for r in learners.values()) + " |"]
         text += [f"| {label} | " + " | ".join(_show(r[k], r["seeds"], form) for r in learners.values()) + " |"

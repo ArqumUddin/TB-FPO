@@ -25,7 +25,7 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import census, configs, evaluation, experiment, fpopp, judge, rounds, tasks
+from tb_fpo import census, configs, experiment, fpopp, judge, rounds, tasks
 from tb_fpo.benchmark import GpuMemory
 from tb_fpo.runlog import REPO, start_run
 
@@ -102,7 +102,7 @@ def jobs(config, task=None, group=None):
 
 
 def title(job, seed=True):
-    return job.task + (f", rung {job.rung}" if job.rung else "") + (f", seed {job.seed}" if seed else "")
+    return experiment.title(job.task, job.rung) + (f", seed {job.seed}" if seed else "")
 
 
 # What an arm can take out of the method
@@ -176,21 +176,11 @@ def check_same(folder, about):
 
 
 def disturbed(phase, job, act_on):
-    """The return on held-out starts, and for the robots under a push and on another floor.
-
-    The same start states, push and floor as experiment.run has, so that Phase 1's numbers can stand beside these.
-    """
-    cell, test = phase.files.plan["tasks"][job.task], phase.files.plan["evaluation"]
-    env, length = tasks.load(job.task, job.rung), cell["learners"]["fpopp"]["episode_length"]
-    variants = {"held_out": (env, None)}
-    if cell.get("push"):
-        variants["push"] = (env, evaluation.Push(**cell["push"]))
-        variants["friction"] = (evaluation.with_friction(env, test["friction"]), None)
-    key, found = jax.random.PRNGKey(1_000_000 + job.seed), {"push": None, "friction": None}
-    for name, (changed, push) in variants.items():
-        score = jax.jit(lambda key: evaluation.returns(changed, act_on(changed), key, test["num_envs"], length, push))
-        found[name] = float(score(key).mean())
-    return found
+    """As experiment.run has it for the plain learners, so that Phase 1's numbers can stand beside these."""
+    cell = phase.files.plan["tasks"][job.task]
+    return {"push": None, "friction": None, **experiment.disturbed(
+        tasks.load(job.task, job.rung), act_on, cell, phase.files.plan["evaluation"],
+        cell["learners"]["fpopp"]["episode_length"], job.seed)}
 
 
 def run(phase, job):
