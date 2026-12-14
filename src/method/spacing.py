@@ -24,27 +24,31 @@ class Push(typing.NamedTuple):
     h: jax.Array
 
 
+def _fellows(label, push):
+    """Which labels are the other challengers, one row per row of `label`."""
+    labels = jnp.arange(len(push.means))
+    return (labels != jnp.asarray(label)[..., None]) & (labels != push.favorite)
+
+
 def charge(z, label, push):
     """The spacing term P_label(z), between 0 and K - 1. One value per row of z."""
-    center, labels = push.center[label], jnp.arange(len(push.means))
+    center = push.center[label]
     away = 1 - kernel(features.distance(z, center) - push.radius[label], push.h)
-    near = kernel(features.distance(z[..., None, :], push.means), push.h)
-    fellow = (labels != jnp.asarray(label)[..., None]) & (labels != push.favorite)
-    return jnp.where(_known(center), away, 0.0) + push.crowd[label] * (near * fellow).sum(axis=-1)
+    near = kernel(features.distance(z[..., None, :], push.means), push.h) * _fellows(label, push)
+    return jnp.where(_known(center), away, 0.0) + push.crowd[label] * near.sum(axis=-1)
 
 
 def slope(z, label, push):
     """The gradient of `charge` at z, one row per row of z."""
-    d, labels = z.shape[-1], jnp.arange(len(push.means))
-
     def of_kernel(other, radius):
         D = features.distance(z[..., None, :], other)
         D = jnp.where((D > 0) & _known(other), D, jnp.inf)
+        d = z.shape[-1]
         steep = jnp.where(jnp.isfinite(D), -kernel(D - radius, push.h) * (D - radius) / (push.h**2 * d * D), 0.0)
         return steep[..., None] * jnp.where(_known(other)[..., None], z[..., None, :] - other, 0.0)
-    fellow = (labels != jnp.asarray(label)[..., None]) & (labels != push.favorite)
     away = -of_kernel(push.center[label][..., None, :], push.radius[label][..., None])[..., 0, :]
-    return away + push.crowd[label][..., None] * (of_kernel(push.means, 0.0) * fellow[..., None]).sum(axis=-2)
+    near = of_kernel(push.means, 0.0) * _fellows(label, push)[..., None]
+    return away + push.crowd[label][..., None] * near.sum(axis=-2)
 
 
 def _known(z):
@@ -136,8 +140,7 @@ class LinearBonus(Bonus):
         tally, _ = super().step(Memory(*memory[:3]), state, label, push)
         everyone, seen = jnp.arange(self.labels), _known(push.means)
         means = jnp.where(seen[:, None], push.means, 0.0)
-        added, charged, steps = self.stream.momentary(memory.stream, state.info["g"], state.done,
-                                                      means[label] * self.scale)
+        added, charged, steps = self.stream.momentary(memory.stream, state.info["g"], means[label] * self.scale)
         P = charge(means, everyone, push)[label] + (slope(means, everyone, push)[label] * added / self.scale).sum(-1)
         due = memory.due - jnp.where(charged & seen[label] & jnp.isfinite(P), push.weight[label] * P, 0.0) / steps
         allowance = push.weight[label] * (self.labels - 1)

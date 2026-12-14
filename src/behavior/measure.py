@@ -36,15 +36,11 @@ def _solved(name, env, reached):
     return lambda d: jnp.linalg.norm(d.qpos - jnp.array(scenes.POINT_MASS_GOAL)) <= reached
 
 
-def feet(name, env):
-    """What a limp is measured from, per pair of feet and with the right one first."""
-    record, pairs = features.TASKS[name][0](env), jnp.array(features.PAIRS[name])
+def feet(name, env, g):
+    """What a limp is measured from, per pair of feet and with the right one first. `g` is what the task records."""
+    pairs = jnp.array(features.PAIRS[name])
     ground = 0.0 if name == "walker" else env.mj_model.geom("FR").size[0]
-
-    def measure(data):
-        g = record(data)
-        return {"down": g["foot_down"][pairs], "lift": g["foot_height"][pairs] - ground, "side": g["side"]}
-    return measure
+    return {"down": g["foot_down"][..., pairs], "lift": g["foot_height"][..., pairs] - ground, "side": g["side"]}
 
 
 def posture(height, tilt, alive, settle):
@@ -59,18 +55,15 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
     n, robot = settings["episodes"], name in ROBOTS
     record, summarize = features.TASKS[name]
     g_of = record(env)
-    forward = (lambda d: g_of(d)["speed"][0]) if robot else None
     solved = None if robot else _solved(name, env, settings["reached"])
-    feet_of = feet(name, env) if robot else None
-    extra = ((lambda d: (power(d), forward(d), feet_of(d), (g_of(d)["height"], g_of(d)["tilt"]))) if robot
-             else (lambda d: (d.qpos, solved(d))))
+    beside = power if robot else (lambda d: (d.qpos, solved(d)))
 
     @jax.jit
     def plain(params, key):
         reward, alive, (g, more) = evaluation.rollout(env, make_act(env, params), key, n, length,
-                                                      record=lambda d: (g_of(d), extra(d)))
-        psi = [jax.vmap(lambda g, a: summarize(g, a, skip), in_axes=1)(g, alive) for skip in (settle, 0)]
-        return (reward * alive).sum(axis=0), psi, alive, more
+                                                      record=lambda d: (g_of(d), beside(d)))
+        psi, whole = (features.per_episode(summarize, g, alive, skip) for skip in (settle, 0))
+        return (reward * alive).sum(axis=0), psi, whole, alive, g, more
 
     if robot:
         r, stride = settings["recovery"], round(settings["stride"] / env.dt)
@@ -78,36 +71,36 @@ def measurer(name, env, make_act, length, settings, scale, push=None, settle=0, 
         if window > at:
             raise ValueError(f"a second push at step {2 * at} would fall inside the recovery window")
         once = push._replace(every=at)
-        pushed = jax.jit(lambda params, key: evaluation.rollout(env, make_act(env, params), key, n, at + window,
-                                                                once, forward)[1:])
+        pushed = jax.jit(lambda params, key: evaluation.rollout(
+            env, make_act(env, params), key, n, at + window, once, lambda d: g_of(d)["speed"][0])[1:])
 
         def scored_on(changed):
             return jax.jit(lambda params, key: evaluation.returns(changed, make_act(changed, params), key, n, length))
         changes = {"friction_return": scored_on(evaluation.with_friction(env, settings["friction"])),
                    "payload_return": scored_on(quality.with_payload(env, settings["payload"]))}
 
-    def measure(params, key, needed=None):
-        returns, (psi, whole), alive, more = plain(params, key)
-        z, spread = features.behavior(psi / scale)
-        result = {"return": float(returns.mean()), "z": np.asarray(z).tolist(), "spread": float(spread)}
+    def behavior(z):
+        z, spread = features.behavior(z)
+        return {"z": np.asarray(z).tolist(), "spread": float(spread)}
 
-        def earlier(psi, scale):
-            z, spread = features.behavior(psi[:, : len(scale)] / scale)
-            return {"z": np.asarray(z).tolist(), "spread": float(spread)}
+    def measure(params, key, needed=None):
+        """`needed` names the quantities wanted of those that take episodes of their own, or is None for all."""
+        returns, psi, whole, alive, g, more = plain(params, key)
+        result = {"return": float(returns.mean()), **behavior(psi / scale)}
         if robot:
-            result["without_side"] = earlier(psi, scale[: -len(features.PAIRS[name])])
+            rest = len(scale) - len(features.PAIRS[name])
+            result["without_side"] = behavior(psi[:, :rest] / scale[:rest])
         if whole_scale is not None:
-            result["whole_episode"] = earlier(whole, whole_scale)
+            result["whole_episode"] = behavior(whole[:, : len(whole_scale)] / whole_scale)
         if not robot:
             qpos, done = map(np.asarray, more)
             routes, clearance = quality.route_and_clearance(name, env, qpos)
             return {**result, "solved": float(done[-1].mean()), "routes": dict(collections.Counter(routes)),
                     "clearance": float(clearance.min())}
-        watts, speed, gait, torso = more
-        result["energy_per_distance"] = float(quality.energy_per_distance(watts, speed, alive, env.dt))
-        uneven = quality.limp(**gait, alive=alive, settle=settle, stride=stride)
+        result["energy_per_distance"] = float(quality.energy_per_distance(more, g["speed"][..., 0], alive, env.dt))
+        uneven = quality.limp(**feet(name, env, g), alive=alive, settle=settle, stride=stride)
         result.update({k: float(v) for k, v in uneven.items()})
-        result.update(posture(*torso, alive, settle))
+        result.update(posture(g["height"], g["tilt"], alive, settle))
         result.update({label: float(score(params, key).mean()) for label, score in changes.items()
                        if needed is None or label in needed})
         if needed is None or "recovery" in needed:

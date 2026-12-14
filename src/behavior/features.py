@@ -102,17 +102,16 @@ def motion(g, alive, settle=0):
     return finish(jax.tree.map(lambda x: jnp.tensordot(alive, x, axes=1) / alive.sum(), signals(g)))
 
 
+def per_episode(summarize, g, alive, settle=0):
+    """psi of every episode of a rollout, where g and `alive` have time first."""
+    return jax.vmap(lambda g, alive: summarize(g, alive, settle), in_axes=1)(g, alive)
+
+
 class Seen(typing.NamedTuple):
     """What a streamed feature remembers about the episode that each robot is in."""
 
     age: jax.Array
     kept: typing.Any
-
-
-def _older(seen, done):
-    """The robots' ages at this step, and at the start of the next one."""
-    age = seen.age + 1
-    return age, jnp.where(done > 0, 0, age)
 
 
 class Window:
@@ -129,15 +128,14 @@ class Window:
 
     def step(self, seen, g, done):
         """Takes one step of every robot. Returns the memory, psi, and who has a psi."""
-        age, next_age = _older(seen, done)
+        age = seen.age + 1
         kept = jax.tree.map(lambda x, new: jnp.concatenate([x[1:], new[None]]), seen.kept, signals(g))
         psi = jax.vmap(finish)(jax.tree.map(lambda x: x.mean(axis=0), kept))
-        return Seen(next_age, kept), psi, age >= self.settle + self.size
+        return Seen(jnp.where(done > 0, 0, age), kept), psi, age >= self.settle + self.size
 
-    def momentary(self, seen, g, done, psi):
+    def momentary(self, seen, g, psi):
         """What this step adds to every robot's psi, who is charged for it, and for how many steps of an episode."""
-        age, _ = _older(seen, done)
-        return jax.vmap(momentary)(g, psi) - psi, age >= self.settle + self.size, self.count
+        return jax.vmap(momentary)(g, psi) - psi, seen.age + 1 >= self.settle + self.size, self.count
 
 
 class Snapshots:
@@ -153,14 +151,13 @@ class Snapshots:
 
     def step(self, seen, g, done):
         """Takes one step of every robot. Returns the memory, psi, and who has a psi."""
-        age, next_age = _older(seen, done)
+        age = seen.age + 1
         kept = jnp.where((age[:, None] == self.instants)[..., None], g[:, None], seen.kept)
-        return Seen(next_age, kept), kept.reshape(len(g), -1), (done > 0) & (age == self.length)
+        return Seen(jnp.where(done > 0, 0, age), kept), kept.reshape(len(g), -1), (done > 0) & (age == self.length)
 
-    def momentary(self, seen, g, done, psi):
+    def momentary(self, seen, g, psi):
         """As for a gait, but only the steps at which a snapshot is taken add anything."""
-        age, _ = _older(seen, done)
-        taken, m = age[:, None] == self.instants, len(self.instants)
+        taken, m = (seen.age + 1)[:, None] == self.instants, len(self.instants)
         added = jnp.where(taken[..., None], g[:, None] - psi.reshape(len(g), m, -1), 0.0)
         return m * added.reshape(len(g), -1), taken.any(axis=1), m
 
@@ -250,7 +247,7 @@ def episodes(name, env, act, key, num_envs, length):
     """Return and unscaled psi of whole episodes, one row per start state."""
     measure, summarize = TASKS[name]
     reward, alive, g = evaluation.rollout(env, act, key, num_envs, length, record=measure(env))
-    return (reward * alive).sum(axis=0), jax.vmap(lambda g, a: summarize(g, a, 0), in_axes=1)(g, alive)
+    return (reward * alive).sum(axis=0), per_episode(summarize, g, alive)
 
 
 def random_episodes(name, env, key, num_envs, length, settle=0, batch=2048):
@@ -260,7 +257,7 @@ def random_episodes(name, env, key, num_envs, length, settle=0, batch=2048):
     def run(key, n):
         act = lambda obs, key: jax.random.uniform(key, (n, env.action_size), minval=-1, maxval=1)
         _, alive, g = evaluation.rollout(env, act, key, n, length, record=measure(env))
-        return jax.vmap(lambda g, a: summarize(g, a, settle), in_axes=1)(g, alive), alive[-1] > 0
+        return per_episode(summarize, g, alive, settle), alive[-1] > 0
 
     sizes = [min(batch, num_envs - start) for start in range(0, num_envs, batch)]
     run, rows = jax.jit(run, static_argnums=1), []
