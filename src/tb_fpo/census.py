@@ -8,6 +8,11 @@ import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 
 
+def seeds(config, task, learner):
+    """How many runs a learner has on every rung of a task. They are numbered from 0, and Phase 1 trained the first."""
+    return min(config["seeds"], config.get("fewer_seeds", {}).get(task, {}).get(learner, config["seeds"]))
+
+
 def distance(z, other):
     """`features.distance` without JAX, for the rules that decide between rounds."""
     return np.sqrt(np.mean((z - other) ** 2, axis=-1))

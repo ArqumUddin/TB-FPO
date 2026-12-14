@@ -40,7 +40,7 @@ def main():
     directory = REPO / "runs" / name
     if args.job:
         return experiment.run(name, config, experiment.Job(*json.loads(args.job)))
-    experiment.run_missing(__file__, args.config, config, directory, args.learner)
+    experiment.run_missing(__file__, args.config, experiment.jobs(config, args.learner), directory)
     write_report(REPO / "reports" / f"{name}.md", config, experiment.finished(directory))
 
 

@@ -12,6 +12,12 @@ from tb_fpo import census, evaluation, experiment, measure, tasks
 from tb_fpo.runlog import REPO, start_run
 
 
+def planned(config, plan, learner=None):
+    """Every run of the census, seed by seed."""
+    return [job for job in experiment.jobs({**plan, "seeds": range(config["seeds"])}, learner)
+            if job.seed < census.seeds(config, job.task, job.learner)]
+
+
 def policies(directory):
     """The finished runs, by job."""
     return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
@@ -31,8 +37,8 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
     something was added to the measurement."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
-        if job.seed < config["seeds"] and not is_measured(run_dir, job.task, job.task in whole_scales,
-                                                                     len(scales[job.task])):
+        counts = job.seed < census.seeds(config, job.task, job.learner)
+        if counts and not is_measured(run_dir, job.task, job.task in whole_scales, len(scales[job.task])):
             cells.setdefault(job[:3], []).append(run_dir)
     key = jax.random.PRNGKey(config["start_seed"])
     for (task, rung, learner), run_dirs in cells.items():
@@ -51,13 +57,16 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
 def write_report(path, config, plan, directory):
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
-        if job.seed < config["seeds"] and (run_dir / "measure.json").exists():
+        if job.seed < census.seeds(config, job.task, job.learner) and (run_dir / "measure.json").exists():
             row = {"learner": job.learner, **json.loads((run_dir / "measure.json").read_text())}
             cells.setdefault((job.task, job.rung), []).append(row)
-    planned = len(experiment.jobs({**plan, "seeds": range(config["seeds"])}))
+    few = ", ".join(f"only {n} for {learner} on {task}" for task, learners in config.get("fewer_seeds", {}).items()
+                    for learner, n in learners.items())
     lines = ["# Phase 2: the census of ties", "",
-             f"Policies measured: {sum(map(len, cells.values()))} of {planned}. Each is scored on {config['episodes']} "
+             f"Policies measured: {sum(map(len, cells.values()))} of {len(planned(config, plan))}. Each is scored on {config['episodes']} "
              "episodes from the same start states.", "",
+             *([f"A learner has {config['seeds']} seeds on a task and rung, but {few}, to save time. A rare behavior is "
+                "easier to miss with fewer.", ""] if few else []),
              "A row is one behavior. Its share is the share of a learner's seeds that ended in it. There is a tie "
              f"when two behaviors at least delta apart have mean returns within {100 * config['tolerance']:.0f}% of the "
              "best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). Which foot leads was made part of a "
@@ -84,7 +93,7 @@ def main():
     if not args.no_train:
         # The runs of Phase 1 are the first seeds of the census.
         experiment.run_missing(str(REPO / "scripts" / "phase_1.py"), str(plan_path),
-                               {**plan, "seeds": range(config["seeds"])}, directory, args.learner)
+                               planned(config, plan, args.learner), directory)
     start_run(args.config.stem, config, config["start_seed"])
     scales, whole = ({k: np.array(v) for k, v in json.loads((args.config.parent / name).read_text()).items()}
                      for name in ("feature_scales.json", config["whole_episode"]["scales"]))

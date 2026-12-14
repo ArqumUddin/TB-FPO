@@ -8,8 +8,9 @@ rounds: rounds.yaml  # nothing of it is changed for the method itself
 # latest after the simulation budget, 4 plain runs. The shortest possible run takes about 1.5 of them.
 groups:
   # The headline of Phase 6. The proposal asks for at least 20 seeds on "the two small tasks", taken here to be
-  # the two whose runs are the shortest, and for 10 on the others. The census has the first 20 seeds too. The
-  # point mass is a check of the loop and not a result, so it has as many as the controls need beside it.
+  # the two whose runs are the shortest, and for 10 on the others. The census has the first 20 seeds too,
+  # but only 10 of FPO++ on the quadruped. The point mass is a check of the loop and not a result, so it has as many as
+  # the controls need beside it.
   method:  # 130 runs, up to 505 hours, 300 of them for the quadruped
     arms: [TB-FPO]
     tasks:

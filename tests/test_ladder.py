@@ -691,3 +691,13 @@ def test_every_arm_that_the_report_looks_for_is_in_the_shipped_config():
     groups = phase.config["groups"]
     assert set(ladder.radius_arms(phase)) == set(groups["radius"]["arms"])
     assert [arm for arm in phase.config["arms"] if ladder.is_another_task(phase, arm)] == groups["unacceptable"]["arms"]
+
+
+def test_a_plain_learner_with_fewer_seeds_lacks_none(tmp_path):
+    # The census has 10 and not 20 runs of FPO++ on the quadruped. The other 10 were never planned.
+    phase = a_phase(tmp_path, grid={"quadruped": [1], "walker": [1]}, plain=20)
+    data = ladder.gather(phase, [])
+    planned = {(cell[0], name): len(data.runs[cell, name].planned) for cell in data.cells
+               for name in ladder.PLAIN.values()}
+    few, plenty = ladder.PLAIN["fpopp"], ladder.PLAIN["ppo"]
+    assert planned == {("quadruped", few): 10, ("quadruped", plenty): 20, ("walker", few): 20, ("walker", plenty): 20}

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import binom
 
-from tb_fpo import experiment, judge, measure, rounds, schedule, trials
+from tb_fpo import census, experiment, judge, measure, rounds, schedule, trials
 from tb_fpo.trials import table
 
 METHOD = "TB-FPO"
@@ -309,7 +309,7 @@ def plain_ends(phase):
     folder, found = phase.runs.parent / Path(phase.files.config["policies"]).stem, {}
     for path in sorted(folder.glob("*/result.json")):
         job = experiment.Job(**json.loads(path.read_text())["job"])
-        if job.seed >= phase.files.census["seeds"]:
+        if job.seed >= census.seeds(phase.files.census, job.task, job.learner):
             continue
         kept, wanted = path.parent / "measure.json", phase.files.config["utility"][job.task]
         measured = json.loads(kept.read_text()) if kept.exists() else {}
@@ -331,11 +331,12 @@ def arm_end(trial):
 def gather(phase, found):
     planned = trials.jobs(phase.config)
     cells, plain, runs = list(dict.fromkeys(job[:2] for job in planned)), plain_ends(phase), {}
-    seeds, mine, unacceptable = list(range(phase.files.census["seeds"])), {}, {}
+    mine, unacceptable = {}, {}
     for t in found:
         mine.setdefault((t.job[:2], t.job.learner), []).append(t)
     for cell in cells:
-        for name in PLAIN.values():
+        for learner, name in PLAIN.items():
+            seeds = list(range(census.seeds(phase.files.census, cell[0], learner)))
             runs[cell, name] = Runs(cell, name, seeds, plain.get((cell, name), []), [], [])
         for arm in dict.fromkeys(job.learner for job in planned if job[:2] == cell):
             done, going = ([t for t in mine.get((cell, arm), []) if bool(t.outcome) is over] for over in (True, False))

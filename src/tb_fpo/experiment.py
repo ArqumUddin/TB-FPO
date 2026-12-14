@@ -100,8 +100,8 @@ def finished(directory):
     return {Job(**r["job"]): r for r in results}
 
 
-def run_missing(script, config_path, config, directory, learner=None):
-    for job in jobs(config, learner):
+def run_missing(script, config_path, wanted, directory):
+    for job in wanted:
         if job not in finished(directory):
             subprocess.run([sys.executable, script, "--config", config_path, "--job", json.dumps(job)], check=True)
 

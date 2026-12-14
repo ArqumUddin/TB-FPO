@@ -1,6 +1,10 @@
 # The census of ties: which behaviors chance alone ends in (Section 7.1 of the proposal).
 policies: phase_1.yaml  # trained with exactly these settings, only with more seeds
 seeds: 20
+# Fewer than the 20 that the proposal asks for, which the owner agreed to on 2026-12-14, before any of these runs was
+# compared. One run takes 2.7 hours with another one beside it, so the other ten on three rungs are 80 hours of runs.
+# The price: a behavior that one run in ten ends in stays unseen in 35% of all sets of ten, and in 12% of sets of twenty.
+fewer_seeds: {quadruped: {fpopp: 10}}
 start_seed: 2000000  # every policy is measured from the same start states, none from training
 
 # The two thresholds, fixed on 2026-12-13 before any policy was compared. The rule behind

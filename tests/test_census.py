@@ -170,3 +170,42 @@ def test_a_result_that_lacks_a_quantity_is_measured_again(tmp_path, monkeypatch)
                            {"walker": 1})
     after = {p.parent.name: json.loads(p.read_text())["return"] for p in tmp_path.glob("*/measure.json")}
     assert after == {"complete": 0, "old": "old", "none": "none", "no_whole": "no_whole", "short_z": "short_z"}
+
+
+def test_a_learner_can_have_fewer_seeds_on_one_task():
+    config = {"seeds": 20, "fewer_seeds": {"quadruped": {"fpopp": 10}}}
+    assert census.seeds(config, "quadruped", "fpopp") == 10
+    assert census.seeds(config, "quadruped", "ppo") == census.seeds(config, "walker", "fpopp") == 20
+    assert census.seeds({"seeds": 20}, "quadruped", "fpopp") == 20
+    assert census.seeds({**config, "seeds": 5}, "quadruped", "fpopp") == 5  # never more than the others
+
+
+def test_only_fpopp_on_the_quadruped_has_ten_seeds_and_all_else_has_twenty():
+    config, plan = (yaml.safe_load((REPO / "configs" / name).read_text()) for name in ("census.yaml", "phase_1.yaml"))
+    planned, count = phase_2().planned(config, plan), {}
+    for job in planned:
+        count.setdefault(job[:3], []).append(job.seed)
+    few = {("quadruped", rung, "fpopp") for rung in (1, 2, 3)}
+    assert few < count.keys()
+    assert all(seeds == list(range(10 if cell in few else 20)) for cell, seeds in count.items())
+    assert {job.learner for job in phase_2().planned(config, plan, "ppo")} == {"ppo"}
+
+
+def test_a_run_beyond_a_learners_seeds_is_not_in_the_report(tmp_path):
+    # Such a run would count in the shares although it was never planned.
+    config = {"seeds": 3, "fewer_seeds": {"walker": {"fpopp": 1}}, "episodes": 64, "tolerance": 0.03,
+              "delta": {"walker": DELTA}, "whole_episode": {"delta": {}}, "without_side": {"delta": {}}}
+    plan = {"tasks": {"walker": {"rungs": [1], "learners": {"ppo": {}, "fpopp": {}}}}}
+    for learner in ("ppo", "fpopp"):
+        for seed, row in enumerate(measured(learner, 0.0, 100.0, 0.5, n=3)):
+            folder = tmp_path / f"{learner}{seed}"
+            folder.mkdir()
+            job = {"task": "walker", "rung": 1, "learner": learner, "seed": seed}
+            (folder / "result.json").write_text(json.dumps({"job": job}))
+            (folder / "measure.json").write_text(json.dumps({k: v for k, v in row.items() if k != "learner"},
+                                                            default=lambda x: x.tolist()))
+    phase_2().write_report(tmp_path / "report.md", config, plan, tmp_path)
+    text = (tmp_path / "report.md").read_text()
+    assert "Policies measured: 4 of 4." in text
+    assert "(3 of 3) | 100% (1 of 1)" in text or "(1 of 1) | 100% (3 of 3)" in text
+    assert "20" not in text.split("###")[0] and "only 1 for fpopp on walker" in text
