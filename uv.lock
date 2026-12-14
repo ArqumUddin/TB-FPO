@@ -1914,6 +1914,8 @@ source = { editable = "." }
 dependencies = [
     { name = "brax" },
     { name = "jax", extra = ["cuda13"] },
+    { name = "matplotlib" },
+    { name = "mediapy" },
     { name = "ml-collections" },
     { name = "mujoco" },
     { name = "mujoco-mjx", extra = ["warp"] },
@@ -1934,6 +1936,8 @@ dev = [
 requires-dist = [
     { name = "brax", specifier = "==0.14.2" },
     { name = "jax", extras = ["cuda13"], specifier = "==0.9.2" },
+    { name = "matplotlib" },
+    { name = "mediapy" },
     { name = "ml-collections" },
     { name = "mujoco", specifier = "==4.0.1" },
     { name = "mujoco-mjx", extras = ["warp"], specifier = "==4.0.1" },
