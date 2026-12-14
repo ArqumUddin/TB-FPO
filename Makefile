@@ -26,3 +26,9 @@ fpopp-check:
 # The same for plain FPO, to tell a trainer fault from a property of FPO++.
 fpo-check:
 	python scripts/fpopp_check.py --config configs/fpo_check.yaml
+
+# Phases 3 to 5. Safe to stop and start again: finished runs are skipped, and an interrupted one goes on.
+# One task alone: python scripts/phase_5.py --config configs/phase_5.yaml --task point_mass
+.PHONY: phase3 phase4 phase5
+phase3 phase4 phase5: phase%:
+	python scripts/phase_$*.py --config configs/phase_$*.yaml
