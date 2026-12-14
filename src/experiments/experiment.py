@@ -1,8 +1,6 @@
-"""Trains the plain learners on a grid of tasks, rungs and seeds, and summarizes it."""
+"""Trains the plain learners on a grid of tasks, rungs and seeds, and reports on them."""
 
 import json
-import math
-import statistics
 import subprocess
 import sys
 import time
@@ -11,7 +9,8 @@ import typing
 import jax
 
 from src.behavior import evaluation
-from src.experiments.benchmark import GpuMemory, convergence_index
+from src.experiments.benchmark import GpuMemory, benchmark_tables
+from src.experiments.fpo_tasks import learner_check
 from src.experiments.runlog import MAIN, REPO, start_run
 from src.learners import fpopp, ppo
 from src.method import rounds
@@ -52,10 +51,6 @@ def jobs(config, learner=None):
     return [Job(task, rung, name, seed) for seed in config["seeds"]
             for task, cell in config["tasks"].items()
             for rung in cell.get("rungs", [None]) for name in cell["learners"] if learner in (None, name)]
-
-
-def title(task, rung):
-    return task + (f", rung {rung}" if rung else "")
 
 
 def disturbed(env, act_on, cell, test, length, seed):
@@ -106,95 +101,6 @@ def run_missing(config_path, wanted, directory):
             done = finished(directory)
 
 
-def _spread(values):
-    if any(v is None for v in values):
-        return None
-    if not all(map(math.isfinite, values)):
-        return float("nan"), float("nan")
-    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else float("nan")
-
-
-def summarize(results):
-    """Mean and standard deviation over seeds of every benchmark quantity, per cell."""
-    cells, best = {}, {}
-    for job, r in results.items():
-        final = r["curve"][-1]["return"]
-        hit = r["curve"][convergence_index([p["return"] for p in r["curve"]])]
-        cells.setdefault(job[:3], []).append({
-            "final_return": final, "convergence_seconds": hit["seconds"], "convergence_steps": hit["steps"],
-            "convergence_iterations": hit["steps"] / r["steps_per_iteration"],
-            "held_out": r["held_out"], "push": r.get("push"), "friction": r.get("friction"),
-            "gpu_memory_mib": r["gpu_memory_mib"], "gpu_hours": r["curve"][-1]["seconds"] / 3600,
-            "cpu_seconds": r["cpu_seconds"]})
-        if math.isfinite(final):
-            best[job[:2]] = max(final, best.get(job[:2], float("-inf")))
-    rows = {}
-    for cell, runs in cells.items():
-        for r in runs:
-            r["distance_from_best"] = best.get(cell[:2], float("nan")) - r["final_return"]
-        rows[cell] = {"seeds": len(runs), **{k: _spread([r[k] for r in runs]) for k in runs[0]}}
-    return rows
-
-
-_LINES = [("final_return", "Final return", ",.1f"), ("convergence_seconds", "Time to convergence (s)", ",.0f"),
-          ("convergence_iterations", "Iterations to convergence", ",.0f"),
-          ("convergence_steps", "Simulator steps to convergence", ",.0f"),
-          ("held_out", "Return on held-out starts", ",.1f"), ("push", "Return under a push", ",.1f"),
-          ("friction", "Return under changed friction", ",.1f"),
-          ("distance_from_best", "Distance from the best", ",.1f"),
-          ("gpu_memory_mib", "Peak GPU memory (MiB)", ",.0f"), ("gpu_hours", "GPU-hours per run", ".3f"),
-          ("cpu_seconds", "CPU time per run (s)", ",.0f")]
-
-
-def _show(value, seeds, form):
-    if value is None:
-        return "not measured"
-    mean, deviation = value
-    if math.isnan(mean):
-        return "not a number in at least one run"
-    return f"{mean:{form}} (1 seed)" if seeds == 1 else f"{mean:{form}} ± {deviation:{form}}"
-
-
-def benchmark_tables(rows):
-    """Section 4's table for every task and rung, one column per learner."""
-    cells = {}
-    for (task, rung, learner), row in rows.items():
-        cells.setdefault((task, rung), {})[learner] = row
-    text = []
-    for (task, rung), learners in cells.items():
-        text += [f"### {title(task, rung)}", "",
-                 "| Quantity | " + " | ".join(learners) + " |", "|---" * (len(learners) + 1) + "|",
-                 "| Seeds | " + " | ".join(str(r["seeds"]) for r in learners.values()) + " |"]
-        text += [f"| {label} | " + " | ".join(_show(r[k], r["seeds"], form) for r in learners.values()) + " |"
-                 for k, label, form in _LINES]
-        text.append("")
-    return "\n".join(text)
-
-
-def learner_check(root, names):
-    """FPO++ against plain FPO on FPO's ten tasks, with the same steps and with more."""
-    def load(name):
-        scores = {}
-        for p in sorted((root / name).glob("*/result.json")):
-            r = json.loads(p.read_text())
-            scores.setdefault(r["task"], []).append(r["final_return"])
-        return scores
-
-    def show(values):
-        return _show(_spread(values), len(values), ".0f")
-
-    fpo, equal, longer = (load(names[k]) for k in ("fpo", "equal", "longer"))
-    if not equal or equal.keys() - fpo.keys():
-        return f"The runs of {names['fpo']} and {names['equal']} are not here, so there is nothing to compare."
-    lines = ["| Task | FPO | FPO++, same steps | FPO++, three times the steps |", "|---|---|---|---|"]
-    lines += [f"| {t} | {show(fpo[t])} | {show(equal[t])} | {show(longer[t]) if t in longer else 'not needed'} |"
-              for t in sorted(equal)]
-    averages = [statistics.mean(statistics.mean(s[t]) for t in equal) for s in (fpo, equal, {**equal, **longer})]
-    lines.append("| **Average** | " + " | ".join(f"{a:.0f}" for a in averages) + " |")
-    return "\n".join([*lines, "", f"FPO's published average is {names['published']} (arXiv:2507.21053, Table 1). The "
-                      "FPO column is our own run of it with the same trainer."])
-
-
 def report(config, results, findings=""):
     """The text of the report on the plain learners. `findings` is what somebody wrote by hand."""
     planned = jobs(config)
@@ -214,4 +120,4 @@ def report(config, results, findings=""):
         "of simulator steps FPO++ falls short on six of them, so those six were trained again with three times "
         "as many and nothing else changed.", "",
         learner_check(REPO / "runs", config["learner_check"]), "", "## Benchmark", "",
-        benchmark_tables(summarize({j: results[j] for j in planned if j in results}))])
+        benchmark_tables({j: results[j] for j in planned if j in results})])

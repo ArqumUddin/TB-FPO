@@ -20,11 +20,11 @@ import numpy as np
 import yaml
 
 from src.behavior import census
-from src.experiments import configs, experiment, setup
-from src.experiments.benchmark import GpuMemory
+from src.experiments import configs, experiment, setup, tables
+from src.experiments.benchmark import GpuMemory, benchmark_tables
 from src.experiments.runlog import MAIN, REPO, start_run
 from src.learners import fpopp
-from src.method import judge, rounds
+from src.method import judge, rounds, schedule
 from src.tasks import tasks
 
 
@@ -67,6 +67,11 @@ def read(path, runs=REPO / "runs"):
     return study
 
 
+def flat(config):
+    """rounds.yaml with the numbers of its rule beside all others."""
+    return {name: value for name, value in {**config, **config["rule"]}.items() if name != "rule"}
+
+
 def files_of(study, name):
     """The study's files as one of its arms changes them."""
     arm = study.config["arms"][name]
@@ -74,34 +79,33 @@ def files_of(study, name):
     return _lay_over(files, {"rule": {"push": arm["push"]}}, name)
 
 
-def _of_group(group, task):
-    cells = {name: cell for name, cell in group["tasks"].items() if task in (None, name)}
-    seeds = lambda cell: range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"]
-    found = [job for name, cell in cells.items() for job in experiment.jobs({"seeds": seeds(cell), "tasks": {
-        name: {"rungs": cell.get("rungs", [None]), "learners": group["arms"]}}})]
-    return sorted(found, key=lambda job: job.seed)
+def _grids(config):
+    """The groups of a study by name. A config without any is one group, with the same seeds for every task."""
+    if "groups" in config:
+        return config["groups"]
+    return {None: {"arms": config["arms"], "tasks": {
+        name: {"seeds": config["seeds"], "rungs": rungs or [None]} for name, rungs in config["tasks"].items()}}}
 
 
 def jobs(config, task=None, group=None):
     """Every run of a study, with the arm's name in the place of the learner's."""
-    groups = config.get("groups", {})
-    if group not in (None, *groups):
+    grids = _grids(config)
+    if group not in (None, *grids):
         raise ValueError(f"unknown group {group}")
-    chosen = [groups[group]] if group else list(groups.values()) or [config]
+    chosen = [grids[group]] if group else list(grids.values())
     if task is not None and not any(task in grid["tasks"] for grid in chosen):
         raise ValueError(f"unknown task {task}")
-    if groups:
-        return list(dict.fromkeys(job for grid in chosen for job in _of_group(grid, task)))
-    grid = {name: {"rungs": rungs or [None], "learners": config["arms"]} for name, rungs in config["tasks"].items()
-            if task in (None, name)}
-    found = experiment.jobs({"seeds": config["seeds"], "tasks": grid})
-    if config.get("task_by_task"):
-        found.sort(key=lambda job: list(grid).index(job.task))
-    return found
+    found = []
+    for grid in chosen:
+        mine = [experiment.Job(name, rung, arm, seed) for name, cell in grid["tasks"].items() if task in (None, name)
+                for seed in (range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"])
+                for rung in cell.get("rungs", [None]) for arm in grid["arms"]]
+        found += mine if config.get("task_by_task") else sorted(mine, key=lambda job: job.seed)
+    return list(dict.fromkeys(found))
 
 
-def title(job, seed=True):
-    return experiment.title(job.task, job.rung) + (f", seed {job.seed}" if seed else "")
+def run_name(job):
+    return f"{tables.title(job.task, job.rung)}, seed {job.seed}, {job.learner}"
 
 
 class NoJudge(judge.Judge):
@@ -134,7 +138,7 @@ def described(study, job):
         numbers = dataclasses.asdict(setup.settings(files, job.task, job.rung))
         liked = setup.preference(config, job.task) if arm["judge"] else None
     except ValueError as error:
-        raise ValueError(f"{title(job, seed=False)} cannot be run: {error}") from error
+        raise ValueError(f"{tables.title(job.task, job.rung)} cannot be run: {error}") from error
     about = {"job": job._asdict(), "arm": arm, "settings": numbers,
              "learner": setup.learner(files, job.task), "push": cell.get("push"),
              "vary_command": cell.get("vary_command", False), "label_dim": config["label_dim"],
@@ -158,8 +162,8 @@ def started(study):
 
 def check_same(folder, about):
     """Raises if a folder holds a run with other settings than the ones it would be given today."""
-    flat = lambda x: {**x, **x["settings"], "settings": None}
-    old, new = (flat(yaml.safe_load(text)) for text in ((folder / "config.yaml").read_text(), yaml.safe_dump(about)))
+    opened = lambda x: {**x, **x["settings"], "settings": None}
+    old, new = (opened(yaml.safe_load(text)) for text in ((folder / "config.yaml").read_text(), yaml.safe_dump(about)))
     changed = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
     if changed:
         raise ValueError(f"{folder} holds this run with another {', '.join(changed)}. Move it away to run it again.")
@@ -198,13 +202,13 @@ def _train(study, job, folder, continued):
         before = trained.standing.round
         while trained.end() is None:
             entry = trained.round()
-            print(f"{title(job)}, {job.learner}: round {entry['round']}, return {entry['J'][chosen(entry)]:.4g}, "
+            print(f"{run_name(job)}: round {entry['round']}, return {entry['J'][chosen(entry)]:.4g}, "
                   f"behaviors held {entry['behaviors']}, {entry['seconds']:.0f} s", flush=True)
         result = trained.run()
     elapsed = time.perf_counter() - began
     outcome = {"result": result, "gpu_memory_mib": memory.peak,
                "cpu_seconds": None if continued else time.process_time() - cpu,
-               "other_seconds": elapsed - sum(e["seconds"] for e in _log(folder)[before:])}
+               "other_seconds": elapsed - sum(e["seconds"] for e in read_log(folder)[before:])}
     policy = rounds.load(folder / "policy.pkl")
     known = jax.tree.map(jnp.asarray, (policy["params"], policy["normalizer"]))
     act_on = lambda env: fpopp.policy(*known, trained.trainer.config, env, label=policy["label"])
@@ -229,7 +233,7 @@ def run_missing(config_path, study, task=None, group=None):
         command = [sys.executable, str(MAIN), "run", "--config", str(config_path), "--job", json.dumps(job)]
         code = subprocess.run(command).returncode
         if -code in (signal.SIGINT, signal.SIGTERM):
-            raise SystemExit(f"stopped in the middle of {title(job)}, {job.learner}. It goes on from there next time")
+            raise SystemExit(f"stopped in the middle of {run_name(job)}. It goes on from there next time")
         failed += [job] if code else []
     return failed
 
@@ -244,7 +248,8 @@ class Trial(typing.NamedTuple):
     commits: list
 
 
-def _log(folder):
+def read_log(folder):
+    """An entry for every round that was written to its end."""
     path = folder / "rounds.jsonl"
     lines = path.read_text().splitlines(keepends=True) if path.exists() else []
     return [json.loads(line) for line in lines if line.endswith("\n")]
@@ -263,13 +268,11 @@ def collect(study):
     """All planned runs that were started, task by task and rung by rung."""
     planned, folders = jobs(study.config), started(study)
     cells = list(dict.fromkeys(job[:2] for job in planned))
-    folders = {job: folders.get(job) for job in sorted(planned, key=lambda job: cells.index(job[:2]))}
-
-    def numbers(folder):
-        return {name: value for name, value in _json(folder / "settings.json", {}).items() if name != "push"}
-    return [Trial(job, folder, numbers(folder), _log(folder), _json(folder / "outcome.json", None),
-                  [_commit(path) for path in (folder / "run.json", *sorted(folder.glob("continued/*/run.json")))])
-            for job, folder in folders.items() if folder]
+    return [Trial(job, folders[job], _json(folders[job] / "settings.json", {}), read_log(folders[job]),
+                  _json(folders[job] / "outcome.json", None),
+                  [_commit(path) for path in (folders[job] / "run.json",
+                                              *sorted(folders[job].glob("continued/*/run.json")))])
+            for job in sorted(planned, key=lambda job: cells.index(job[:2])) if job in folders]
 
 
 def chosen(entry):
@@ -295,25 +298,27 @@ def drag(trial, skip=0):
     return Drag(sum(x >= 1 for x in moved), len(moved))
 
 
+def allowance(entry, s):
+    """e = beta (K - 1), the most that a challenger may pay for its place. Without the push, what it would have been."""
+    beta = entry.get("beta") or schedule.weight(entry["x"], s["epsilon"], s["e_max"], s["K"])
+    return beta * (s["K"] - 1)
+
+
+def given_up(log, s):
+    """What the challengers gave up while exploring, as a share of the allowance. Median over all rounds."""
+    shares = [(e["J_ref"] - J) / allowance(e, s) for e in log if "landed" in e and "x" in e
+              for k, J in enumerate(e["landed"]["J"]) if k != e["favorite"]]
+    return tables.typical([x for x in shares if math.isfinite(x)]).middle
+
+
 STOPS = {"confident": "confident in a favorite with good grades", "budget": "the judge's budget is spent",
          "simulation budget": "the simulation budget is spent", "judged": "the judge has chosen among all labels"}
-
-
-def table(header, rows):
-    return ["| " + " | ".join(header) + " |", "|---" * len(header) + "|",
-            *("| " + " | ".join(map(str, row)) + " |" for row in rows), ""]
-
-
-def show(value, form=".2f"):
-    if value is None:
-        return "-"
-    return f"{value:{form}}" if math.isfinite(value) else "not a number"
 
 
 def progress(study, found):
     """How many of the planned runs there are, and which code they come from."""
     planned, done = jobs(study.config), [t for t in found if t.outcome]
-    running = [f"{title(t.job)}, {t.job.learner} (rounds so far: {len(t.log)})" for t in found if not t.outcome]
+    running = [f"{run_name(t.job)} (rounds so far: {len(t.log)})" for t in found if not t.outcome]
     lines = [f"Runs finished: {len(done)} of {len(planned)}."]
     lines += [f"Not finished: {'; '.join(running)}."] if running else []
     lines += [f"Never started: {len(planned) - len(found)}."] if len(planned) > len(found) else []
@@ -339,8 +344,8 @@ def benchmark(study, found):
             results[t.job] = {**t.outcome, "curve": curve, "steps_per_iteration": learner.steps_per_iteration}
     if not any(t.outcome for t in found):
         return ["No run has finished yet.", ""]
-    rows = experiment.summarize(dict(sorted(results.items(), key=lambda item: cells.index(item[0][:2]))))
+    results = dict(sorted(results.items(), key=lambda item: cells.index(item[0][:2])))
     return ["Values are mean ± standard deviation over seeds. The return is that of the favorite, measured once per "
             "round, so convergence is seen a round late at most. Steps and time include all measurements. A run that "
             "was interrupted shows the time of the rounds that were kept, and no CPU time. The best is the highest "
-            "final return in this table.", "", experiment.benchmark_tables(rows)]
+            "final return in this table.", "", benchmark_tables(results)]

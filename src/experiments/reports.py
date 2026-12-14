@@ -5,9 +5,10 @@ import itertools
 import numpy as np
 
 from src.behavior import census
-from src.experiments import configs, experiment, ladder, push_sweep, tie_census, trials
+from src.experiments import configs, controls, experiment, push_sweep, tie_census, trials
 from src.experiments.runlog import REPO
-from src.experiments.trials import STOPS, drag, show, table
+from src.experiments.tables import show, table, title
+from src.experiments.trials import STOPS, drag
 
 ENDED = """Return, band and utility are those of the final policy, after the closing stage. Inside the band means a
 return of at most epsilon below the best that any favorite had. The hidden utility is 0 for the unwanted and 1 for the
@@ -40,7 +41,7 @@ def farthest(entry, delta):
 
 
 def who(trial):
-    return [trials.title(trial.job, seed=False), trial.job.learner, trial.job.seed]
+    return [title(*trial.job[:2]), trial.job.learner, trial.job.seed]
 
 
 def ending(study, trial):
@@ -108,7 +109,7 @@ def of_study(study):
     if "choice" in study.config:
         push_sweep.rule(study)
         return push_sweep.report
-    return ladder.report if "groups" in study.config else overview
+    return controls.report if "groups" in study.config else overview
 
 
 def write(config_path, folder=REPO / "reports"):

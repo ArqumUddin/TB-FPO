@@ -5,9 +5,8 @@ import typing
 
 import numpy as np
 
-from src.experiments import ladder, trials
-from src.experiments.ladder import title
-from src.experiments.trials import show
+from src.experiments import trials
+from src.experiments.tables import mean, show, table, title, typical
 from src.method import gate
 
 FAMILIES = {"push": "The push", "noise": "The noise schedule, a control"}
@@ -70,9 +69,9 @@ def rule(study):
         raise ValueError(f"the choice of {study.name} has to have {', '.join(Rule._fields)}. Wrong: {', '.join(wrong)}")
     if wrong := [name for name in ("left_out", "found", "dragged") if not 0 <= given[name] < 1]:
         raise ValueError(f"{', '.join(wrong)} in the choice of {study.name} has to be a share, from 0 to 1")
-    for cell, arms in planned(study).items():
-        if not any(family(study, arm) is None for arm in arms):
-            raise ValueError(f"{title(cell)} has no runs without the push to compare with")
+    for cell in planned(study):
+        if not reference(study, cell):
+            raise ValueError(f"{title(*cell)} has no runs without the push to compare with")
     return Rule(**given)
 
 
@@ -87,12 +86,19 @@ def planned(study):
 def family(study, arm):
     """Which number a setting is there for: one of the push or that of the noise schedule. None without the push."""
     rule = trials.files_of(study, arm).config["rule"]
-    return None if not rule["push"] else "noise" if rule["noise"] == "scheduled" else "push"
+    if not rule["push"]:
+        return None
+    return "noise" if rule["noise"] == "scheduled" else "push"
+
+
+def reference(study, cell):
+    """The arm without the push that a task's settings are compared with."""
+    return next((arm for arm in planned(study)[cell] if family(study, arm) is None), None)
 
 
 class Row(typing.NamedTuple):
     """One setting on one task and rung. Distances are in delta, `price` in epsilon, `given_up` in allowances."""
-    lacking: tuple
+    lacking: list
     runs: int
     rounds: int
     placed: int
@@ -109,40 +115,33 @@ class Row(typing.NamedTuple):
     left: int
     followed: int
 
-    @property
-    def missing(self):
-        return len(self.lacking)
-
 
 def _challengers(entry, delta):
     """(distance from the favorite when exploring ended, whether it came back), for all that had a place then."""
     favorite, landed = entry["favorite"], entry["landed"]
     distance = gate.gaps(np.array(landed["z"]), np.array(landed["spread"]), favorite) / delta
-    for k, D in enumerate(distance):
-        if k != favorite and math.isfinite(D):
-            yield float(D), bool(D >= 1 and k in entry["held"] and delta <= entry["D"][k] < math.inf)
+    return [(float(D), bool(D >= 1 and k in entry["held"] and delta <= entry["D"][k] < math.inf))
+            for k, D in enumerate(distance) if k != favorite and math.isfinite(D)]
 
 
 def _row(jobs, found, left_out):
     done = [t for t in found if t.outcome and t.log]
-    lacking = tuple(job for job in jobs if job not in {t.job for t in done})
-    if not done:
-        return Row(lacking, 0, 0, 0, 0, 0, 0, 0, *[None] * 6, 0, 0)
-    skip = [math.ceil(left_out * len(t.log)) for t in done]
-    logs = [t.log[n:] for t, n in zip(done, skip)]
-    s, entries = done[0].settings, [e for log in logs for e in log]
-    each = [[list(_challengers(e, s["delta"])) for e in log] for log in logs]
-    placed = [c for run in each for a_round in run for c in a_round]
-    drags = [trials.drag(t, n) for t, n in zip(done, skip)]
-    given_up = ladder.given_up(done[0]._replace(log=entries))
+    s, logs = done[0].settings if done else None, [t.log[math.ceil(left_out * len(t.log)):] for t in done]
+    entries = [e for log in logs for e in log]
+    each = [[_challengers(e, s["delta"]) for e in log] for log in logs]
+    placed = [challenger for run in each for a_round in run for challenger in a_round]
+    distances = [D for D, _ in placed]
+    drags = [trials.drag(t, len(t.log) - len(log)) for t, log in zip(done, logs)]
+    given_up = trials.given_up(entries, s)
     return Row(
-        lacking, len(done), len(entries), len(placed), sum(D >= 1 for D, _ in placed), sum(back for _, back in placed),
-        sum(any(D >= 1 for a_round in run for D, _ in a_round) for run in each),
-        sum(any(back for _, back in a_round) for run in each for a_round in run),
-        float(np.median([D for D, _ in placed])) if placed else None, max((D for D, _ in placed), default=None),
-        float(np.mean([e["behaviors"] for e in entries])), float(np.mean([e["vendi"] for e in entries])), given_up,
-        None if given_up is None else given_up * ladder.allowance(entries[0], s) / s["epsilon"],
-        sum(d.left for d in drags), sum(d.rounds for d in drags))
+        lacking=[job for job in jobs if job not in {t.job for t in done}], runs=len(done), rounds=len(entries),
+        placed=len(placed), away=sum(D >= 1 for D in distances), back=sum(back for _, back in placed),
+        runs_away=sum(any(D >= 1 for a_round in run for D, _ in a_round) for run in each),
+        found=sum(any(back for _, back in a_round) for run in each for a_round in run),
+        distance=typical(distances).middle, farthest=max(distances, default=None),
+        behaviors=mean(e["behaviors"] for e in entries), vendi=mean(e["vendi"] for e in entries), given_up=given_up,
+        price=None if given_up is None else given_up * trials.allowance(entries[0], s) / s["epsilon"],
+        left=sum(d.left for d in drags), followed=sum(d.rounds for d in drags))
 
 
 def rows(study, found):
@@ -159,11 +158,11 @@ def _at_most(a, b):
 
 def passes(row, without, limits):
     """Whether a setting passes on one task, or None if a missing run could decide that. `without` has no push."""
-    if row.missing:
+    if row.lacking:
         return None
     if not row.rounds or not _at_most(limits.found, row.found / row.rounds):
         return False
-    if without.missing:
+    if without.lacking:
         return None
     share = lambda r, unknown: r.left / r.followed if r.followed else unknown
     return _at_most(share(row, 1.0) - share(without, 0.0), limits.dragged)
@@ -176,9 +175,8 @@ class Choice(typing.NamedTuple):
 
 def _numbers(study, arm):
     """The numbers of a setting that are not the present ones, named as in rounds.yaml."""
-    mine, present = trials.files_of(study, arm).config, study.files.config
-    flat = lambda config: {**config, **config["rule"], "rule": None, "push": None, "noise": None}
-    return {name: value for name, value in flat(mine).items() if value != flat(present)[name]}
+    mine, present = trials.flat(trials.files_of(study, arm).config), trials.flat(study.files.config)
+    return {name: value for name, value in mine.items() if value != present[name] and name not in ("push", "noise")}
 
 
 def _best(arms, results, cells, limits):
@@ -190,63 +188,63 @@ def _best(arms, results, cells, limits):
 
 def choose(study, results, kind):
     """Applies the rule to what `rows` gives, for the settings of one of the FAMILIES."""
-    limits, arms = rule(study), {cell: [arm for arm in arms if family(study, arm) == kind]
-                                 for cell, arms in planned(study).items()}
-    cells = [cell for cell, mine in arms.items() if mine]
-    everybody = list(dict.fromkeys(arm for cell in cells for arm in arms[cell]))
-    without = {cell: next(arm for arm in planned(study)[cell] if family(study, arm) is None) for cell in cells}
-    said = {arm: [passes(results[cell, arm], results[cell, without[cell]], limits)
-                  for cell in cells if arm in arms[cell]] for arm in everybody}
-    candidates = [arm for arm in everybody if all(arm in arms[cell] for cell in cells)]
-    passed = [arm for arm in candidates if all(said[arm])]
-    undecided = [arm for arm in candidates if False not in said[arm] and None in said[arm]]
-    elsewhere = [f"`{arm}`" for arm in everybody if arm not in candidates and all(said[arm])]
+    limits, answers = rule(study), {}
+    for cell, arms in planned(study).items():
+        without = results[cell, reference(study, cell)]
+        for arm in arms:
+            if family(study, arm) == kind:
+                answers.setdefault(arm, {})[cell] = passes(results[cell, arm], without, limits)
+    cells = [cell for cell in planned(study) if any(cell in by_cell for by_cell in answers.values())]
+    everywhere = {arm: list(by_cell.values()) for arm, by_cell in answers.items() if by_cell.keys() == set(cells)}
+    passed = [arm for arm, said in everywhere.items() if all(said)]
+    undecided = [arm for arm, said in everywhere.items() if None in said and False not in said]
+    best = _best(passed, results, cells, limits) if passed else None
+
+    elsewhere = [f"`{arm}`" for arm, by_cell in answers.items() if arm not in everywhere and all(by_cell.values())]
     aside = (f" Not every task has {' and '.join(elsewhere)}, which passed where it was run. It cannot be taken before "
              "it was run on all of them." if elsewhere else "")
-    best = _best(passed, results, cells, limits) if passed else None
     if undecided:
-        lacking = list(dict.fromkeys(job for arm in undecided for cell in cells for job in
-                                     (*results[cell, arm].lacking, *results[cell, without[cell]].lacking)))
-        shown = "; ".join(f"{trials.title(job)}, {job.learner}" for job in lacking[:5])
+        lacking = list(dict.fromkeys(job for arm in undecided for cell in cells
+                                     for name in (arm, reference(study, cell)) for job in results[cell, name].lacking))
         more = f" and {len(lacking) - 5} more" if len(lacking) > 5 else ""
         so_far = f"So far it would be `{best}`." if best else "So far no setting passes that has all of its runs."
-        return Choice(None, f"**Not settled yet.** Runs are missing that could change the choice: {shown}{more}. "
-                            f"{so_far}{aside}")
+        return Choice(None, "**Not settled yet.** Runs are missing that could change the choice: "
+                            f"{'; '.join(map(trials.run_name, lacking[:5]))}{more}. {so_far}{aside}")
     if not best:
         return Choice(None, "**No setting passes.** None is taken, and the present values stay what they are, "
                             f"which is guesses. The limits are not moved to let one pass.{aside}")
-    numbers = _numbers(study, best)
-    put = (f"configs/rounds.yaml gets {', '.join(f'{name}: {value:g}' for name, value in numbers.items())}." if numbers
-           else "The present values stay in configs/rounds.yaml.")
-    others = [f"`{arm}`" for arm in passed if arm != best]
-    beaten = f" Also passed: {', '.join(others)}." if others else " No other setting passed."
+    numbers = ", ".join(f"{name}: {value:g}" for name, value in _numbers(study, best).items())
+    put = f"configs/rounds.yaml gets {numbers}." if numbers else "The present values stay in configs/rounds.yaml."
+    others = ", ".join(f"`{arm}`" for arm in passed if arm != best)
+    beaten = f" Also passed: {others}." if others else " No other setting passed."
     return Choice(best, f"**`{best}` is taken.** {put}{beaten}{aside}")
 
 
-def table(study, results, cell):
-    limits, lines = rule(study), []
-    arms = planned(study)[cell]
-    without = results[cell, next(arm for arm in arms if family(study, arm) is None)]
-    for arm in arms:
+def settings_table(study, results, cell):
+    limits, without, lines = rule(study), results[cell, reference(study, cell)], []
+    for arm in planned(study)[cell]:
         row = results[cell, arm]
-        lost = f"{row.missing} run{'s' if row.missing > 1 else ''} missing" if row.missing else ""
-        verdict = {True: "**yes**", False: "no", None: f"not known, {lost or 'as `no push` is not finished'}"}
-        said = ("-" + (f", {lost}" if lost else "") if family(study, arm) is None
-                else verdict[passes(row, without, limits)])
+        n = len(row.lacking)
+        lost = f"{n} run{'s' if n > 1 else ''} missing" if n else ""
+        if family(study, arm) is None:
+            said = f"-, {lost}" if lost else "-"
+        else:
+            said = {True: "**yes**", False: "no", None: f"not known, {lost or 'as `no push` is not finished'}"}[
+                passes(row, without, limits)]
         far = "-" if row.distance is None else f"{show(row.distance)}, at most {show(row.farthest)}"
         paid = "-" if row.given_up is None else f"{show(row.price, '.1f')} epsilon ({100 * row.given_up:.0f}%)"
         lines.append([arm, f"{row.away} of {row.placed}", far, f"{row.runs_away} of {row.runs}",
                       f"{row.back} of {row.away}", f"{row.found} of {row.rounds}", show(row.behaviors),
                       show(row.vendi), paid, f"{row.left} of {row.followed}", said])
-    return trials.table(["Setting", "Away when exploring ended", "How far", "Runs in which one was",
-                         "Back in the band", "Rounds with one", "Behaviors held", "Vendi score",
-                         "Given up while exploring", "The favorite left its place", "Passes"], lines)
+    return table(["Setting", "Away when exploring ended", "How far", "Runs in which one was", "Back in the band",
+                  "Rounds with one", "Behaviors held", "Vendi score", "Given up while exploring",
+                  "The favorite left its place", "Passes"], lines)
 
 
 def _whether_anybody_left(study, results):
     """The worry that the sweep began with, answered for the setting that changes nothing."""
     present = next(arm for arm in study.config["arms"] if family(study, arm) == "push" and not _numbers(study, arm))
-    where = " and ".join(f"in {row.runs_away} of {row.runs} runs on {title(cell)}"
+    where = " and ".join(f"in {row.runs_away} of {row.runs} runs on {title(*cell)}"
                          for (cell, arm), row in results.items() if arm == present and row.runs)
     return (f"With the present values a challenger was away from the favorite when exploring ended {where}." if where
             else "No run with the present values has finished yet.")
@@ -255,13 +253,13 @@ def _whether_anybody_left(study, results):
 def report(study, found):
     limits, results = rule(study), rows(study, found)
     choices = {kind: choose(study, results, kind).text for kind in FAMILIES}
-    seeds = max(row.runs + row.missing for row in results.values())
+    seeds = max(row.runs + len(row.lacking) for row in results.values())
     lines = ["# Setting the push", "", trials.progress(study, found), "", EXPECTED, "",
              f"**What came out.** {_whether_anybody_left(study, results)} {choices['push']}", "",
              NO_REWARD, "", NOT_SWEPT, "", NOT_SHOWN.format(seeds=seeds), "",
              "## What every setting did", "", TERMS.format(counted=100 * (1 - limits.left_out)), ""]
     for cell in planned(study):
-        lines += [f"### {title(cell)}", "", *table(study, results, cell)]
+        lines += [f"### {title(*cell)}", "", *settings_table(study, results, cell)]
     lines += ["## Benchmark", "", *trials.benchmark(study, found), "## The choice", "",
               RULE.format(found=100 * limits.found, dragged=100 * limits.dragged, equal=limits.equal), ""]
     for kind, words in FAMILIES.items():

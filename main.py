@@ -39,8 +39,7 @@ def run(args):
     failed = trials.run_missing(args.config, study, args.task, args.group)
     report(args)
     if failed:
-        raise SystemExit("These runs did not get to their end: "
-                         + "; ".join(f"{trials.title(job)}, {job.learner}" for job in failed))
+        raise SystemExit(f"These runs did not get to their end: {'; '.join(map(trials.run_name, failed))}")
 
 
 def animate(args):

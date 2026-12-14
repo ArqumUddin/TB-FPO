@@ -1,4 +1,4 @@
-"""Trains one learner on the ten tasks of FPO's Table 1 and averages the result."""
+"""Checks our learner on the ten tasks of FPO's Table 1."""
 
 import json
 import statistics
@@ -11,6 +11,7 @@ import jax
 from src.experiments import configs
 from src.experiments.benchmark import GpuMemory, convergence_index
 from src.experiments.runlog import MAIN, REPO, start_run
+from src.experiments.tables import show_spread, table
 from src.learners import fpopp
 from src.method import rounds
 from src.tasks import envs
@@ -35,30 +36,49 @@ def run_one(config_path, task, seed):
         "cpu_seconds": time.process_time() - cpu}, indent=2))
 
 
-def finished(name):
-    results = [json.loads(p.read_text()) for p in (REPO / "runs" / name).glob("*/result.json")]
-    return {(r["task"], r["seed"]): r for r in results}
+def results(folder):
+    """The result of every finished run."""
+    return [json.loads(path.read_text()) for path in sorted(folder.glob("*/result.json"))]
 
 
-def summarize(config, done):
-    means = []
-    for task in config["tasks"]:
-        returns = [done[task, s]["final_return"] for s in config["seeds"] if (task, s) in done]
-        if returns:
-            means.append(statistics.mean(returns))
-            spread = statistics.stdev(returns) if len(returns) > 1 else float("nan")
-            print(f"{task:16s} {means[-1]:7.1f} +- {spread:5.1f}  ({len(returns)} seeds)")
-    if means:
-        print(f"average over {len(means)} tasks: {statistics.mean(means):.1f}   FPO published: {PUBLISHED}")
+def finished(folder):
+    """The final returns by task and seed."""
+    return {(r["task"], r["seed"]): r["final_return"] for r in results(folder)}
 
 
 def run_missing(config_path):
-    """Every run gets its own process, which is what makes its peak memory its own."""
-    config, done = configs.read(config_path), finished(config_path.stem)
+    """Trains what is missing, each run in its own process, and prints the averages."""
+    config, folder = configs.read(config_path), REPO / "runs" / config_path.stem
     for seed in config["seeds"]:
         for task in config["tasks"]:
-            if (task, seed) not in done:
+            if (task, seed) not in finished(folder):
                 subprocess.run([sys.executable, str(MAIN), "check-learner", "--config", str(config_path), "--task",
                                 task, "--seed", str(seed)], check=True)
-                done = finished(config_path.stem)
-    summarize(config, done)
+    done, averages = finished(folder), []
+    for task in config["tasks"]:
+        returns = [done[task, seed] for seed in config["seeds"]]
+        averages.append(statistics.mean(returns))
+        print(f"{task:16s} {show_spread(returns, '.1f')}")
+    print(f"average over {len(averages)} tasks with {len(config['seeds'])} seeds: {statistics.mean(averages):.1f}   "
+          f"FPO published: {PUBLISHED}")
+
+
+def learner_check(runs, names):
+    """FPO++ against plain FPO, with the same steps and with more, as a table."""
+    def returns(name):
+        found = {}
+        for r in results(runs / name):
+            found.setdefault(r["task"], []).append(r["final_return"])
+        return found
+
+    fpo, equal, longer = (returns(names[name]) for name in ("fpo", "equal", "longer"))
+    if not equal or equal.keys() - fpo.keys():
+        return f"The runs of {names['fpo']} and {names['equal']} are not here, so there is nothing to compare."
+    rows = [[task, show_spread(fpo[task], ".0f"), show_spread(equal[task], ".0f"),
+             show_spread(longer[task], ".0f") if task in longer else "not needed"] for task in sorted(equal)]
+    averages = [statistics.mean(statistics.mean(found[task]) for task in equal)
+                for found in (fpo, equal, {**equal, **longer})]
+    rows.append(["**Average**", *(f"{average:.0f}" for average in averages)])
+    return "\n".join([*table(["Task", "FPO", "FPO++, same steps", "FPO++, three times the steps"], rows),
+                      f"FPO's published average is {names['published']} (arXiv:2507.21053, Table 1). The FPO column is "
+                      "our own run of it with the same trainer."])

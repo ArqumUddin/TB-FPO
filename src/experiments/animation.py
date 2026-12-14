@@ -352,8 +352,7 @@ def film(folder, out, views, seconds, fps, start_seed):
     if not (folder / "result.json").exists():
         raise ValueError(f"the run in {folder} is not finished, so it has no stopping point to show")
     result, settings = (json.loads((folder / f"{name}.json").read_text()) for name in ("result", "settings"))
-    log = [json.loads(line) for line in (folder / "rounds.jsonl").read_text().splitlines()]
-    about = yaml.safe_load((folder / "config.yaml").read_text())
+    log, about = trials.read_log(folder), yaml.safe_load((folder / "config.yaml").read_text())
     job, shown = about["job"], views[about["job"]["task"]]
     env = tasks.load(job["task"], job["rung"])
     config = fpopp.config_from_dict(about["learner"], {"labels": settings["K"], "label_dim": about["label_dim"]})

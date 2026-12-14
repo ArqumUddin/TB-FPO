@@ -8,6 +8,7 @@ import numpy as np
 from src.behavior import census, evaluation, measure
 from src.experiments import configs, experiment, setup
 from src.experiments.runlog import REPO, start_run
+from src.experiments.tables import title
 from src.method import rounds
 from src.tasks import tasks
 
@@ -18,9 +19,12 @@ def planned(config, plan, learner=None):
             if job.seed < census.seeds(config, job.task, job.learner)]
 
 
-def policies(directory):
-    """The finished runs, by job."""
-    return {experiment.Job(**json.loads(p.read_text())["job"]): p.parent for p in directory.glob("*/result.json")}
+def counted(config, directory):
+    """The folders of the finished runs that the census counts, by job."""
+    found = {experiment.Job(**json.loads(path.read_text())["job"]): path.parent
+             for path in sorted(directory.glob("*/result.json"))}
+    return {job: run_dir for job, run_dir in sorted(found.items(), key=str)
+            if job.seed < census.seeds(config, job.task, job.learner)}
 
 
 def is_measured(run_dir, task, whole, size):
@@ -35,9 +39,8 @@ def is_measured(run_dir, task, whole, size):
 def measure_missing(config, plan, directory, scales, settle, whole_scales):
     """Writes measure.json next to every finished policy that has none, or one that lacks a quantity."""
     cells = {}
-    for job, run_dir in sorted(policies(directory).items(), key=str):
-        counts = job.seed < census.seeds(config, job.task, job.learner)
-        if counts and not is_measured(run_dir, job.task, job.task in whole_scales, len(scales[job.task])):
+    for job, run_dir in counted(config, directory).items():
+        if not is_measured(run_dir, job.task, job.task in whole_scales, len(scales[job.task])):
             cells.setdefault(job[:3], []).append(run_dir)
     key = jax.random.PRNGKey(config["start_seed"])
     for (task, rung, learner), run_dirs in cells.items():
@@ -56,8 +59,8 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
 def tables(config, plan, directory, findings=""):
     """The text of the report, from the policies that are measured. `findings` is what somebody wrote by hand."""
     cells = {}
-    for job, run_dir in sorted(policies(directory).items(), key=str):
-        if job.seed < census.seeds(config, job.task, job.learner) and (run_dir / "measure.json").exists():
+    for job, run_dir in counted(config, directory).items():
+        if (run_dir / "measure.json").exists():
             row = {"learner": job.learner, **json.loads((run_dir / "measure.json").read_text())}
             cells.setdefault((job.task, job.rung), []).append(row)
     few = ", ".join(f"only {n} for {learner} on {task}" for task, learners in config.get("fewer_seeds", {}).items()
@@ -73,7 +76,7 @@ def tables(config, plan, directory, findings=""):
              "a behavior after walkers that limp had been seen, so each table also says what is found without it. A "
              "policy whose episodes differ by too much among themselves has no single behavior.", ""]
     for (task, rung), rows in sorted(cells.items(), key=str):
-        lines.append(census.report(experiment.title(task, rung), rows, config["delta"][task], config["tolerance"],
+        lines.append(census.report(title(task, rung), rows, config["delta"][task], config["tolerance"],
                                    config["whole_episode"]["delta"].get(task),
                                    config["without_side"]["delta"].get(task)))
     return "\n".join(lines)
