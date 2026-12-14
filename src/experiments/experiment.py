@@ -184,6 +184,8 @@ def learner_check(root, names):
         return _show(_spread(values), len(values), ".0f")
 
     fpo, equal, longer = (load(names[k]) for k in ("fpo", "equal", "longer"))
+    if not equal or equal.keys() - fpo.keys():
+        return f"The runs of {names['fpo']} and {names['equal']} are not here, so there is nothing to compare."
     lines = ["| Task | FPO | FPO++, same steps | FPO++, three times the steps |", "|---|---|---|---|"]
     lines += [f"| {t} | {show(fpo[t])} | {show(equal[t])} | {show(longer[t]) if t in longer else 'not needed'} |"
               for t in sorted(equal)]
