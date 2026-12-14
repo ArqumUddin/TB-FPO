@@ -33,8 +33,9 @@ python main.py report --config configs/method.yaml      # only the report, from 
 python main.py animate runs/method/seed0-...            # a video of the search of one run
 ```
 
-All of them skip what is finished and go on with what was interrupted. A run's folder is `runs/<config>/`, and its
-report `reports/<config>.md`. `main.py` keeps JAX from reserving most of the GPU's memory, as Warp needs some of it.
+All of them skip what is finished. `run` also goes on with what was interrupted, while `train` and `census` start such a
+run again. A run's folder is `runs/<config>/`, and its report `reports/<config>.md`. `main.py` keeps JAX from reserving
+most of the GPU's memory, as Warp needs some of it.
 
 ## Why these versions
 

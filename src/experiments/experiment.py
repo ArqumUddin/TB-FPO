@@ -84,7 +84,7 @@ def run(name, config, job):
     rounds.save(run_dir / "params.pkl", jax.device_get(params))
     result.update(disturbed(env, lambda env: learner.policy(env, settings, params), cell, test,
                             settings["episode_length"], job.seed))
-    (run_dir / "result.json").write_text(json.dumps(result, indent=2))
+    rounds.write(run_dir / "result.json", json.dumps(result, indent=2).encode())
 
 
 def finished(directory):

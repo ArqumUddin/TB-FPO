@@ -52,7 +52,7 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
                                     whole_scales.get(task))
         for run_dir in run_dirs:
             result = measured(rounds.load(run_dir / "params.pkl"), key)
-            (run_dir / "measure.json").write_text(json.dumps(result, indent=1))
+            rounds.write(run_dir / "measure.json", json.dumps(result, indent=1).encode())
         print(task, rung, learner, len(run_dirs), "measured", flush=True)
 
 

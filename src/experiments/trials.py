@@ -5,7 +5,6 @@ import dataclasses
 import fcntl
 import json
 import math
-import os
 import signal
 import subprocess
 import sys
@@ -214,9 +213,7 @@ def _train(study, job, folder, continued):
     act_on = lambda env: fpopp.policy(*known, trained.trainer.config, env, label=policy["label"])
     last = trained.clip(types.SimpleNamespace(**policy), policy["label"], None)
     outcome.update(disturbed(study, job, act_on), utility=last.utility, measured=last.measured)
-    part = folder / "outcome.part"
-    part.write_text(json.dumps(outcome, indent=1))
-    os.replace(part, folder / "outcome.json")
+    rounds.write(folder / "outcome.json", json.dumps(outcome, indent=1).encode())
 
 
 def run_missing(config_path, study, task=None, group=None):

@@ -286,14 +286,18 @@ def evaluator(task, env, config, scale, settle=0, record=lambda data: ()):
     return evaluate
 
 
-def save(path, content):
+def write(path, data):
     """Replaces a file in one step, so that a killed run leaves the old one or the new one."""
     part = path.with_suffix(".part")
     with open(part, "wb") as file:
-        pickle.dump(content, file)
+        file.write(data)
         file.flush()
         os.fsync(file.fileno())
     os.replace(part, path)
+
+
+def save(path, content):
+    write(path, pickle.dumps(content))
 
 
 def load(path):
@@ -445,7 +449,5 @@ class Run:
                   "slipped": bool(not last.J[0] >= standing.J_ref - self.settings.epsilon),
                   "calls": self.judge.calls, "steps": steps}
         self._keep_policy("policy.pkl", tuple(self.state.params))
-        part = path.with_suffix(".part")
-        part.write_text(_line(result))
-        os.replace(part, path)
+        write(path, _line(result).encode())
         return json.loads(path.read_text())

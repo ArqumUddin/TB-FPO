@@ -139,7 +139,8 @@ A humanoid comes later still, and needs a go-ahead of its own.
 
 ## How to take it up again
 
-With the `tb-fpo` environment active. All commands skip what is finished, and go on with what was interrupted.
+With the `tb-fpo` environment active. All commands skip what is finished. `run` goes on
+with what was interrupted, the others start it again.
 
 1. `python main.py train --config configs/learners.yaml` trains the 8 runs on Spot and writes the report.
 2. `python main.py census --config configs/census.yaml` runs the census. Then stop, report, and fill in
