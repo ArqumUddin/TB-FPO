@@ -18,10 +18,8 @@ def gaps(z, spread, favorite):
     return D
 
 
-def bins(J, z, spread, favorite, J_ref, epsilon, delta):
-    """One name per label: favorite, ahead, behind, duplicate, mixed or rival."""
-    D = gaps(z, spread, favorite)
-
+def bins(J, D, spread, favorite, J_ref, epsilon, delta):
+    """One name per label: favorite, ahead, behind, duplicate, mixed or rival. `D` is what `gaps` gives."""
     def name(k):
         if k == favorite:
             return "favorite"

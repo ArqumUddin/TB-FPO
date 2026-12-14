@@ -124,34 +124,33 @@ class Plan(typing.NamedTuple):
     noise: float
 
 
-def fixed_direction(s, seed, d):
-    """The control "random direction": one unit vector that a run keeps for all its rounds. None for any other."""
-    return direction.random_units(1, d, np.random.default_rng([seed, 0, 1]))[0] if s.direction == "random" else None
-
-
-def plan(standing, s, rng, fixed=None):
-    """Lines 1 to 3 of Algorithm 2: what the next round runs with. `fixed` is what `fixed_direction` gives."""
+def plan(standing, s, seed):
+    """Lines 1 to 3 of Algorithm 2: what the next round runs with. It draws from the seed and the round alone."""
+    favorite, (K, d) = standing.favorite, standing.z.shape
     c = schedule.confidence(standing.n, s.n0)
     x = schedule.openness(c, standing.ybar if s.graded else 1.0)
-    rho = schedule.radius({"rho_min": 0.0, "rho_max": 1.0}.get(s.radius, x), s.rho_min, s.rho_max)
-    K, d = standing.z.shape
-    beta = schedule.weight({"beta_epsilon": 0.0, "beta_max": 1.0}.get(s.weight, x), s.epsilon, s.e_max, K)
+    rho = schedule.radius({"scheduled": x, "rho_min": 0.0, "rho_max": 1.0}[s.radius], s.rho_min, s.rho_max)
+    beta = schedule.weight({"scheduled": x, "beta_epsilon": 0.0, "beta_max": 1.0}[s.weight], s.epsilon, s.e_max, K)
     beta_epsilon = schedule.floor_weight(s.epsilon, K)
     noise = 1.0
     if s.noise == "scheduled":
-        noise, beta = schedule.radius(x, 1.0, s.noise_max), 0.0
+        noise, beta = 1.0 + (s.noise_max - 1.0) * x, 0.0
     if not s.push or s.substituted:
         beta = beta_epsilon = 0.0
-    earned = {"gradual": c, "immediate": 1.0 if standing.y else c, "last": 0.0}[s.commitment]
+    committed = {"gradual": c, "immediate": 1.0 if standing.y else c, "last": 0.0}[s.commitment]
+    w = schedule.shares(committed, K, s.w_max, favorite)
+
+    fixed = None
+    if s.direction == "random":
+        fixed = direction.random_units(1, d, np.random.default_rng([seed, 0, 1]))[0]
     gaps = np.reshape(standing.gaps, (-1, d)) / s.rho_max
     found = direction.estimate(gaps, standing.y, s.strength, s.eta_max, s.L_min, fixed)
     targets = np.full((K, d), np.nan)
-    if np.isfinite(standing.spread[standing.favorite]):
-        sent = direction.targets(standing.z[standing.favorite], found, rho, standing.favorite, K, rng, s.scout)
-        for k, t in sent.items():
+    if np.isfinite(standing.spread[favorite]):
+        rng = np.random.default_rng([seed, standing.round])
+        for k, t in direction.targets(standing.z[favorite], found, rho, favorite, K, rng, s.scout).items():
             targets[k] = t
-    return Plan(c, x, rho, beta, beta_epsilon, schedule.shares(earned, K, s.w_max, standing.favorite), found, targets,
-                noise)
+    return Plan(c, x, rho, beta, beta_epsilon, w, found, targets, noise)
 
 
 def vendi(z, h):
@@ -181,74 +180,76 @@ def _farthest(z, spread, favorite):
     return float(D[np.isfinite(D)].max()) if np.isfinite(spread[favorite]) else None
 
 
+def _held(J, z, spread, J_ref, s):
+    """For the log: the labels of one behavior each that earn as much as the best, and how many behaviors those are."""
+    held = [k for k in range(s.K) if J[k] >= J_ref - s.epsilon and spread[k] <= s.delta / 2]
+    return {"held": held, "behaviors": len(set(census.group(z[held], np.nextafter(s.delta, 0)))),
+            "vendi": vendi(z[held], s.delta / 2)}
+
+
 def decide(standing, J, z, spread, clip, judge, s, final=False):
-    """Lines 6 to 20 of Algorithm 2, from the measurements of a round to what it leaves to the next."""
-    favorite, clip, calls = standing.favorite, functools.cache(clip), judge.calls
+    """Lines 6 to 20 of Algorithm 2, from the measurements of a round to what it leaves to the next, and to the log."""
+    old, clip, calls = standing.favorite, functools.cache(clip), judge.calls
     band = s.epsilon if s.gate else np.inf
-    J_ref = gate.stand_in(standing.J_ref, J[favorite])
-    D = gate.gaps(z, spread, favorite)
-    bins = gate.bins(J, z, spread, favorite, J_ref, band, s.delta)
-    clusters, votes = gate.clusters(bins, J, z, s.delta), {}
-    installed = gate.installed_by_return(bins, J, favorite, J_ref, band)
-    by = None if installed is None else "return"
+    J_ref = gate.stand_in(standing.J_ref, J[old])
+    D = gate.gaps(z, spread, old)
+    bins = gate.bins(J, D, spread, old, J_ref, band, s.delta)
+    clusters = gate.clusters(bins, J, z, s.delta)
+
+    installed, by, votes = gate.installed_by_return(bins, J, old, J_ref, band), "return", {}
     returns = (*standing.returns, tuple(map(float, J)))
     asks = s.commitment != "last" or final or (installed is None and _converged(returns, s))
     if installed is None:
-        votes = {group[0]: vote(judge, clip(group[0]), clip(favorite), s.M) if asks else None for group in clusters}
-        installed = winner(votes, J, s.M)
-        by = None if installed is None else "judge"
+        votes = {rivals[0]: vote(judge, clip(rivals[0]), clip(old), s.M) if asks else None for rivals in clusters}
+        installed, by = winner(votes, J, s.M), "judge"
     verdicts = {j: v for j, v in votes.items() if v is not None}
 
-    n, new_ref = standing.n, J_ref
+    favorite, n, new_J_ref = old, standing.n, J_ref
     if installed is not None:
         gate.check_switch(J[installed], J_ref, band)
-        n, new_ref = schedule.switch(n, D[installed], s.rho_max), gate.stand_in(J_ref, J[installed])
-        favorite = installed
+        favorite, n = installed, schedule.switch(n, D[installed], s.rho_max)
+        new_J_ref = gate.stand_in(J_ref, J[installed])
     elif verdicts or not votes:
         n = schedule.hold(n)
     y = rate(judge, clip(favorite)) if asks else None
     alpha = 1.0 if s.commitment == "last" else s.alpha
     ybar = standing.ybar if y is None else schedule.smooth(standing.ybar, y, alpha)
 
-    behind = [(*old, float(J[k])) if bins[k] == "behind" else () for k, old in enumerate(standing.behind)]
-    recycled = [k for k, returns in enumerate(behind) if _stalled(returns, s)]
-    known = np.array(spread, float)
-    known[recycled] = np.inf
-    behind = tuple(() if k in recycled else returns for k, returns in enumerate(behind))
+    behind = [(*earlier, float(J[k])) if bins[k] == "behind" else () for k, earlier in enumerate(standing.behind)]
+    recycled = [k for k in range(s.K) if _stalled(behind[k], s)]
+    new_spread = np.array(spread, float)
+    for k in recycled:
+        behind[k], new_spread[k] = (), np.inf
 
-    shown = {*votes, favorite} | ({standing.favorite} if votes else set())
-    held = [k for k in range(s.K) if J[k] >= new_ref - s.epsilon and spread[k] <= s.delta / 2]
-    liked = clip(favorite).utility
     after = Standing(
-        z, known, behind, standing.round + 1, favorite, n, ybar, new_ref,
-        standing.gaps + tuple(direction.separation(z, spread, j, standing.favorite) for j in verdicts),
+        z, new_spread, tuple(behind), standing.round + 1, favorite, n, ybar, new_J_ref,
+        standing.gaps + tuple(direction.separation(z, spread, j, old) for j in verdicts),
         standing.y + tuple(v / s.M for v in verdicts.values()), returns,
         s.commitment == "last" and asks)
+    shown = {favorite, *votes} | ({old} if votes else set())
+    liked = clip(favorite).utility
     return after, {
-        "J_ref": J_ref, "D": D, "bins": bins, "clusters": clusters, "votes": votes, "installed": installed, "by": by,
-        "n": n, "y": y, "ybar": ybar, "new_J_ref": new_ref, "recycled": recycled,
-        "utility": {k: clip(k).utility for k in sorted(shown)},
-        "verdicts": [{"rival": j, "favorite": standing.favorite, "votes": v, "D": D[j],
-                      "utility_of_rival": clip(j).utility, "utility_of_favorite": clip(standing.favorite).utility}
+        "J_ref": J_ref, "D": D, "bins": bins, "clusters": clusters, "votes": votes, "installed": installed,
+        "by": None if installed is None else by, "n": n, "y": y, "ybar": ybar, "new_J_ref": new_J_ref,
+        "recycled": recycled, "utility": {k: clip(k).utility for k in sorted(shown)},
+        "verdicts": [{"rival": j, "favorite": old, "votes": v, "D": D[j],
+                      "utility_of_rival": clip(j).utility, "utility_of_favorite": clip(old).utility}
                      for j, v in verdicts.items()],
         "favorite_is_wanted": None if np.isnan(liked) else bool(liked >= s.y_stop),
-        "realized_radius": _farthest(z, spread, standing.favorite),
-        "held": held,
-        "behaviors": len(set(census.group(z[held], np.nextafter(s.delta, 0)))),
-        "vendi": vendi(z[held], s.delta / 2), "calls": judge.calls - calls}
+        "realized_radius": _farthest(z, spread, old), **_held(J, z, spread, new_J_ref, s),
+        "calls": judge.calls - calls}
 
 
 def recycle(state, labels, favorite, noise, key, separate=False):
     """Overwrites the two embeddings of some labels by the favorite's plus small noise."""
     params = dict(state.params)
-    if separate:
-        for part in [part for part in ("policy", "critic", "behavior_critic") if part in params]:
-            for k in labels:
-                params[part] = jax.tree.map(lambda x: x.at[k].set(x[favorite]), params[part])
-    for table, key in zip(("policy_label", "critic_label"), jax.random.split(key)):
-        for k in labels:
+    networks = [part for part in ("policy", "critic", "behavior_critic") if separate and part in params]
+    for k in labels:
+        for part in networks:
+            params[part] = jax.tree.map(lambda x: x.at[k].set(x[favorite]), params[part])
+        for table, key_table in zip(("policy_label", "critic_label"), jax.random.split(key)):
             rows = params[table]
-            draw = jax.random.normal(jax.random.fold_in(key, k), rows[k].shape)
+            draw = jax.random.normal(jax.random.fold_in(key_table, k), rows[k].shape)
             params[table] = rows.at[k].set(rows[favorite] + noise * draw)
     return state._replace(params=params)
 
@@ -272,15 +273,16 @@ def evaluator(task, env, config, scale, settle=0, record=lambda data: ()):
         act = fpopp.policy(params, normalizer, config, env, label=label)
         reward, alive, (g, kept) = evaluation.rollout(env, act, key, episodes, config.episode_length,
                                                       record=lambda data: (g_of(data), record(data)))
-        psi = jax.vmap(lambda g, a: summarize(g, a, settle), in_axes=1)(g, alive)
+        psi = features.per_episode(summarize, g, alive, settle)
         return (reward * alive).sum(axis=0), features.behavior(psi / scale), alive, kept
 
     def evaluate(state, key, episodes, labels):
         rows = [jax.device_get(one(state.params, state.normalizer, k, key, episodes)) for k in labels]
-        returns = np.array([r[0] for r in rows], float)
-        return Measured(returns.mean(axis=1), returns.std(axis=1, ddof=1) / episodes**0.5,
-                        np.array([r[1][0] for r in rows], float), np.array([r[1][1] for r in rows], float),
-                        [(r[0], r[2], r[3]) for r in rows])
+        returns, behaviors, alive, kept = zip(*rows)
+        z, spread = zip(*behaviors)
+        J = np.array(returns, float)
+        return Measured(J.mean(axis=1), J.std(axis=1, ddof=1) / episodes**0.5, np.array(z, float),
+                        np.array(spread, float), list(zip(returns, alive, kept)))
     return evaluate
 
 
@@ -306,37 +308,36 @@ class Run:
     """One run in its own folder. `run` trains until it is done, also from where a killed run stood."""
 
     def __init__(self, trainer, evaluate, clip, judge, settings, seed, folder, wanted=None):
+        s, config = settings, trainer.config
+        if judge.tries > s.tries:
+            raise ValueError(f"the judge may send a question {judge.tries} times, and Q allows for {s.tries}")
         self.trainer, self.evaluate, self.clip, self.judge = trainer, evaluate, clip, judge
-        self.wanted, self.fixed = wanted, fixed_direction(settings, seed, len(trainer.bonus.scale))
-        self.settings, self.seed, self.folder = settings, seed, Path(folder)
-        if getattr(judge, "tries", 1) > settings.tries:
-            raise ValueError(f"the judge may send a question {judge.tries} times, and Q allows for {settings.tries}")
-        self.key = jax.random.split(jax.random.PRNGKey(seed), 5)[3]
-        config, s = trainer.config, settings
+        self.settings, self.seed, self.wanted = settings, seed, wanted
+        self.key = fpopp.evaluation_key(seed)
         self.round_steps = ((s.I_e + s.I_s) * config.steps_per_iteration
                             + s.K * (s.N_land + s.N_eval) * config.episode_length)
         self.closing_steps, self.last_steps = s.I_final * config.steps_per_iteration, s.N_eval * config.episode_length
-        self.log = self.folder / "rounds.jsonl"
-        self.checkpoint = self.folder / "checkpoint.pkl"
-        wanted, written = {"seed": seed, **dataclasses.asdict(settings)}, self.folder / "settings.json"
+        self.folder = Path(folder)
+        self.log, self.checkpoint = self.folder / "rounds.jsonl", self.folder / "checkpoint.pkl"
+        written, numbers = self.folder / "settings.json", {"seed": seed, **dataclasses.asdict(s)}
         if self.checkpoint.exists():
-            changed = [name for name, value in json.loads(written.read_text()).items() if wanted[name] != value]
+            changed = [name for name, value in json.loads(written.read_text()).items() if numbers[name] != value]
             if changed:
                 raise ValueError(f"{self.folder} holds a run with another {', '.join(changed)}")
             saved = load(self.checkpoint)
-            like = jax.eval_shape(lambda: trainer.start(seed, schedule.shares(0.0, s.K, s.w_max, 0)))
+            like = jax.eval_shape(lambda: trainer.start(seed))
             self.state = jax.tree.unflatten(jax.tree.structure(like), saved["state"])
             self.standing = Standing(**saved["standing"])
             judge.restore(saved["judge"])
         else:
-            written.write_text(json.dumps(wanted, indent=1))
-            self.state = trainer.start(seed, schedule.shares(0.0, s.K, s.w_max, 0))
+            written.write_text(json.dumps(numbers, indent=1))
+            self.state = trainer.start(seed)
             self.standing = first(s.K, len(trainer.bonus.scale))
         if self.log.exists():
             lines = self.log.read_bytes().splitlines(keepends=True)
             os.truncate(self.log, sum(map(len, lines[: self.standing.round])))
 
-    def _fit(self, rounds):
+    def _affords(self, rounds):
         """Whether so many rounds and all that comes after them stay within the simulation budget."""
         return rounds * self.round_steps + self.closing_steps + self.last_steps <= self.settings.simulation_budget
 
@@ -344,45 +345,46 @@ class Run:
         """Why no other round starts, or None."""
         s, standing = self.settings, self.standing
         if standing.judged:
-            return schedule.Stop("judged" if self._fit(standing.round + 1) else "simulation budget",
+            return schedule.Stop("judged" if self._affords(standing.round + 1) else "simulation budget",
                                  standing.ybar >= s.y_stop)
         return schedule.stop(schedule.confidence(standing.n, s.n0), standing.ybar, s.c_stop, s.y_stop,
-                             round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), self._fit(standing.round + 1))
+                             round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), self._affords(standing.round + 1))
 
     def _train(self, iterations, push, w, noise=1.0):
-        scale = () if self.settings.noise == "fixed" else (
-            np.where(np.arange(self.settings.K) == push.favorite, 1.0, noise),)
+        """Calls Algorithm 1 so many times. `noise` is that of the challengers."""
+        multiples = None
+        if self.settings.noise == "scheduled":
+            multiples = np.where(np.arange(self.settings.K) == push.favorite, 1.0, noise)
         for _ in range(iterations):
-            self.state, push = spacing.refresh(self.trainer.iterate(self.state, w, push, *scale), push,
-                                               self.settings.means_rate)
+            state = self.trainer.iterate(self.state, w, push, multiples)
+            self.state, push = spacing.refresh(state, push, self.settings.means_rate)
         return push
 
     def round(self):
-        """One round, from the plan to the checkpoint. Returns its log entry."""
-        began, s, before, K = time.perf_counter(), self.settings, self.standing, self.settings.K
-        planned = plan(before, s, np.random.default_rng([self.seed, before.round]), self.fixed)
+        """One round of Algorithm 2, from the plan to the checkpoint. Returns its log entry."""
+        began, s, before, labels = time.perf_counter(), self.settings, self.standing, range(self.settings.K)
+        planned = plan(before, s, self.seed)
         key_land, key_eval, key_recycle = jax.random.split(jax.random.fold_in(self.key, before.round), 3)
 
         push = spacing.explore(before.z, before.spread, before.favorite, planned.rho, planned.beta,
                                planned.beta_epsilon, planned.targets)
         push = self._train(s.I_e, push, planned.w, planned.noise)
-        landed = self.evaluate(self.state, key_land, s.N_land, range(K))
+        landed = self.evaluate(self.state, key_land, s.N_land, labels)
         if s.settle:
             self._train(s.I_s, spacing.settle(push, landed.z, landed.spread), planned.w)
         else:
             self._train(s.I_s, push, planned.w, planned.noise)
-        measured = self.evaluate(self.state, key_eval, s.N_eval, range(K))
+        measured = self.evaluate(self.state, key_eval, s.N_eval, labels)
         self.standing, decided = decide(before, measured.J, measured.z, measured.spread,
                                         lambda k: self.clip(self.state, k, measured), self.judge, s,
-                                        final=not self._fit(before.round + 2))
+                                        final=not self._affords(before.round + 2))
         self._keep_policy(f"policy_{before.round:03}.pkl", ("policy", "policy_label"))
-        generated = {}
-        if self.trainer.generator:
-            generated["generator"] = jax.device_get(self.trainer.generator.log(self.state))
         self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle,
                              self.trainer.config.separate)
-        if self.trainer.generator:
-            self.state = self.trainer.generator.forget(self.state, decided["recycled"])
+        generator, generated = self.trainer.generator, {}
+        if generator:
+            generated["generator"] = jax.device_get(generator.log(self.state))
+            self.state = generator.forget(self.state, decided["recycled"])
 
         end = self.end()
         wanted = self.wanted if np.isfinite(before.spread[before.favorite]) else None
@@ -397,13 +399,17 @@ class Run:
             "J": measured.J, "J_error": measured.J_error, "z": measured.z, "spread": measured.spread,
             **decided, **generated, "total_calls": self.judge.calls, "stop": end and end.reason,
             "steps": self.standing.round * self.round_steps, "seconds": time.perf_counter() - began}
+        self._keep_round(entry)
+        return entry
+
+    def _keep_round(self, entry):
+        """Writes the line of a round and then its checkpoint, so that a round that was lost is done again."""
         with open(self.log, "a") as file:
             file.write(_line(entry) + "\n")
             file.flush()
             os.fsync(file.fileno())
         save(self.checkpoint, {"standing": self.standing._asdict(), "judge": self.judge.state(),
                                "state": jax.tree.leaves(jax.device_get(self.state))})
-        return entry
 
     def _keep_policy(self, name, parts):
         """Writes what fpopp.policy needs, with the favorite's label."""

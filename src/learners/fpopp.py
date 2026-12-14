@@ -44,7 +44,6 @@ class Objective(typing.NamedTuple):
     matching_loss: typing.Callable
     policy_loss: typing.Callable
     sample_tau: typing.Callable
-    settings: type = flow.FlowSettings
     init: typing.Callable = flow.init
     act: typing.Callable = flow.integrate
     entropy: typing.Callable | None = None
@@ -52,8 +51,8 @@ class Objective(typing.NamedTuple):
 
 OBJECTIVES = {"fpopp": Objective(flow.matching_loss, policy_loss, sample_tau),
               "fpo": Objective(fpo.matching_loss, fpo.policy_loss, fpo.sample_tau),
-              "ppo": Objective(gaussian.surprise, fpo.policy_loss, sample_tau, gaussian.Settings, gaussian.init,
-                               gaussian.act, gaussian.entropy)}
+              "ppo": Objective(gaussian.surprise, fpo.policy_loss, sample_tau, gaussian.init, gaussian.act,
+                               gaussian.entropy)}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -136,9 +135,11 @@ def split_chunks(tree, unroll):
     return jax.tree.map(split, tree)
 
 
-def following_obs(obs, unroll):
-    """The observation after each chunk, from T + 1 rows, in split_chunks order."""
-    return jax.tree.map(lambda x: x[unroll::unroll].reshape(-1, *x.shape[2:]), obs)
+def following(rows, last, unroll):
+    """What comes after each chunk, in split_chunks order. `last` is what comes after all T rows."""
+    def follow(x, last):
+        return jnp.concatenate([x[unroll::unroll], last[None]]).reshape(-1, *x.shape[2:])
+    return jax.tree.map(follow, rows, last)
 
 
 def _pick(obs, name):
@@ -159,16 +160,16 @@ def _own(networks, label, config, run):
     return jnp.take_along_axis(every, own, axis=0)[0]
 
 
-def _policy_input(params, normalizer, config, obs, label):
+def _ask_policy(question, params, normalizer, config, obs, label, *details):
+    """Puts `act`, `matching_loss` or `entropy` of the policy's class to a batch, each row with its own label."""
     obs = _pick(running_statistics.normalize(obs, normalizer), config.policy_obs)
-    return _labeled(obs, params, "policy_label", label)
+    inputs = _labeled(obs, params, "policy_label", label)
+    return _own(params["policy"], label, config, lambda network: question(network, config.flow, inputs, *details))
 
 
 def act(params, normalizer, config, obs, noise, label=None):
     """The action before squashing. Zero noise gives the deterministic policy."""
-    inputs = _policy_input(params, normalizer, config, obs, label)
-    return _own(params["policy"], label, config,
-                lambda network: OBJECTIVES[config.objective].act(network, config.flow, inputs, noise))
+    return _ask_policy(OBJECTIVES[config.objective].act, params, normalizer, config, obs, label, noise)
 
 
 def policy(params, normalizer, config, env, noise_scale=0.0, label=None):
@@ -189,108 +190,6 @@ def policy(params, normalizer, config, env, noise_scale=0.0, label=None):
 
 def draw_labels(key, shares, num_envs):
     return jax.random.categorical(key, jnp.log(shares), shape=(num_envs,))
-
-
-def _make_iteration(env, config, optimizer, bonus=None, generator=None):
-    steps_per_env = config.steps_per_iteration // config.num_envs
-    objective = OBJECTIVES[config.objective]
-
-    def value(params, obs, label, known):
-        obs = _labeled(_pick(obs, config.critic_obs), params, "critic_label", label)
-        obs = obs if known is None else jnp.concatenate([obs, known], axis=-1)
-        return _own(params["critic"], label, config,
-                    lambda network: flow.mlp(network, config.flow.activation, obs))[..., 0]
-
-    def fit(params, normalizer, obs, label, action, tau, eps):
-        inputs = _policy_input(params, normalizer, config, obs, label)
-        return _own(params["policy"], label, config,
-                    lambda network: objective.matching_loss(network, config.flow, inputs, action, tau, eps))
-
-    def collect(state, key, shares, push, noise):
-        def step(carry, key):
-            env_state, label, memory, generated = carry
-            key_noise, key_tau, key_eps = jax.random.split(key, 3)
-            shape = (config.num_envs, env.action_size)
-            drawn = jax.random.normal(key_noise, shape)
-            drawn = drawn if noise is None else drawn * noise[label][:, None]
-            action = act(state.params, state.normalizer, config, env_state.obs, drawn, label)
-            pairs = (config.num_envs, config.num_pairs)
-            tau = objective.sample_tau(key_tau, pairs, config.flow)
-            eps = jax.random.normal(key_eps, (*pairs, env.action_size))
-            old_loss = fit(state.params, state.normalizer, env_state.obs, label, action, tau, eps)
-            nxt = env.step(env_state, jnp.tanh(action))
-            truncation = nxt.info["truncation"]
-            row = {"obs": env_state.obs, "action": action, "tau": tau, "eps": eps,
-                   "old_loss": old_loss, "reward": nxt.reward, "truncation": truncation,
-                   "termination": nxt.done * (1 - truncation), "label": label, "known": None,
-                   "generated": None}
-            if bonus is not None:
-                row["known"] = bonus.known(memory)
-                memory, row["bonus"] = bonus.step(memory, nxt, label, push)
-            if generator is not None:
-                generated, row["generated"] = generator.step(generated, nxt, label)
-            if label is not None:
-                fresh = draw_labels(jax.random.fold_in(key, 1), shares, config.num_envs)
-                label = jnp.where(nxt.done > 0, fresh, label)
-            return (nxt, label, memory, generated), row
-        return jax.lax.scan(step, (state.env_state, state.label, state.memory, state.generated),
-                            jax.random.split(key, steps_per_env))
-
-    def loss(params, normalizer, batch, after):
-        new_loss = fit(params, normalizer, batch["obs"], batch["label"], batch["action"], batch["tau"], batch["eps"])
-        values = value(params, running_statistics.normalize(batch["obs"], normalizer), batch["label"], batch["known"])
-        obs_after, *told_after = after
-        reward, truncation, termination = (batch[k] for k in ("reward", "truncation", "termination"))
-        reward = reward * config.reward_scaling
-        if bonus is not None:
-            extra = batch["bonus"] * config.reward_scaling
-            reward = jnp.where(truncation > 0, values, reward) + extra
-            truncation, termination = jnp.zeros_like(truncation), termination + truncation
-        targets, advantage = compute_gae(
-            truncation.T, termination.T, reward.T, values.T,
-            value(params, running_statistics.normalize(obs_after, normalizer), *told_after),
-            config.gae_lambda, config.discount)
-        advantage = ((advantage - advantage.mean()) / (advantage.std() + 1e-8)).T
-        error = (targets.T - values) * (1 - batch["truncation"])
-        others = 0.0
-        if generator is not None:
-            advantage, others = generator.learn(params, normalizer, batch, after, advantage)
-        total = (objective.policy_loss(batch["old_loss"], new_loss, advantage, config.limits)
-                 + config.value_coef * jnp.mean(error**2)) + others
-        if config.entropy_cost:
-            inputs = _policy_input(params, normalizer, config, batch["obs"], batch["label"])
-            total -= config.entropy_cost * jnp.mean(_own(
-                params["policy"], batch["label"], config,
-                lambda network: objective.entropy(network, config.flow, inputs, batch["eps"][..., 0, :])))
-        return total
-
-    def iteration(state, shares, push, noise):
-        key, key_collect, key_update = jax.random.split(state.key, 3)
-        (env_state, label, memory, generated), data = collect(state, key_collect, shares, push, noise)
-        last = env_state.obs, label, bonus.known(memory) if bonus else None
-        after = following_obs(jax.tree.map(lambda x, last: jnp.concatenate([x, last[None]]),
-                                           (data["obs"], data["label"], data["known"]), last), config.unroll_length)
-        if generator is not None:
-            generated, data = generator.finish(generated, data, state.params, state.normalizer)
-        normalizer = running_statistics.update(state.normalizer, data["obs"])
-        chunks = split_chunks(data, config.unroll_length)
-
-        def minibatch(carry, index):
-            params, opt_state = carry
-            batch, following = jax.tree.map(lambda x: x[index], (chunks, after))
-            grads = jax.grad(loss)(params, normalizer, batch, following)
-            updates, opt_state = optimizer.update(grads, opt_state, params)
-            return (optax.apply_updates(params, updates), opt_state), None
-
-        def update(carry, key):
-            order = jax.random.permutation(key, config.batch_size * config.num_minibatches)
-            return jax.lax.scan(minibatch, carry, order.reshape(config.num_minibatches, -1))
-
-        (params, opt_state), _ = jax.lax.scan(update, (state.params, state.opt_state),
-                                              jax.random.split(key_update, config.num_updates))
-        return TrainState(params, opt_state, normalizer, env_state, key, label, memory, generated)
-
-    return iteration
 
 
 def training_env(env, config):
@@ -317,6 +216,11 @@ def _limited(config):
         jax.vmap(lambda own: limit.update(own, state)[0])(grads), state))
 
 
+def evaluation_key(seed):
+    """The one of a seed's keys that `Trainer.start` leaves to those who measure the policy."""
+    return jax.random.split(jax.random.PRNGKey(seed), 5)[3]
+
+
 class Trainer:
     """FPO++ in pieces: `start`, then `iterate` as often as wanted, with a look at the policy in between."""
 
@@ -324,59 +228,163 @@ class Trainer:
         if config.separate and not config.labels:
             raise ValueError("separate networks belong to labels, and there are none")
         self.env, self.config, self.bonus, self.generator = env, config, bonus, generator
+        self.objective = OBJECTIVES[config.objective]
         self.wrapped = training_env(env, config)
         self.optimizer = optax.multi_transform(
             {"policy": optax.chain(_limited(config), optax.adam(config.learning_rate)),
              "critic": optax.adam(config.learning_rate), **(generator.optimizers() if generator else {})},
             lambda params: {name: name.removesuffix("_label") for name in params})
-        self._iteration = jax.jit(_make_iteration(self.wrapped, config, self.optimizer, bonus, generator))
+        self._compiled = jax.jit(self._iteration)
 
-    def start(self, seed, shares=None):
+    def start(self, seed):
+        """Untrained networks, and robots that begin an episode. Labels begin with equal shares (Section 5.9)."""
         config = self.config
         key_policy, key_critic, key_reset, _, key = jax.random.split(jax.random.PRNGKey(seed), 5)
         env_state = first_states(self.wrapped, config, key_reset)
         sizes = jax.tree.map(lambda x: x.shape[-1], env_state.obs)
-        extra = config.label_dim if config.labels else 0
+        label_size = config.label_dim if config.labels else 0
         memory = self.bonus.start(env_state) if self.bonus else None
         known = self.bonus.known(memory) if self.bonus else None
-        told = extra + (0 if known is None else known.shape[-1])
+        known_size = 0 if known is None else known.shape[-1]
 
         def networks(key, init):
             return jax.vmap(init)(jax.random.split(key, config.labels)) if config.separate else init(key)
         params = {
-            "policy": networks(key_policy, lambda key: OBJECTIVES[config.objective].init(
-                key, config.flow, _pick(sizes, config.policy_obs) + extra, self.env.action_size)),
+            "policy": networks(key_policy, lambda key: self.objective.init(
+                key, config.flow, _pick(sizes, config.policy_obs) + label_size, self.env.action_size)),
             "critic": networks(key_critic, lambda key: flow.init_mlp(
-                key, (_pick(sizes, config.critic_obs) + told, *config.critic_hidden, 1))),
+                key, (_pick(sizes, config.critic_obs) + label_size + known_size, *config.critic_hidden, 1))),
         }
         label = None
         if config.labels:
             shape = (config.labels, config.label_dim)
             params["policy_label"] = jax.random.normal(jax.random.fold_in(key_policy, 1), shape)
             params["critic_label"] = jax.random.normal(jax.random.fold_in(key_critic, 1), shape)
-            label = draw_labels(jax.random.fold_in(key_reset, 1), self._shares(shares), config.num_envs)
+            label = draw_labels(jax.random.fold_in(key_reset, 1), self._shares(None), config.num_envs)
         generated = None
         if self.generator:
-            params |= self.generator.networks(jax.random.fold_in(key_critic, 2), env_state, told - extra)
+            params |= self.generator.networks(jax.random.fold_in(key_critic, 2), env_state, known_size)
             generated = self.generator.start(env_state)
         normalizer = running_statistics.init_state(
             jax.tree.map(lambda n: specs.Array((n,), jnp.dtype("float32")), sizes))
         return TrainState(params, self.optimizer.init(params), normalizer, env_state, key, label, memory, generated)
 
     def iterate(self, state, shares=None, push=None, noise=None):
-        """Collects one batch and learns from it. `noise` multiplies the noise of the actions."""
-        return self._iteration(state, self._shares(shares), push, noise)
+        """Collects one batch and learns from it. `noise` multiplies the noise of the actions, label by label."""
+        return self._compiled(state, self._shares(shares), push, noise)
 
     def _shares(self, shares):
-        """Labels have equal shares unless told otherwise (Section 5.9)."""
         k = self.config.labels
         return jnp.asarray([1 / k] * k if shares is None else shares, jnp.float32) if k else None
+
+    def _iteration(self, state, shares, push, noise):
+        """Algorithm 1."""
+        config = self.config
+        key, key_collect, key_update = jax.random.split(state.key, 3)
+        (env_state, label, memory, generated), data = self._collect(state, key_collect, shares, push, noise)
+        last = env_state.obs, label, self.bonus.known(memory) if self.bonus else None
+        after = following((data["obs"], data["label"], data["known"]), last, config.unroll_length)
+        if self.generator is not None:
+            generated, data = self.generator.finish(generated, data, state.params, state.normalizer)
+        normalizer = running_statistics.update(state.normalizer, data["obs"])
+        chunks = split_chunks(data, config.unroll_length)
+
+        def minibatch(carry, index):
+            params, opt_state = carry
+            batch, batch_after = jax.tree.map(lambda x: x[index], (chunks, after))
+            grads = jax.grad(self._loss)(params, normalizer, batch, batch_after)
+            updates, opt_state = self.optimizer.update(grads, opt_state, params)
+            return (optax.apply_updates(params, updates), opt_state), None
+
+        def update(carry, key):
+            order = jax.random.permutation(key, config.batch_size * config.num_minibatches)
+            return jax.lax.scan(minibatch, carry, order.reshape(config.num_minibatches, -1))
+
+        (params, opt_state), _ = jax.lax.scan(update, (state.params, state.opt_state),
+                                              jax.random.split(key_update, config.num_updates))
+        return TrainState(params, opt_state, normalizer, env_state, key, label, memory, generated)
+
+    def _collect(self, state, key, shares, push, noise):
+        """Lines 1 to 8: what the robots carry on with, and the rows (T, B) that are learned from."""
+        config = self.config
+
+        def step(carry, key):
+            env_state, label, memory, generated = carry
+            key_noise, key_tau, key_eps = jax.random.split(key, 3)
+            drawn = jax.random.normal(key_noise, (config.num_envs, self.env.action_size))
+            drawn = drawn if noise is None else drawn * noise[label][:, None]
+            action = act(state.params, state.normalizer, config, env_state.obs, drawn, label)
+            pairs = (config.num_envs, config.num_pairs)
+            tau = self.objective.sample_tau(key_tau, pairs, config.flow)
+            eps = jax.random.normal(key_eps, (*pairs, self.env.action_size))
+            old_loss = self._matching_loss(state.params, state.normalizer, env_state.obs, label, action, tau, eps)
+            nxt = self.wrapped.step(env_state, jnp.tanh(action))
+            truncation = nxt.info["truncation"]
+            row = {"obs": env_state.obs, "action": action, "tau": tau, "eps": eps,
+                   "old_loss": old_loss, "reward": nxt.reward, "truncation": truncation,
+                   "termination": nxt.done * (1 - truncation), "label": label, "known": None,
+                   "generated": None}
+            if self.bonus is not None:
+                row["known"] = self.bonus.known(memory)
+                memory, row["bonus"] = self.bonus.step(memory, nxt, label, push)
+            if self.generator is not None:
+                generated, row["generated"] = self.generator.step(generated, nxt, label)
+            if label is not None:
+                fresh = draw_labels(jax.random.fold_in(key, 1), shares, config.num_envs)
+                label = jnp.where(nxt.done > 0, fresh, label)
+            return (nxt, label, memory, generated), row
+        return jax.lax.scan(step, (state.env_state, state.label, state.memory, state.generated),
+                            jax.random.split(key, config.steps_per_iteration // config.num_envs))
+
+    def _loss(self, params, normalizer, batch, after):
+        """The policy's loss, the critic's, and what a generator adds, for a minibatch of chunks (B, T)."""
+        config = self.config
+        new_loss = self._matching_loss(params, normalizer, batch["obs"], batch["label"], batch["action"], batch["tau"],
+                                       batch["eps"])
+        values = self._value(params, normalizer, batch["obs"], batch["label"], batch["known"])
+        targets, advantage = self._targets(params, normalizer, batch, values, after)
+        error = (targets - values) * (1 - batch["truncation"])
+        others = 0.0
+        if self.generator is not None:
+            advantage, others = self.generator.learn(params, normalizer, batch, after, advantage)
+        total = (self.objective.policy_loss(batch["old_loss"], new_loss, advantage, config.limits)
+                 + config.value_coef * jnp.mean(error**2)) + others
+        if config.entropy_cost:
+            total -= config.entropy_cost * jnp.mean(_ask_policy(
+                self.objective.entropy, params, normalizer, config, batch["obs"], batch["label"],
+                batch["eps"][..., 0, :]))
+        return total
+
+    def _targets(self, params, normalizer, batch, values, after):
+        """What the critic is fitted to, and the advantages, normalized."""
+        config = self.config
+        reward, truncation, termination = (batch[k] for k in ("reward", "truncation", "termination"))
+        reward = reward * config.reward_scaling
+        if self.bonus is not None:
+            extra = batch["bonus"] * config.reward_scaling
+            reward = jnp.where(truncation > 0, values, reward) + extra
+            truncation, termination = jnp.zeros_like(truncation), termination + truncation
+        targets, advantage = compute_gae(truncation.T, termination.T, reward.T, values.T,
+                                         self._value(params, normalizer, *after), config.gae_lambda, config.discount)
+        advantage = ((advantage - advantage.mean()) / (advantage.std() + 1e-8)).T
+        return targets.T, advantage
+
+    def _matching_loss(self, params, normalizer, obs, label, action, tau, eps):
+        return _ask_policy(self.objective.matching_loss, params, normalizer, self.config, obs, label, action, tau, eps)
+
+    def _value(self, params, normalizer, obs, label, known):
+        """V(s, k). `known` is what the bonus tells the critic beside, or None."""
+        obs = _pick(running_statistics.normalize(obs, normalizer), self.config.critic_obs)
+        obs = _labeled(obs, params, "critic_label", label)
+        obs = obs if known is None else jnp.concatenate([obs, known], axis=-1)
+        return _own(params["critic"], label, self.config,
+                    lambda network: flow.mlp(network, self.config.flow.activation, obs))[..., 0]
 
 
 def train(env, config, seed, progress=lambda point: None, eval_env=None):
     """Trains on `env`. The learning curve is scored on `eval_env` if one is given."""
     scored = eval_env or env
-    key_eval = jax.random.split(jax.random.PRNGKey(seed), 5)[3]
+    key_eval = evaluation_key(seed)
     start = time.perf_counter()
     trainer = Trainer(env, config)
     state = trainer.start(seed)

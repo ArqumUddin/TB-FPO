@@ -19,6 +19,8 @@ class Clip(typing.NamedTuple):
 class Judge:
     """What every judge offers. A judge of its own answers in `_compare` and `_grade`."""
 
+    tries = 1
+
     def __init__(self):
         self.calls = 0
 
