@@ -79,6 +79,24 @@ utility:
 # spot. To be set for the other two together with their utility.
 wanted: {walker: 0, push_t: 1, point_mass: 0, xarm_reach: null, quadruped: null}
 
+# The numbers of two published pushes that can stand in the place of ours (the control "substitute generators" of
+# Section 7.4). Only the arms SMERL and RePPO of phase_6.yaml look at them. K and epsilon stay those of the method.
+smerl:  # S. Kumar et al., arXiv:2010.14484
+  alpha: 10.0  # weight of the pay for being recognized, the one used there out of 0.1, 0.5, 1 and 10
+  # The discriminator. The paper does not say what it looks like. These are the only sizes and the only rate in its
+  # tables, where they are called those of SMERL.
+  hidden: [256, 256]
+  activation: relu
+  learning_rate: 0.0003  # of Adam
+reppo:  # S. Hedayatian et al., arXiv:2610.36425
+  # Of the moving average of descriptors and returns, its value for continuous control. The paper does not say which
+  # of the two values it weights. Taken as the old one, or there would hardly be an average.
+  decay: 0.99
+  offset: 1.0  # eps_f, what the worst member's quality counts as
+  length_squared: 0.1  # l^2 of the kernel, its value for the walker
+  neighbors: 8  # how many of the nearest members push. With K = 4 these are all others
+  cap: 1.0  # C_max, the longest that a direction can be. The task counts 1
+
 rule:
   K: 4  # labels, from the table
   M: 4  # answers per pairing, half in each order, from the table
@@ -135,3 +153,8 @@ rule:
   noise_max: 3.0
   networks: shared  # separate: one policy and one critic per label
   policy: flow  # gaussian: a Gaussian policy with PPO's loss and with the PPO settings of phase_1.yaml
+  # smerl: the push of SMERL does all the work of ours. Labels that solve the task are paid for being recognized
+  recognition: none
+  # reppo: the push of RePPO does it. Every label is pushed away from those that do nearly the same. It needs
+  # networks: separate
+  repulsion: ring

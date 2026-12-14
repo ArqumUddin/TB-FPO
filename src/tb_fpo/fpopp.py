@@ -141,6 +141,7 @@ class TrainState(typing.NamedTuple):
     key: jax.Array
     label: typing.Any = None  # per robot, kept for a whole episode
     memory: typing.Any = None  # what the bonus has to remember about the running episodes
+    generated: typing.Any = None  # what a generator has to remember
 
 
 class Result(typing.NamedTuple):
@@ -215,7 +216,7 @@ def draw_labels(key, shares, num_envs):
     return jax.random.categorical(key, jnp.log(shares), shape=(num_envs,))
 
 
-def _make_iteration(env, config, optimizer, bonus=None):
+def _make_iteration(env, config, optimizer, bonus=None, generator=None):
     steps_per_env = config.steps_per_iteration // config.num_envs
     objective = OBJECTIVES[config.objective]
 
@@ -232,7 +233,7 @@ def _make_iteration(env, config, optimizer, bonus=None):
 
     def collect(state, key, shares, push, noise):
         def step(carry, key):
-            env_state, label, memory = carry
+            env_state, label, memory, generated = carry
             key_noise, key_tau, key_eps = jax.random.split(key, 3)
             shape = (config.num_envs, env.action_size)
             drawn = jax.random.normal(key_noise, shape)
@@ -246,16 +247,20 @@ def _make_iteration(env, config, optimizer, bonus=None):
             truncation = nxt.info["truncation"]
             row = {"obs": env_state.obs, "action": action, "tau": tau, "eps": eps,
                    "old_loss": old_loss, "reward": nxt.reward, "truncation": truncation,
-                   "termination": nxt.done * (1 - truncation), "label": label, "known": None}
+                   "termination": nxt.done * (1 - truncation), "label": label, "known": None,
+                   "generated": None}
             if bonus is not None:
                 row["known"] = bonus.known(memory)
                 memory, row["bonus"] = bonus.step(memory, nxt, label, push)
+            if generator is not None:
+                generated, row["generated"] = generator.step(generated, nxt, label)
             if label is not None:
                 # A key of its own, so that a plain policy sees the random numbers it always did.
                 fresh = draw_labels(jax.random.fold_in(key, 1), shares, config.num_envs)
                 label = jnp.where(nxt.done > 0, fresh, label)
-            return (nxt, label, memory), row
-        return jax.lax.scan(step, (state.env_state, state.label, state.memory), jax.random.split(key, steps_per_env))
+            return (nxt, label, memory, generated), row
+        return jax.lax.scan(step, (state.env_state, state.label, state.memory, state.generated),
+                            jax.random.split(key, steps_per_env))
 
     def loss(params, normalizer, batch, after):
         new_loss = fit(params, normalizer, batch["obs"], batch["label"], batch["action"], batch["tau"], batch["eps"])
@@ -275,12 +280,15 @@ def _make_iteration(env, config, optimizer, bonus=None):
             truncation.T, termination.T, reward.T, values.T,
             value(params, running_statistics.normalize(obs_after, normalizer), *told_after),
             config.gae_lambda, config.discount)
-        advantage = (advantage - advantage.mean()) / (advantage.std() + 1e-8)
+        advantage = ((advantage - advantage.mean()) / (advantage.std() + 1e-8)).T
         # The observation after a time limit belongs to the next episode, so the
         # critic has no valid target on that step.
         error = (targets.T - values) * (1 - batch["truncation"])
-        total = (objective.policy_loss(batch["old_loss"], new_loss, advantage.T, config.limits)
-                 + config.value_coef * jnp.mean(error**2))
+        others = 0.0
+        if generator is not None:
+            advantage, others = generator.learn(params, normalizer, batch, after, advantage)
+        total = (objective.policy_loss(batch["old_loss"], new_loss, advantage, config.limits)
+                 + config.value_coef * jnp.mean(error**2)) + others
         if config.entropy_cost:
             inputs = _policy_input(params, normalizer, config, batch["obs"], batch["label"])
             # A likelihood has no use for the stored noise, so it is free for this.
@@ -291,11 +299,13 @@ def _make_iteration(env, config, optimizer, bonus=None):
 
     def iteration(state, shares, push, noise):
         key, key_collect, key_update = jax.random.split(state.key, 3)
-        (env_state, label, memory), data = collect(state, key_collect, shares, push, noise)
+        (env_state, label, memory, generated), data = collect(state, key_collect, shares, push, noise)
         # A new label after a chunk belongs to a new episode, and no value is carried back from there.
         last = env_state.obs, label, bonus.known(memory) if bonus else None
         after = following_obs(jax.tree.map(lambda x, last: jnp.concatenate([x, last[None]]),
                                            (data["obs"], data["label"], data["known"]), last), config.unroll_length)
+        if generator is not None:
+            generated, data = generator.finish(generated, data, state.params, state.normalizer)
         # The stored losses used the old statistics. The FPO trainer updates
         # first and compares across the two, and that is kept.
         normalizer = running_statistics.update(state.normalizer, data["obs"])
@@ -314,7 +324,7 @@ def _make_iteration(env, config, optimizer, bonus=None):
 
         (params, opt_state), _ = jax.lax.scan(update, (state.params, state.opt_state),
                                               jax.random.split(key_update, config.num_updates))
-        return TrainState(params, opt_state, normalizer, env_state, key, label, memory)
+        return TrainState(params, opt_state, normalizer, env_state, key, label, memory, generated)
 
     return iteration
 
@@ -354,18 +364,23 @@ class Trainer:
     first states, and `step(memory, state, label, push)`, which gives the new memory and one payment per
     robot. `push` is whatever `iterate` was called with, so its numbers can change without compiling again.
     `known(memory)` gives the numbers per robot that the critic is told besides the observation, or None.
+
+    `generator` is the push of another method, for a control, and either smerl.SMERL or reppo.RePPO. What it learns or
+    remembers is part of the state. It has `networks` and `optimizers`, by name, for networks of its own, and `start`
+    and `step` like a bonus. `finish` sees every batch as a whole before anything is learned from it, and `learn` may
+    change the advantage of a minibatch and gives the loss of its networks.
     """
 
-    def __init__(self, env, config, bonus=None):
+    def __init__(self, env, config, bonus=None, generator=None):
         if config.separate and not config.labels:
             raise ValueError("separate networks belong to labels, and there are none")
-        self.env, self.config, self.bonus = env, config, bonus
+        self.env, self.config, self.bonus, self.generator = env, config, bonus, generator
         self.wrapped = training_env(env, config)
         self.optimizer = optax.multi_transform(
             {"policy": optax.chain(_limited(config), optax.adam(config.learning_rate)),
-             "critic": optax.adam(config.learning_rate)},
+             "critic": optax.adam(config.learning_rate), **(generator.optimizers() if generator else {})},
             lambda params: {name: name.removesuffix("_label") for name in params})
-        self._iteration = jax.jit(_make_iteration(self.wrapped, config, self.optimizer, bonus))
+        self._iteration = jax.jit(_make_iteration(self.wrapped, config, self.optimizer, bonus, generator))
 
     def start(self, seed, shares=None):
         config = self.config
@@ -392,9 +407,13 @@ class Trainer:
             params["policy_label"] = jax.random.normal(jax.random.fold_in(key_policy, 1), shape)
             params["critic_label"] = jax.random.normal(jax.random.fold_in(key_critic, 1), shape)
             label = draw_labels(jax.random.fold_in(key_reset, 1), self._shares(shares), config.num_envs)
+        generated = None
+        if self.generator:
+            params |= self.generator.networks(jax.random.fold_in(key_critic, 2), env_state, told - extra)
+            generated = self.generator.start(env_state)
         normalizer = running_statistics.init_state(
             jax.tree.map(lambda n: specs.Array((n,), jnp.dtype("float32")), sizes))
-        return TrainState(params, self.optimizer.init(params), normalizer, env_state, key, label, memory)
+        return TrainState(params, self.optimizer.init(params), normalizer, env_state, key, label, memory, generated)
 
     def iterate(self, state, shares=None, push=None, noise=None):
         """Collects one batch and learns from it. `shares` is how often each label is drawn, and `noise` what the

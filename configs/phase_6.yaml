@@ -42,13 +42,14 @@ groups:
 
   # The controls that exchange a whole part of the method for another one. The gate, the judge and the schedule stay.
   # Separate networks take up to three times as long, as all K of them run on every batch, and the Gaussian a
-  # seventh, as a plain run of PPO takes 4 minutes on the walker.
-  # Two controls of the proposal are missing. It does not say enough to build them. SMERL needs the formula of the
-  # reward for being recognizable, what the second network looks at, and its weight alpha. The repulsion of RePPO
-  # needs how many neighbors count, how the directions away from them add up, and the cap. Until then `separate
-  # networks` runs with our own push, which shows what labels in one network are good for and not what the ring is.
-  generators:  # 100 runs, of which 80 are not in the groups above, up to 120 hours
-    arms: [TB-FPO, linear bonus, noise schedule, separate networks, Gaussian]
+  # seventh, as a plain run of PPO takes 4 minutes on the walker. RePPO has a second critic per label and takes up to
+  # 4.3 times as long, worked out from the two learners side by side on a CPU without any physics. SMERL takes as long
+  # as the method.
+  # SMERL and RePPO are the "substitute generators": the push of another paper finds the behaviors, and our rule
+  # chooses among them. What the papers leave open is settled in smerl.py and reppo.py. `separate networks` runs with
+  # our own push, so it tells what RePPO owes to its repulsion and what to having a network for each behavior.
+  generators:  # 140 runs, of which 120 are not in the groups above, up to 240 hours
+    arms: [TB-FPO, linear bonus, noise schedule, separate networks, Gaussian, SMERL, RePPO]
     tasks: *where
 
 # Each control changes one component. What its words do is said under `rule` in rounds.yaml.
@@ -76,6 +77,9 @@ arms:
   separate networks: {push: true, judge: true, changes: {rule: {networks: separate}}}
   # To be held against plain PPO, as no comparison crosses policy classes.
   Gaussian: {push: true, judge: true, changes: {rule: {policy: gaussian}}}
+  SMERL: {push: true, judge: true, changes: {rule: {recognition: smerl}}}
+  # "Separate networks under RePPO's repulsion" is one control with two parts.
+  RePPO: {push: true, judge: true, changes: {rule: {repulsion: reppo, networks: separate}}}
 
   # The sweep
   TB-FPO, p = 0.7: {push: true, judge: true, changes: {p: 0.7}}

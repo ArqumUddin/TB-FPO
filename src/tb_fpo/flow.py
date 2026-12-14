@@ -9,7 +9,7 @@ import dataclasses
 import jax
 import jax.numpy as jnp
 
-ACTIVATIONS = {"elu": jax.nn.elu, "silu": jax.nn.silu}
+ACTIVATIONS = {"elu": jax.nn.elu, "silu": jax.nn.silu, "relu": jax.nn.relu}
 
 
 @dataclasses.dataclass(frozen=True)

@@ -22,8 +22,8 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import (census, direction, evaluation, features, fpopp, gate, gaussian, measure, references, schedule,
-                    spacing, strips, tasks)
+from tb_fpo import (census, direction, evaluation, features, fpopp, gate, gaussian, measure, references, reppo,
+                    schedule, smerl, spacing, strips, tasks)
 from tb_fpo.judge import Clip, SimulatedJudge, rate, round_fits, utility, vote, winner
 
 
@@ -33,7 +33,7 @@ CHOICES = {
     "gate": (True, False), "commitment": ("gradual", "immediate", "last"), "graded": (True, False),
     "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random"),
     "delivery": ("kernel", "linear"), "noise": ("fixed", "scheduled"), "networks": ("shared", "separate"),
-    "policy": ("flow", "gaussian")}
+    "policy": ("flow", "gaussian"), "recognition": ("none", "smerl"), "repulsion": ("ring", "reppo")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,12 +81,24 @@ class Settings:
     noise_max: float = 1.0  # what noise: scheduled goes up to, and nothing else looks at
     networks: str = "shared"
     policy: str = "flow"
+    recognition: str = "none"
+    repulsion: str = "ring"
+
+    @property
+    def substituted(self):
+        """Whether a published push stands in the place of ours."""
+        return self.recognition != "none" or self.repulsion != "ring"
 
     def __post_init__(self):
         for name, choices in CHOICES.items():
             # A misspelled one would otherwise run the method under the name of the control.
             if getattr(self, name) not in choices:
                 raise ValueError(f"{name} can be {', '.join(map(str, choices))}, and not {getattr(self, name)}")
+        ours = self.push and self.delivery == "kernel" and self.noise == "fixed"
+        if self.substituted and not (ours and (self.recognition == "none" or self.repulsion == "ring")):
+            raise ValueError("there is one push, and only one thing can stand in its place")
+        if self.repulsion == "reppo" and self.networks != "separate":
+            raise ValueError("RePPO pushes a population, so its labels need separate networks")
 
 
 class Standing(typing.NamedTuple):
@@ -145,8 +157,11 @@ def plan(standing, s, rng, fixed=None):
         # target and no width for the challengers to keep apart by, so nothing of the push is left while they explore.
         # The tethers hold a label in its place and do not search, so they stay, with the width they always have.
         noise, beta = schedule.radius(x, 1.0, s.noise_max), 0.0
-    if not s.push:
-        beta = beta_epsilon = 0.0  # "every bonus removed", so the tethers go too
+    if not s.push or s.substituted:
+        # "Every bonus removed", so the tethers go too. They also go where another method's push does the work of ours,
+        # in both phases of a round: neither SMERL nor RePPO has a favorite, a radius or a phase without a push. The
+        # rounds keep their length and their measurements.
+        beta = beta_epsilon = 0.0
     # What the shares take for the confidence. The first verdict has a winner also if the favorite held, and
     # after a later switch it is the new favorite that gets the most. The confidence itself stays what it is, as
     # the radius and the end of the run hang on it.
@@ -279,11 +294,11 @@ def recycle(state, labels, favorite, noise, key, separate=False):
 
     With `separate` networks an embedding alone says nothing, so the favorite's two networks are copied too, as
     population-based training does. They see their label's embedding like the shared one does, and so the same noise
-    on it sets the copy apart.
+    on it sets the copy apart. Under RePPO's repulsion a label has a third network, the critic of its signals.
     """
     params = dict(state.params)
     if separate:
-        for part in ("policy", "critic"):
+        for part in [part for part in ("policy", "critic", "behavior_critic") if part in params]:
             for k in labels:
                 params[part] = jax.tree.map(lambda x: x.at[k].set(x[favorite]), params[part])
     for table, key in zip(("policy_label", "critic_label"), jax.random.split(key)):
@@ -434,8 +449,13 @@ class Run:
                                         final=not self._fit(before.round + 2))
         # As it was measured, for the animation of the search (Section 7.4). The critic is large and not needed there.
         self._keep_policy(f"policy_{before.round:03}.pkl", ("policy", "policy_label"))
+        generated = {}
+        if self.trainer.generator:
+            generated["generator"] = jax.device_get(self.trainer.generator.log(self.state))
         self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle,
                              self.trainer.config.separate)
+        if self.trainer.generator:
+            self.state = self.trainer.generator.forget(self.state, decided["recycled"])
 
         end = self.end()
         # The z of a favorite without a behavior is a row of zeros, from where no way leads anywhere.
@@ -450,7 +470,7 @@ class Run:
             "landed": {"J": landed.J, "z": landed.z, "spread": landed.spread,
                        "realized_radius": _farthest(landed.z, landed.spread, before.favorite)},
             "J": measured.J, "J_error": measured.J_error, "z": measured.z, "spread": measured.spread,
-            **decided, "total_calls": self.judge.calls, "stop": end and end.reason,
+            **decided, **generated, "total_calls": self.judge.calls, "stop": end and end.reason,
             "steps": self.standing.round * self.round_steps, "seconds": time.perf_counter() - began}
         with open(self.log, "a") as file:
             file.write(_line(entry) + "\n")
@@ -471,6 +491,8 @@ class Run:
         s, standing = self.settings, self.standing
         # Also the robots that are in the middle of an episode.
         self.state = self.state._replace(label=jnp.full_like(self.state.label, standing.favorite))
+        if self.trainer.generator:
+            self.state = self.trainer.generator.stop(self.state)
         free = spacing.explore(standing.z, standing.spread, standing.favorite, s.rho_min, beta=0.0, beta_epsilon=0.0)
         self._train(s.I_final, free, np.eye(s.K)[standing.favorite])
 
@@ -535,15 +557,28 @@ def learner(files, task):
     return {**found, "separate": True} if rule["networks"] == "separate" else found
 
 
-def settings(files, task, rung=None):
-    """The numbers for one task and rung. The same rule for all of them, and nothing set by hand per task."""
-    config, delta = files.config, files.census["delta"][task]
-    top = config["reference_return"][task]
+def reference(files, task, rung=None):
+    """The top return that the census found for the plain learners on a task and rung."""
+    top = files.config["reference_return"][task]
     top = top[rung] if isinstance(top, dict) else top
     if not top:
         raise ValueError(f"there is no reference return for {task}{f', rung {rung}' if rung else ''} yet. It is the "
                          "top return of the census, and epsilon has to be fixed before the run")
-    epsilon = files.census["tolerance"] * abs(top)
+    return top
+
+
+def substitute(files, task, rung=None):
+    """The numbers of the published push that stands in the place of ours, or None."""
+    config, rule = files.config, files.config["rule"]
+    if rule["recognition"] == "smerl":
+        return {"R_star": reference(files, task, rung), **config["smerl"]}
+    return config["reppo"] if rule["repulsion"] == "reppo" else None
+
+
+def settings(files, task, rung=None):
+    """The numbers for one task and rung. The same rule for all of them, and nothing set by hand per task."""
+    config, delta = files.config, files.census["delta"][task]
+    epsilon = files.census["tolerance"] * abs(reference(files, task, rung))
     plain = fpopp.config_from_dict(learner(files, task))
     iterations = plain.num_timesteps / plain.steps_per_iteration
     return Settings(
@@ -567,7 +602,13 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     window = round(config["window"] / env.dt) if task in measure.ROBOTS else None
     delivery = {"kernel": spacing.Bonus, "linear": spacing.LinearBonus}[s.delivery]
     bonus = delivery(features.stream(task, length, window, settle), scale, s.K, config["inform_critic"][task])
-    trainer = fpopp.Trainer(features.recorded(task, training), trained, bonus)
+    recorded, numbers, generator = features.recorded(task, training), substitute(files, task, rung), None
+    if s.recognition == "smerl":
+        recorded = smerl.Next(recorded, trained.policy_obs)
+        generator = smerl.SMERL(trained, numbers.pop("R_star") - s.epsilon, **numbers)
+    elif s.repulsion == "reppo":
+        generator = reppo.RePPO(trained, bonus.stream, **numbers)
+    trainer = fpopp.Trainer(recorded, trained, bonus, generator)
     evaluate = evaluator(features.TASKS[task], env, trained, scale, settle, strips.pose if strip else lambda data: ())
     make_act = lambda env, params: fpopp.policy(*params[:2], trained, env, label=params[2])
     qualities = measure.measurer(task, env, make_act, length, files.census, scale,

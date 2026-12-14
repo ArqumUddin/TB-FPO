@@ -149,6 +149,8 @@ def described(phase, job):
              "window": config["window"], "inform_critic": config["inform_critic"][job.task],
              "scales": files.scales[job.task].tolist(), "settle": files.settle[job.task],
              "evaluation": files.plan["evaluation"]}
+    if numbers := rounds.substitute(files, job.task, job.rung):
+        about["generator"] = numbers
     if arm["judge"]:
         # How the hidden qualities are measured decides what the simulated judge says.
         about.update(p=config["p"], utility=liked, wanted=config["wanted"][job.task], measurement={

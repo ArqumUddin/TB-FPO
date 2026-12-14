@@ -68,7 +68,8 @@ def test_labels_under_the_push_learn_the_numbers_from_before_there_were_generato
 
 
 def test_every_generator_is_an_arm_that_changes_one_switch():
-    assert set(PHASE.config["groups"]["generators"]["arms"]) == {"TB-FPO", *SWITCHES}
+    # The last two have the push of another paper and are looked at in test_substitutes.py.
+    assert set(PHASE.config["groups"]["generators"]["arms"]) == {"TB-FPO", *SWITCHES, "SMERL", "RePPO"}
     assert {arm: changes(arm) for arm in SWITCHES} == {arm: (rule, {}) for arm, rule in SWITCHES.items()}
     # The last choices of rounds.py are these, and the method is the first of each.
     assert {name: rounds.CHOICES[name][0] for rule in SWITCHES.values() for name in rule} == {

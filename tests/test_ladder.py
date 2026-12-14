@@ -505,7 +505,7 @@ class Idle:
 
     def __init__(self, d, K=3):
         self.config = types.SimpleNamespace(steps_per_iteration=100, episode_length=10, separate=False)
-        self.bonus = types.SimpleNamespace(scale=np.ones(d))
+        self.bonus, self.generator = types.SimpleNamespace(scale=np.ones(d)), None
         self.K, self.d = K, d
 
     def start(self, seed, shares):
