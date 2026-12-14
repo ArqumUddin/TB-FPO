@@ -8,7 +8,7 @@ import jax
 import numpy as np
 import yaml
 
-from tb_fpo import census, evaluation, experiment, measure, tasks
+from tb_fpo import census, configs, evaluation, experiment, measure, tasks
 from tb_fpo.runlog import REPO, start_run
 
 
@@ -87,9 +87,9 @@ def main():
     parser.add_argument("--no-train", action="store_true", help="use only the runs that have finished")
     parser.add_argument("--report", type=Path, default=REPO / "reports" / "phase_2.md")
     args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text())
+    config = configs.read(args.config)
     plan_path = args.config.parent / config["policies"]
-    plan, directory = yaml.safe_load(plan_path.read_text()), REPO / "runs" / plan_path.stem
+    plan, directory = configs.read(plan_path), REPO / "runs" / plan_path.stem
     if not args.no_train:
         # The runs of Phase 1 are the first seeds of the census.
         experiment.run_missing(str(REPO / "scripts" / "phase_1.py"), str(plan_path),

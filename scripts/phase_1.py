@@ -4,9 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-import yaml
-
-from tb_fpo import experiment
+from tb_fpo import configs, experiment
 from tb_fpo.runlog import REPO
 
 
@@ -35,12 +33,14 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--job", help="train only this one, as JSON")
     parser.add_argument("--learner", help="train only this learner's runs")
+    parser.add_argument("--no-train", action="store_true", help="only write the report, from the runs there are")
     args = parser.parse_args()
-    config, name = yaml.safe_load(args.config.read_text()), args.config.stem
+    config, name = configs.read(args.config), args.config.stem
     directory = REPO / "runs" / name
     if args.job:
         return experiment.run(name, config, experiment.Job(*json.loads(args.job)))
-    experiment.run_missing(__file__, args.config, experiment.jobs(config, args.learner), directory)
+    if not args.no_train:
+        experiment.run_missing(__file__, args.config, experiment.jobs(config, args.learner), directory)
     write_report(REPO / "reports" / f"{name}.md", config, experiment.finished(directory))
 
 

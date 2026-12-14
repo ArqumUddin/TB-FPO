@@ -40,3 +40,13 @@ phase3 phase4 phase5 phase6: phase%:
 .PHONY: phase4-push
 phase4-push:
 	python scripts/phase_4_push.py --config configs/phase_4_push.yaml
+
+# The short plan (docs/FULL_PLAN.md): Phases 2 to 6 on the two small tasks, about 35 hours instead of two months.
+# short2 trains what is missing, one learner after the other. The owner sees its report before short3.
+.PHONY: short2 short3 short4-push short4 short5 short6
+short2:
+	python scripts/phase_2.py --config configs/short_census.yaml --report reports/short_phase_2.md
+short4-push:
+	python scripts/phase_4_push.py --config configs/short_phase_4_push.yaml
+short3 short4 short5 short6: short%:
+	python scripts/phase_$*.py --config configs/short_phase_$*.yaml

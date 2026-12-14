@@ -22,8 +22,8 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import (census, direction, evaluation, features, fpopp, gate, gaussian, measure, references, reppo,
-                    schedule, smerl, spacing, strips, tasks)
+from tb_fpo import (census, configs, direction, evaluation, features, fpopp, gate, gaussian, measure, references,
+                    reppo, schedule, smerl, spacing, strips, tasks)
 from tb_fpo.judge import Clip, SimulatedJudge, rate, round_fits, utility, vote, winner
 
 
@@ -533,8 +533,8 @@ class Files(typing.NamedTuple):
 
 def read(path):
     """Reads configs/rounds.yaml and the files it names."""
-    folder, config = path.parent, yaml.safe_load(path.read_text())
-    plan, counted = (yaml.safe_load((folder / config[name]).read_text()) for name in ("policies", "census"))
+    folder, config = path.parent, configs.read(path)
+    plan, counted = (configs.read(folder / config[name]) for name in ("policies", "census"))
     drawn = yaml.safe_load((folder / "feature_scales.yaml").read_text())["tasks"]
     scales = json.loads((folder / "feature_scales.json").read_text())
     return Files(config, plan, counted, {k: np.array(v) for k, v in scales.items()},

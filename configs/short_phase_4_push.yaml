@@ -1,0 +1,10 @@
+# The short plan (docs/FULL_PLAN.md): the sweep that sets the push, 18 runs of 8 minutes.
+based_on: phase_4_push.yaml
+rounds: short_rounds.yaml
+# The point mass alone. Whether the setting it chooses also works on the walker is what short_phase_4.yaml shows.
+leave_out: [groups.walker]
+groups:
+  point_mass:
+    # Those that the full plan tries on the walker: the present numbers, and the changes that make the push stronger or
+    # exploring longer. On the toys it was too weak and never too strong.
+    arms: [present, no push, "rho_max = 3.33", "e_max = 20", "I_e = 0.1", "I_e = I_s = 0.1"]

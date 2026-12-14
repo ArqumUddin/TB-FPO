@@ -1,0 +1,11 @@
+# The short plan (docs/FULL_PLAN.md): the method as rounds.yaml has it, on top of the short census.
+based_on: rounds.yaml
+policies: short_plain.yaml
+census: short_census.yaml
+# To be filled in from reports/short_phase_2.md, once the owner has seen it. Not the full plan's numbers, as the walker
+# trains for half as long here.
+reference_return:
+  walker: {1: null}
+  point_mass: null
+# The setting that the sweep chooses (reports/short_phase_4_push.md) goes here too, and not into rounds.yaml: it was
+# tried on the point mass alone.

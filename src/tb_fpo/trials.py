@@ -25,7 +25,7 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import census, evaluation, experiment, fpopp, judge, rounds, tasks
+from tb_fpo import census, configs, evaluation, experiment, fpopp, judge, rounds, tasks
 from tb_fpo.benchmark import GpuMemory
 from tb_fpo.runlog import REPO, start_run
 
@@ -49,7 +49,7 @@ def _lay_over(files, changes, whose):
 
 def read(path, runs=REPO / "runs"):
     """Reads the config of a phase and lays its `changes` over rounds.yaml."""
-    config = yaml.safe_load(path.read_text())
+    config = configs.read(path)
     files = _lay_over(rounds.read(path.parent / config["rounds"]), config.get("changes", {}), path)
     phase = Phase(path.stem, config, files, Path(runs) / path.stem)
     for name, arm in config.get("arms", {}).items():
