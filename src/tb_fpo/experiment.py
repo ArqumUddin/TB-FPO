@@ -5,6 +5,7 @@ interrupted continues with the runs that are missing.
 """
 
 import json
+import math
 import pickle
 import statistics
 import subprocess
@@ -108,6 +109,8 @@ def run_missing(script, config_path, config, directory, learner=None):
 def _spread(values):
     if any(v is None for v in values):
         return None
+    if not all(map(math.isfinite, values)):  # physics that broke. statistics.stdev raises on it
+        return float("nan"), float("nan")
     return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else float("nan")
 
 
@@ -123,11 +126,12 @@ def summarize(results):
             "held_out": r["held_out"], "push": r.get("push"), "friction": r.get("friction"),
             "gpu_memory_mib": r["gpu_memory_mib"], "gpu_hours": r["curve"][-1]["seconds"] / 3600,
             "cpu_seconds": r["cpu_seconds"]})
-        best[job[:2]] = max(final, best.get(job[:2], float("-inf")))
+        if math.isfinite(final):  # or every learner's distance would not be a number either
+            best[job[:2]] = max(final, best.get(job[:2], float("-inf")))
     rows = {}
     for cell, runs in cells.items():
         for r in runs:
-            r["distance_from_best"] = best[cell[:2]] - r["final_return"]
+            r["distance_from_best"] = best.get(cell[:2], float("nan")) - r["final_return"]
         rows[cell] = {"seeds": len(runs), **{k: _spread([r[k] for r in runs]) for k in runs[0]}}
     return rows
 
@@ -146,6 +150,8 @@ def _show(value, seeds, form):
     if value is None:
         return "not measured"
     mean, deviation = value
+    if math.isnan(mean):
+        return "not a number in at least one run"
     return f"{mean:{form}} (1 seed)" if seeds == 1 else f"{mean:{form}} ± {deviation:{form}}"
 
 

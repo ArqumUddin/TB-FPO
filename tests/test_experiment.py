@@ -67,6 +67,14 @@ def test_summary_of_a_cell():
     assert ppo["push"][0] == 45 and ppo["friction"] is None
 
 
+def test_a_run_whose_return_is_not_a_number_is_shown_and_spoils_no_other_learner():
+    jobs = [experiment.Job("walker", 1, learner, seed) for learner in ("ppo", "fpopp") for seed in (0, 1)]
+    rows = experiment.summarize({j: result(j, f) for j, f in zip(jobs, [float("nan"), 80.0, 70.0, 60.0])})
+    assert rows["walker", 1, "fpopp"]["distance_from_best"][0] == pytest.approx(80 - 65)
+    text = experiment.benchmark_tables(rows)
+    assert "| Final return | not a number in at least one run | 65.0 ± 7.1 |" in text
+
+
 def test_a_saved_policy_acts_exactly_as_it_did_after_training(tmp_path):
     env = tasks.load("point_mass")
     for learner, settings in SMALL.items():
