@@ -3,24 +3,22 @@
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 CONFIGS = REPO / "configs"
-sys.path.insert(0, str(REPO / "src"))
 # Warp allocates GPU memory outside JAX. With JAX's default of reserving 75% of the card up front the two compete, and
 # peak memory cannot be measured. JAX reads this when it is imported, so every command imports only what it needs.
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 
 def report(args):
-    from tb_fpo import reports
+    from src.experiments import reports
     print(reports.write(args.config))
 
 
 def train(args):
-    from tb_fpo import configs, experiment
+    from src.experiments import configs, experiment
     config, name = configs.read(args.config), args.config.stem
     if args.job:
         return experiment.run(name, config, experiment.Job(*json.loads(args.job)))
@@ -29,13 +27,13 @@ def train(args):
 
 
 def census(args):
-    from tb_fpo import tie_census
+    from src.experiments import tie_census
     tie_census.train_missing(args.config, args.learner)
     report(args)
 
 
 def run(args):
-    from tb_fpo import experiment, reports, trials
+    from src.experiments import experiment, reports, trials
     study = trials.read(args.config)
     if args.job:
         return trials.run(study, experiment.Job(*json.loads(args.job)))
@@ -48,7 +46,7 @@ def run(args):
 
 
 def animate(args):
-    from tb_fpo import animation, configs
+    from src.experiments import animation, configs
     start_seed = configs.read(CONFIGS / "census.yaml")["start_seed"]
     out = args.out or args.run / "animation.mp4"
     frames = animation.film(args.run, out, configs.read(args.config)["strips"], args.seconds, args.fps, start_seed)
@@ -56,24 +54,25 @@ def animate(args):
 
 
 def feature_scales(args):
-    from tb_fpo import feature_scales
+    from src.experiments import feature_scales
     feature_scales.measure_missing(args.config)
 
 
 def render_tasks(args):
-    from tb_fpo import render
+    from src.tasks import render
     render.draw_all(args.out)
 
 
 def judge_estimate(args):
-    from tb_fpo import configs, judge_check
+    from src.experiments import configs
+    from src.vlm import judge_check
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(judge_check.request(configs.read(args.config)))
     print(args.out)
 
 
 def check_learner(args):
-    from tb_fpo import fpo_tasks
+    from src.experiments import fpo_tasks
     if args.task:
         return fpo_tasks.run_one(args.config, args.task, args.seed)
     fpo_tasks.run_missing(args.config)

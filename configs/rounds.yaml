@@ -1,4 +1,4 @@
-# The full method: rounds of training and deciding (Algorithm 2 of the proposal, src/tb_fpo/rounds.py).
+# The full method: rounds of training and deciding (Algorithm 2 of the proposal, src/method/rounds.py).
 #
 # Names are those of the proposal's table of settings. That table gives K and M. It says of
 # everything else that it is chosen, so the choice is made here. "Figure 5" is the proposal's figure
