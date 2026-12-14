@@ -144,6 +144,26 @@ def test_the_judge_installs_the_rival_with_the_most_votes():
     np.testing.assert_allclose(after.gaps, [[3.0] * 3, [-3.0] * 3])
 
 
+def test_every_verdict_is_kept_with_what_the_judge_could_not_see():
+    _, entry = decide(standing(), [100, 101, 100, 90], utility=lambda k: [0.5, 0.1, 0.9, 1.0][k],
+                      judge=judge.SimulatedJudge(1.0, 0), spread=[0, 0, 0.2, 0])
+    both = {"favorite": 0, "D": 3.0, "utility_of_favorite": 0.5}
+    assert sorted(entry["verdicts"], key=lambda v: v["rival"]) == [
+        {"rival": 1, "votes": 0, "utility_of_rival": 0.1, **both},
+        {"rival": 2, "votes": 4, "utility_of_rival": 0.9, **both}]
+    _, entry = decide(standing(), [100, 101, 100, 90], judge=Fixed(votes=None))
+    assert entry["verdicts"] == []  # an answer that could not be read is none
+
+
+@pytest.mark.parametrize("liked, wanted", [(0.9, True), (S.y_stop, True), (0.4, False), (math.nan, None)])
+def test_the_log_says_whether_the_favorite_that_a_round_leaves_is_the_wanted_one(liked, wanted):
+    utility = lambda k: [0.1, liked, 0.1, 0.1][k]
+    _, entry = decide(standing(), [100, 103, 90, 90], utility=utility)
+    assert entry["installed"] == 1 and entry["favorite_is_wanted"] is wanted
+    _, entry = decide(standing(), [100, 90, 90, 90], utility=utility)
+    assert entry["favorite_is_wanted"] is False
+
+
 def test_one_of_several_rivals_that_do_the_same_is_enough_for_the_judge():
     _, entry = decide(standing(), [100, 100, 101, 100], z=at(0, 3, 3.2, -3))
     assert entry["clusters"] == [[2, 1], [3]] and list(entry["votes"]) == [2, 3]
@@ -541,6 +561,42 @@ def test_a_killed_run_ends_exactly_like_one_that_was_not(kill, trainer, budget, 
     assert same(run.state, whole.state)
 
 
+def test_the_log_says_how_far_every_round_really_searched(uninterrupted):
+    *_, log = uninterrupted
+    for e in log:
+        for measured, radius in ((e["landed"], e["landed"]["realized_radius"]), (e, e["realized_radius"])):
+            z = np.array(measured["z"])
+            assert radius == pytest.approx(max(census.distance(z, z[e["favorite"]])))
+
+
+def test_the_log_says_how_well_the_direction_points_to_the_wanted_behavior(trainer, budget, tmp_path):
+    wanted = np.array([5.0, 1.0])
+    run = make_run(trainer, tmp_path, budget)
+    run.wanted = wanted
+    run.run()
+    log = log_of(tmp_path)
+    assert log[0]["cosine"] is None  # no verdict yet, so no direction
+    for before, e in zip(log, log[1:]):
+        way, g = wanted - np.array(before["z"][e["favorite"]]), np.array(e["g"])
+        assert e["cosine"] == (pytest.approx(way @ g / np.linalg.norm(way)) if g.any() else None)
+    assert any(e["cosine"] for e in log)
+
+
+def test_from_a_favorite_without_a_behavior_there_is_no_way_to_the_wanted_one(trainer, budget, tmp_path):
+    def evaluate(*args):
+        return scattered(*args)._replace(spread=np.full(len(args[3]), NO_BEHAVIOR))
+    run = make_run(trainer, tmp_path, budget, evaluate=evaluate)
+    run.wanted = np.array([5.0, 1.0])
+    run.round()
+    entry = run.round()
+    assert entry["cosine"] is None and entry["realized_radius"] is entry["landed"]["realized_radius"] is None
+
+
+def test_without_a_known_place_for_the_wanted_behavior_the_log_has_no_cosine(uninterrupted):
+    *_, log = uninterrupted
+    assert all(e["cosine"] is None for e in log) and any(np.any(e["g"]) for e in log)
+
+
 def test_the_policy_of_every_round_is_kept_as_it_was_measured(watched, trainer, budget, tmp_path):
     make_run(trainer, tmp_path, budget).run()
     log, each = log_of(tmp_path), S.I_e + S.I_s
@@ -742,3 +798,8 @@ def test_a_real_task_is_put_together_from_the_configs_and_can_be_measured(tmp_pa
                                atol=1e-3)
     seen = run.clip(run.state, 2, measured)
     assert 0 <= seen.utility <= 1 and seen.strip == "a strip" and drawn[0].shape == (100, 2)
+    # The report needs all that was measured of the final policy, and not only what the judge likes.
+    assert seen.utility == judge.utility(seen.measured, files.config["utility"]["point_mass"])
+    # Passing on the side away from the fragile spot, whose y is positive.
+    path = run.wanted.reshape(-1, 2) * files.scales["point_mass"].reshape(-1, 2)
+    assert path.shape == (8, 2) and path[:, 1].max() == pytest.approx(0.3, abs=0.01) and path[:, 1].min() > -0.01

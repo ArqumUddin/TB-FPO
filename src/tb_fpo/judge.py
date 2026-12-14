@@ -16,6 +16,7 @@ class Clip(typing.NamedTuple):
     """One label's representative episode."""
     utility: float  # hidden: how well the task was really done. Only the simulated judge may look
     strip: np.ndarray | None = None  # the frames, for a judge that looks at pictures
+    measured: dict | None = None  # hidden too: what the utility was worked out from, for the reports
 
 
 class Judge:

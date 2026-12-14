@@ -22,8 +22,16 @@ import jax.numpy as jnp
 import numpy as np
 import yaml
 
-from tb_fpo import census, direction, evaluation, features, fpopp, gate, measure, schedule, spacing, strips, tasks
+from tb_fpo import (census, direction, evaluation, features, fpopp, gate, measure, references, schedule, spacing,
+                    strips, tasks)
 from tb_fpo.judge import Clip, SimulatedJudge, rate, round_fits, utility, vote, winner
+
+
+# What the controls of Section 7.4 can choose in Settings. The first choice is the method itself.
+CHOICES = {
+    "push": (True, False), "weight": ("scheduled", "beta_epsilon", "beta_max"), "settle": (True, False),
+    "gate": (True, False), "commitment": ("gradual", "immediate", "last"), "graded": (True, False),
+    "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -56,6 +64,23 @@ class Settings:
     recycle_noise: float
     simulation_budget: int  # simulator steps, with all evaluations and the closing stage
 
+    # One component each, for the controls. configs/rounds.yaml says what every choice does.
+    push: bool = True
+    weight: str = "scheduled"
+    settle: bool = True
+    gate: bool = True
+    commitment: str = "gradual"
+    graded: bool = True
+    radius: str = "scheduled"
+    scout: bool = True
+    direction: str = "fitted"
+
+    def __post_init__(self):
+        for name, choices in CHOICES.items():
+            # A misspelled one would otherwise run the method under the name of the control.
+            if getattr(self, name) not in choices:
+                raise ValueError(f"{name} can be {', '.join(map(str, choices))}, and not {getattr(self, name)}")
+
 
 class Standing(typing.NamedTuple):
     """All that one round leaves to the next, apart from the network."""
@@ -69,6 +94,9 @@ class Standing(typing.NamedTuple):
     J_ref: float = -np.inf
     gaps: tuple = ()  # one Delta per verdict so far, and the rival's share of the votes
     y: tuple = ()
+    # For the control that chooses last: the returns of all labels, one row per round, and whether it has chosen.
+    returns: tuple = ()
+    judged: bool = False
 
 
 def first(K, d):
@@ -87,22 +115,38 @@ class Plan(typing.NamedTuple):
     targets: np.ndarray  # (K, d), not a number for labels that stay on the ring
 
 
-def plan(standing, s, rng):
-    """Lines 1 to 3 of Algorithm 2: what the next round runs with."""
+def fixed_direction(s, seed, d):
+    """The control "random direction": one unit vector that a run keeps for all its rounds. None for any other."""
+    # The third number keeps it apart from everything that the rounds of this seed draw.
+    return direction.random_units(1, d, np.random.default_rng([seed, 0, 1]))[0] if s.direction == "random" else None
+
+
+def plan(standing, s, rng, fixed=None):
+    """Lines 1 to 3 of Algorithm 2: what the next round runs with. `fixed` is what `fixed_direction` gives."""
     c = schedule.confidence(standing.n, s.n0)
-    x = schedule.openness(c, standing.ybar)
-    rho = schedule.radius(x, s.rho_min, s.rho_max)
+    # Ungraded, every favorite passes for a perfect one. Only here, as stopping still asks for a good grade.
+    x = schedule.openness(c, standing.ybar if s.graded else 1.0)
+    # A radius or a weight that is held at one of its ends is what an openness of 0 or 1 would give.
+    rho = schedule.radius({"rho_min": 0.0, "rho_max": 1.0}.get(s.radius, x), s.rho_min, s.rho_max)
     K, d = standing.z.shape
+    beta = schedule.weight({"beta_epsilon": 0.0, "beta_max": 1.0}.get(s.weight, x), s.epsilon, s.e_max, K)
+    beta_epsilon = schedule.floor_weight(s.epsilon, K)
+    if not s.push:
+        beta = beta_epsilon = 0.0  # "every bonus removed", so the tethers go too
+    # What the shares take for the confidence. The first verdict has a winner also if the favorite held, and
+    # after a later switch it is the new favorite that gets the most. The confidence itself stays what it is, as
+    # the radius and the end of the run hang on it.
+    earned = {"gradual": c, "immediate": 1.0 if standing.y else c, "last": 0.0}[s.commitment]
     # Distances of 1 on the arm and of 20 on the quadruped would need a regularization of their
     # own. As shares of rho_max they do not, and dividing by one number leaves the direction as it is.
     gaps = np.reshape(standing.gaps, (-1, d)) / s.rho_max
-    found = direction.estimate(gaps, standing.y, s.strength, s.eta_max, s.L_min)
+    found = direction.estimate(gaps, standing.y, s.strength, s.eta_max, s.L_min, fixed)
     targets = np.full((K, d), np.nan)
     if np.isfinite(standing.spread[standing.favorite]):  # or there is nothing to measure a target from
-        for k, t in direction.targets(standing.z[standing.favorite], found, rho, standing.favorite, K, rng).items():
+        sent = direction.targets(standing.z[standing.favorite], found, rho, standing.favorite, K, rng, s.scout)
+        for k, t in sent.items():
             targets[k] = t
-    return Plan(c, x, rho, schedule.weight(x, s.epsilon, s.e_max, K), schedule.floor_weight(s.epsilon, K),
-                schedule.shares(c, K, s.w_max, standing.favorite), found, targets)
+    return Plan(c, x, rho, beta, beta_epsilon, schedule.shares(earned, K, s.w_max, standing.favorite), found, targets)
 
 
 def vendi(z, h):
@@ -121,34 +165,62 @@ def _stalled(returns, s):
     return len(returns) >= s.n_reset and not returns[-1] - returns[-s.n_reset] > s.epsilon
 
 
-def decide(standing, J, z, spread, clip, judge, s):
+def _converged(returns, s):
+    """Whether every label has once gone n_reset rounds without gaining more than epsilon.
+
+    The proposal does not say when a label has converged. This is the rule by which it calls a challenger stalled, so
+    it adds no number. Once is enough, because a stalled challenger is recycled and learns anew. Two of them could
+    take turns at it, and would never be done at the same time.
+    """
+    own = [[row[k] for row in returns] for k in range(s.K)]
+    return all(any(_stalled(J[:i], s) for i in range(len(J) + 1)) for J in own)
+
+
+def _farthest(z, spread, favorite):
+    """The realized radius: how far from the favorite a label was measured. None around one without a behavior."""
+    D = gate.gaps(z, spread, favorite)
+    return float(D[np.isfinite(D)].max()) if np.isfinite(spread[favorite]) else None
+
+
+def decide(standing, J, z, spread, clip, judge, s, final=False):
     """Lines 6 to 20 of Algorithm 2, from the measurements of a round to what it leaves to the next.
 
     `clip(k)` gives what the judge is shown of label k. It is asked for only when needed, as
-    rendering costs time. Returns the new standing and what is to be logged.
+    rendering costs time. `final` says that no other round fits the simulation budget, which only
+    the control that chooses last looks at. Returns the new standing and what is to be logged.
     """
     favorite, clip, calls = standing.favorite, functools.cache(clip), judge.calls
+    # Without the gate every return is inside the band, so nobody is Ahead or Behind and no favorite slips. What
+    # remains is that a rival needs a single behavior, and one that the favorite does not have. Proposition 2 then
+    # promises nothing, which is what this control is there to show.
+    band = s.epsilon if s.gate else np.inf
     J_ref = gate.stand_in(standing.J_ref, J[favorite])
     D = gate.gaps(z, spread, favorite)
-    bins = gate.bins(J, z, spread, favorite, J_ref, s.epsilon, s.delta)
+    bins = gate.bins(J, z, spread, favorite, J_ref, band, s.delta)
     clusters, votes = gate.clusters(bins, J, z, s.delta), {}
-    installed = gate.installed_by_return(bins, J, favorite, J_ref, s.epsilon)
+    installed = gate.installed_by_return(bins, J, favorite, J_ref, band)
     by = None if installed is None else "return"
+    returns = (*standing.returns, tuple(map(float, J)))
+    # Who chooses last puts the judge off until every label has converged and return has no more to say.
+    asks = s.commitment != "last" or final or (installed is None and _converged(returns, s))
     if installed is None:
-        votes = {group[0]: vote(judge, clip(group[0]), clip(favorite), s.M) for group in clusters}
+        # A pairing that was put off has no verdict, like one whose answers cannot be read.
+        votes = {group[0]: vote(judge, clip(group[0]), clip(favorite), s.M) if asks else None for group in clusters}
         installed = winner(votes, J, s.M)
         by = None if installed is None else "judge"
     verdicts = {j: v for j, v in votes.items() if v is not None}
 
     n, new_ref = standing.n, J_ref
     if installed is not None:
-        gate.check_switch(J[installed], J_ref, s.epsilon)
+        gate.check_switch(J[installed], J_ref, band)
         n, new_ref = schedule.switch(n, D[installed], s.rho_max), gate.stand_in(J_ref, J[installed])
         favorite = installed
     elif verdicts or not votes:  # with rivals but without a single verdict, the favorite was not tested
         n = schedule.hold(n)
-    y = rate(judge, clip(favorite))
-    ybar = standing.ybar if y is None else schedule.smooth(standing.ybar, y, s.alpha)
+    y = rate(judge, clip(favorite)) if asks else None
+    # Whoever chooses last has one grade, which is its own mean. Smoothed from 0, no favorite could be acceptable.
+    alpha = 1.0 if s.commitment == "last" else s.alpha
+    ybar = standing.ybar if y is None else schedule.smooth(standing.ybar, y, alpha)
 
     behind = [(*old, float(J[k])) if bins[k] == "behind" else () for k, old in enumerate(standing.behind)]
     recycled = [k for k, returns in enumerate(behind) if _stalled(returns, s)]
@@ -158,17 +230,25 @@ def decide(standing, J, z, spread, clip, judge, s):
     behind = tuple(() if k in recycled else returns for k, returns in enumerate(behind))
 
     shown = {*votes, favorite} | ({standing.favorite} if votes else set())
+    # By the method's band also without the gate, or the counts could not be compared.
     held = [k for k in range(s.K) if J[k] >= new_ref - s.epsilon and spread[k] <= s.delta / 2]
+    liked = clip(favorite).utility
     after = Standing(
         z, known, behind, standing.round + 1, favorite, n, ybar, new_ref,
         standing.gaps + tuple(direction.separation(z, spread, j, standing.favorite) for j in verdicts),
-        standing.y + tuple(v / s.M for v in verdicts.values()))
+        standing.y + tuple(v / s.M for v in verdicts.values()), returns,
+        s.commitment == "last" and asks)
     return after, {
         "J_ref": J_ref, "D": D, "bins": bins, "clusters": clusters, "votes": votes, "installed": installed, "by": by,
         "n": n, "y": y, "ybar": ybar, "new_J_ref": new_ref, "recycled": recycled,
         "utility": {k: clip(k).utility for k in sorted(shown)},  # hidden from the judge, to score it later
-        # Not of the places where exploring ended, which are in the log as well.
-        "realized_radius": float(D[np.isfinite(D)].max()) if np.isfinite(spread[standing.favorite]) else None,
+        "verdicts": [{"rival": j, "favorite": standing.favorite, "votes": v, "D": D[j],
+                      "utility_of_rival": clip(j).utility, "utility_of_favorite": clip(standing.favorite).utility}
+                     for j, v in verdicts.items()],
+        # From y_stop on, where the method would stop. Not known if nobody has said what is wanted.
+        "favorite_is_wanted": None if np.isnan(liked) else bool(liked >= s.y_stop),
+        # At the end of the round. That of the places where exploring ended stands beside them.
+        "realized_radius": _farthest(z, spread, standing.favorite),
         "held": held,
         "behaviors": len(set(census.group(z[held], np.nextafter(s.delta, 0)))),
         # A bandwidth that shrinks with the ring would make the score of two rounds incomparable.
@@ -250,10 +330,12 @@ class Run:
     `evaluate` is what `evaluator` gives, and `clip(state, k, measured)` what the judge is shown of
     label k. The folder gets settings.json, checkpoint.pkl, and for every round a line in rounds.jsonl
     and its policy as policy_000.pkl and so on. In the end it gets policy.pkl and result.json.
+    `wanted` is the z of the behavior that the hidden preference asks for, where it is known. Only the log uses it.
     """
 
-    def __init__(self, trainer, evaluate, clip, judge, settings, seed, folder):
+    def __init__(self, trainer, evaluate, clip, judge, settings, seed, folder, wanted=None):
         self.trainer, self.evaluate, self.clip, self.judge = trainer, evaluate, clip, judge
+        self.wanted, self.fixed = wanted, fixed_direction(settings, seed, len(trainer.bonus.scale))
         self.settings, self.seed, self.folder = settings, seed, Path(folder)
         if getattr(judge, "tries", 1) > settings.tries:
             raise ValueError(f"the judge may send a question {judge.tries} times, and Q allows for {settings.tries}")
@@ -284,12 +366,18 @@ class Run:
             lines = self.log.read_bytes().splitlines(keepends=True)
             os.truncate(self.log, sum(map(len, lines[: self.standing.round])))
 
+    def _fit(self, rounds):
+        """Whether so many rounds and all that comes after them stay within the simulation budget."""
+        return rounds * self.round_steps + self.closing_steps + self.last_steps <= self.settings.simulation_budget
+
     def end(self):
         """Why no other round starts, or None."""
         s, standing = self.settings, self.standing
-        steps = (standing.round + 1) * self.round_steps + self.closing_steps + self.last_steps
+        if standing.judged:  # in the last round that fits, if the labels have not converged before
+            return schedule.Stop("judged" if self._fit(standing.round + 1) else "simulation budget",
+                                 standing.ybar >= s.y_stop)
         return schedule.stop(schedule.confidence(standing.n, s.n0), standing.ybar, s.c_stop, s.y_stop,
-                             round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), steps <= s.simulation_budget)
+                             round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), self._fit(standing.round + 1))
 
     def _train(self, iterations, push, w):
         for _ in range(iterations):
@@ -301,29 +389,36 @@ class Run:
         """One round, from the plan to the checkpoint. Returns its log entry."""
         began, s, before, K = time.perf_counter(), self.settings, self.standing, self.settings.K
         # All that is random is drawn anew from the seed and the round, so nothing has to be saved.
-        planned = plan(before, s, np.random.default_rng([self.seed, before.round]))
+        planned = plan(before, s, np.random.default_rng([self.seed, before.round]), self.fixed)
         key_land, key_eval, key_recycle = jax.random.split(jax.random.fold_in(self.key, before.round), 3)
 
         push = spacing.explore(before.z, before.spread, before.favorite, planned.rho, planned.beta,
                                planned.beta_epsilon, planned.targets)
         push = self._train(s.I_e, push, planned.w)
         landed = self.evaluate(self.state, key_land, s.N_land, range(K))
-        self._train(s.I_s, spacing.settle(push, landed.z, landed.spread), planned.w)
+        # Without a settle phase its iterations go on exploring. Left out, they would make rounds half as long, and the
+        # control would also be judged twice as often as the method.
+        self._train(s.I_s, spacing.settle(push, landed.z, landed.spread) if s.settle else push, planned.w)
         measured = self.evaluate(self.state, key_eval, s.N_eval, range(K))
         self.standing, decided = decide(before, measured.J, measured.z, measured.spread,
-                                        lambda k: self.clip(self.state, k, measured), self.judge, s)
+                                        lambda k: self.clip(self.state, k, measured), self.judge, s,
+                                        final=not self._fit(before.round + 2))
         # As it was measured, for the animation of the search (Section 7.4). The critic is large and not needed there.
         self._keep_policy(f"policy_{before.round:03}.pkl", ("policy", "policy_label"))
         self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle)
 
         end = self.end()
+        # The z of a favorite without a behavior is a row of zeros, from where no way leads anywhere.
+        wanted = self.wanted if np.isfinite(before.spread[before.favorite]) else None
         # Everything down to the targets is what this round ran with. Its n, ybar and new_J_ref are for the next.
         entry = {
             "round": before.round, "favorite": before.favorite, "c": planned.c, "x": planned.x, "rho": planned.rho,
             "beta": planned.beta, "beta_epsilon": planned.beta_epsilon, "w": planned.w, "g": planned.direction.g,
             "accuracy": planned.direction.accuracy, "eta": planned.direction.eta,
+            "cosine": direction.cosine(planned.direction.g, before.z[before.favorite], wanted),
             "targets": {k: t for k, t in enumerate(planned.targets) if np.isfinite(t).all()},
-            "landed": {"J": landed.J, "z": landed.z, "spread": landed.spread},
+            "landed": {"J": landed.J, "z": landed.z, "spread": landed.spread,
+                       "realized_radius": _farthest(landed.z, landed.spread, before.favorite)},
             "J": measured.J, "J_error": measured.J_error, "z": measured.z, "spread": measured.spread,
             **decided, "total_calls": self.judge.calls, "stop": end and end.reason,
             "steps": self.standing.round * self.round_steps, "seconds": time.perf_counter() - began}
@@ -394,6 +489,13 @@ def read(path):
                  {k: c.get("settle", 0) for k, c in drawn.items()})
 
 
+def preference(config, task):
+    """What the simulated judge wants to see on a task."""
+    if config["utility"][task] is None:
+        raise ValueError(f"nothing says yet what the simulated judge wants to see on {task}")
+    return config["utility"][task]
+
+
 def settings(files, task, rung=None):
     """The numbers for one task and rung. The same rule for all of them, and nothing set by hand per task."""
     config, delta = files.config, files.census["delta"][task]
@@ -418,10 +520,7 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     `strip` is the task's entry under `strips` in judge_check.yaml, for a judge that looks at pictures.
     """
     config, s = files.config, settings(files, task, rung)
-    cell = files.plan["tasks"][task]
-    wanted = config["utility"][task]
-    if wanted is None:
-        raise ValueError(f"nothing says yet what the simulated judge wants to see on {task}")
+    cell, liked, drawn = files.plan["tasks"][task], preference(config, task), config["wanted"][task]
     env = tasks.load(task, rung)
     training = tasks.load(task, rung, vary_command=True) if cell.get("vary_command") else env
     learner = fpopp.config_from_dict(cell["learners"]["fpopp"], {"labels": s.K, "label_dim": config["label_dim"]})
@@ -436,6 +535,8 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
     key = jax.random.PRNGKey(files.census["start_seed"])  # the census measures every policy from these start states
 
     def clip(state, k, measured):
-        hidden = utility(qualities((state.params, state.normalizer, k), key), wanted)
-        return Clip(hidden, strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip else None)
-    return Run(trainer, evaluate, clip, judge or SimulatedJudge(config["p"], seed), s, seed, folder)
+        hidden = qualities((state.params, state.normalizer, k), key)
+        drawing = strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip else None
+        return Clip(utility(hidden, liked), drawing, hidden)
+    wanted = None if drawn is None else np.asarray(references.MOTIONS[task]()[drawn]) / scale
+    return Run(trainer, evaluate, clip, judge or SimulatedJudge(config["p"], seed), s, seed, folder, wanted)

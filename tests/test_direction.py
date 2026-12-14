@@ -182,3 +182,18 @@ def test_random_directions_have_length_one_and_no_preferred_side():
     assert np.linalg.norm(units, axis=1) == pytest.approx(np.ones(20_000))
     assert np.abs(units.mean(axis=0)).max() < 0.02
     assert (units**2).mean(axis=0) == pytest.approx(np.full(3, 1 / 3), abs=0.01)
+
+
+def test_the_cosine_compares_the_direction_with_the_way_to_the_wanted_behavior():
+    here = np.array([1.0, 1.0, 0.0])
+    assert direction.cosine(np.array([0.6, 0.8, 0.0]), here, wanted=here + [3.0, 0.0, 0.0]) == pytest.approx(0.6)
+    assert direction.cosine(np.array([0.6, 0.8, 0.0]), here, wanted=here - [6.0, 8.0, 0.0]) == pytest.approx(-1)
+
+
+@pytest.mark.parametrize("g, here, wanted", [
+    (np.eye(2)[0], np.zeros(2), None),  # nobody knows where the wanted behavior is
+    (np.zeros(2), np.zeros(2), np.ones(2)),  # the verdicts point nowhere
+    (np.eye(2)[0], np.ones(2), np.ones(2)),  # it is already there
+])
+def test_there_is_no_cosine_where_one_of_the_two_directions_is_missing(g, here, wanted):
+    assert direction.cosine(g, here, wanted) is None

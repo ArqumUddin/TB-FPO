@@ -77,6 +77,18 @@ def estimate(gaps, y, strength, eta_max, L_min, fixed=None):
     return Direction(_unit(g), acc, directedness(acc, len(y), eta_max, L_min))
 
 
+def cosine(g, z_favorite, wanted):
+    """How well g points from the favorite to the wanted behavior, or None if there is nothing to compare.
+
+    The method never sees this. It is logged to tell a model that is right from one that only fits (Section 7.4).
+    """
+    if wanted is None:
+        return None
+    way = wanted - z_favorite
+    lengths = np.linalg.norm(g) * np.linalg.norm(way)
+    return float(g @ way / lengths) if lengths > 0 else None
+
+
 def random_units(n, d, rng):
     """n random unit vectors, one per row."""
     draws = rng.normal(size=(n, d))

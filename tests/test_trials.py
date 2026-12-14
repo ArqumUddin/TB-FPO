@@ -101,10 +101,12 @@ def toy(trainer, phase, monkeypatch):
 
         def show(state, k, measured):
             seen["z"] = measured.z if measured else seen["z"]  # after the run only the policy is left
-            return rounds.Clip(utility(seen["z"][k, 0]))
+            return rounds.Clip(utility(seen["z"][k, 0]), measured={"recovery": 0.25})
         world.prepared.append(folder)
+        # What the job's arm changes. All numbers are the toy's own.
+        switches = {name: files.config["rule"][name] for name in (*rounds.CHOICES, "eta_max")}
         return rounds.Run(trainer, world.evaluate, show, judge or world.asked or rounds.SimulatedJudge(1.0, seed),
-                          world.rule, seed, folder)
+                          dataclasses.replace(world.rule, **switches), seed, folder)
     # It is called like the real one or not at all.
     monkeypatch.setattr(rounds, "prepare", mock.create_autospec(rounds.prepare, side_effect=prepare))
     monkeypatch.setattr(trials.tasks, "load", lambda task, rung=None: TwoWays())
@@ -206,13 +208,15 @@ def test_push_on_and_off_differ_in_nothing_but_the_push(toy, phase, trainer, mon
     for (shares, push), (other_shares, other) in zip(seen[:half], seen[half:]):
         assert same((shares, push._replace(weight=0, means=0)), (other_shares, other._replace(weight=0, means=0)))
         assert float(push.weight.min()) > 0 and not np.asarray(other.weight).any()
-    assert on.settings == off.settings
+    assert on.settings == off.settings  # the numbers. Which of the two it is stands in the arm
     for a, b in zip(on.log, off.log, strict=True):
         assert a.pop("seconds") and b.pop("seconds")
+        # The log has the weights that were really used.
+        assert [(e.pop("beta") > 0, e.pop("beta_epsilon") > 0) for e in (a, b)] == [(True, True), (False, False)]
         assert str(a) == str(b)  # as text, since the utility is not a number
     about = [trials.described(phase, job(arm)) for arm in ("push on", "push off")]
-    for each in about:
-        assert each.pop("job") and each.pop("arm")
+    for each, push in zip(about, (True, False)):
+        assert each.pop("job") and each.pop("arm") and each["settings"].pop("push") is push
     assert about[0] == about[1]
 
 
@@ -220,14 +224,15 @@ def test_without_the_push_training_is_that_of_labels_alone():
     config = dataclasses.replace(SMALL, num_updates=2)
     recorder = features.Recorder(TwoWays(), lambda data: data)
     bonus = spacing.Bonus(features.Snapshots(2, 10), jnp.ones(2), config.labels, inform_critic=False)
-    unpushed, plain = trials.Unpushed(fpopp.Trainer(recorder, config, bonus)), fpopp.Trainer(recorder, config)
-    push = spacing.explore(np.eye(3)[:, :2], np.zeros(3), 0, 1.0, 5.0, 0.5)
+    unpushed, plain = fpopp.Trainer(recorder, config, bonus), fpopp.Trainer(recorder, config)
+    planned = rounds.plan(rounds.first(3, 2), dataclasses.replace(RULE, push=False), np.random.default_rng(0))
+    push = spacing.explore(np.eye(3)[:, :2], np.zeros(3), 0, planned.rho, planned.beta, planned.beta_epsilon)
     a, b = unpushed.start(0), plain.start(0)
     for _ in range(3):
         a, b = unpushed.iterate(a, None, push), plain.iterate(b)
     for x, y in zip(leaves(a.params), leaves(b.params), strict=True):
         np.testing.assert_allclose(x, y, atol=1e-5)
-    assert unpushed.config is config and float(a.memory.count.sum()) > 0  # what the labels did is still seen
+    assert float(a.memory.count.sum()) > 0  # what the labels did is still seen
 
 
 def test_without_a_judge_return_alone_chooses_the_favorite_and_nothing_is_asked(toy, phase):
@@ -266,8 +271,8 @@ def test_the_real_task_is_put_together_for_every_arm(phase, tmp_path):
         (tmp_path / arm).mkdir()
         made[arm] = trials.prepare(phase, job(arm, task="walker", rung=1), tmp_path / arm)
     on, off = made.values()
-    assert on.settings == off.settings and on.trainer.config == off.trainer.config
-    assert isinstance(off.trainer, trials.Unpushed) and not isinstance(on.trainer, trials.Unpushed)
+    assert on.settings.push and off.settings == dataclasses.replace(on.settings, push=False)
+    assert on.trainer.config == off.trainer.config
     assert isinstance(on.judge, trials.NoJudge) and isinstance(off.judge, trials.NoJudge)
     assert same(on.state, off.state)
 
@@ -286,6 +291,7 @@ def test_a_finished_run_leaves_everything_next_to_its_outputs(toy, phase):
     # The toy pays up to 1 for each of the point mass's 100 steps. It is neither pushed nor put on another floor.
     assert 0 < outcome["held_out"] <= 100 and outcome["push"] is outcome["friction"] is None
     assert outcome["other_seconds"] > 0
+    assert outcome["measured"] is None  # nobody asks for it without a judge, and measuring it takes time
 
 
 def test_the_policy_that_is_scored_in_the_end_is_the_final_one(toy, phase, trainer, monkeypatch):
@@ -298,7 +304,7 @@ def test_the_policy_that_is_scored_in_the_end_is_the_final_one(toy, phase, train
                     for k in (2, 0))
     assert trial.outcome["result"]["favorite"] == 2
     assert scored == [pytest.approx(does(final))] and scored != [pytest.approx(does(first))]
-    assert trial.outcome["utility"] == utility(4)
+    assert trial.outcome["utility"] == utility(4) and trial.outcome["measured"] == {"recovery": 0.25}
 
 
 @pytest.fixture

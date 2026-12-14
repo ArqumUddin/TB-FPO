@@ -1,0 +1,68 @@
+# Phase 6: the whole method with the simulated judge, its controls, and the sweep of the judge's accuracy
+# (Section 7.4 of the proposal). The plain learners of the reward ladder are those of runs/phase_1, trained and
+# measured for the census, and are not trained again.
+rounds: rounds.yaml  # nothing of it is changed for the method itself
+
+# `--group` runs one of these alone, seed by seed. A run that stands in several groups is done once. The hours
+# are for this machine and an upper limit. They come from Phase 1's times for FPO++ and from a run ending at the
+# latest after the simulation budget, 4 plain runs. The shortest possible run takes about 1.5 of them.
+groups:
+  # The headline of Phase 6. The proposal asks for at least 20 seeds on "the two small tasks", taken here to be
+  # the two whose runs are the shortest, and for 10 on the others. The census has the first 20 seeds too. The
+  # point mass is a check of the loop and not a result, so it has as many as the controls need beside it.
+  method:  # 130 runs, up to 505 hours, 300 of them for the quadruped
+    arms: [TB-FPO]
+    tasks:
+      point_mass: {seeds: 10}
+      walker: {seeds: 20, rungs: [1, 2, 3]}
+      push_t: {seeds: 20}
+      xarm_reach: {seeds: 10}
+      quadruped: {seeds: 10, rungs: [1, 2, 3]}
+
+  # One real task, because 13 controls on every task and rung would take up to nine months. The walker on rung 1
+  # is the example that the proposal works out, and its reward says the least about how to walk, so the method
+  # has the most to do there. If the census finds no tie on it, the controls have to move to a task that has one.
+  # The point mass shows within hours whether a control does what it should.
+  # Ten seeds and not the 20 that the proposal asks for on a small task, as ten already take up to 23 hours per
+  # control. By their 95% intervals, they tell a rate of 90% from one of 20% and not from one of 70%. More can be
+  # added later, and the finished runs stay.
+  controls:  # 280 runs, of which 260 are not in the group above, up to 295 hours
+    arms: [TB-FPO, no push, no gate, floor only, immediate commitment, choose last, coin, oracle, ungraded,
+           undirected, no scout, random direction, "constant radius, rho_max", "constant radius, rho_min"]
+    tasks: &where
+      point_mass: {seeds: 10}
+      walker: {seeds: 10, rungs: [1]}
+
+  # p = 1.0, 0.85, 0.7 and 0.6, for the method and for commitment at the first verdict. The oracle is the method
+  # with p = 1. On the same runs as the controls, which already have three of the eight.
+  judge:  # 160 runs, of which 100 are not in the groups above, up to 115 hours
+    arms: [oracle, TB-FPO, "TB-FPO, p = 0.7", "TB-FPO, p = 0.6", "immediate commitment, p = 1.0",
+           immediate commitment, "immediate commitment, p = 0.7", "immediate commitment, p = 0.6"]
+    tasks: *where
+
+# Each control changes one component. What its words do is said under `rule` in rounds.yaml.
+arms:
+  TB-FPO: {push: true, judge: true}
+  no push: {push: false, judge: true}
+  # "Bonus at a constant high weight, no tie band" is one control with two parts.
+  no gate: {push: true, judge: true, changes: {rule: {gate: false, weight: beta_max}}}
+  # So is this one: "weight held at beta_epsilon and the settle phase skipped".
+  floor only: {push: true, judge: true, changes: {rule: {weight: beta_epsilon, settle: false}}}
+  immediate commitment: {push: true, judge: true, changes: {rule: {commitment: immediate}}}
+  choose last: {push: true, judge: true, changes: {rule: {commitment: last}}}
+  # The grades stay right, as only verdicts are "drawn at random".
+  coin: {push: true, judge: true, changes: {p: 0.5}}
+  oracle: {push: true, judge: true, changes: {p: 1.0}}
+  ungraded: {push: true, judge: true, changes: {rule: {graded: false}}}
+  undirected: {push: true, judge: true, changes: {rule: {eta_max: 0.0}}}
+  no scout: {push: true, judge: true, changes: {rule: {scout: false}}}
+  random direction: {push: true, judge: true, changes: {rule: {direction: random}}}
+  constant radius, rho_max: {push: true, judge: true, changes: {rule: {radius: rho_max}}}
+  constant radius, rho_min: {push: true, judge: true, changes: {rule: {radius: rho_min}}}
+
+  # The sweep
+  TB-FPO, p = 0.7: {push: true, judge: true, changes: {p: 0.7}}
+  TB-FPO, p = 0.6: {push: true, judge: true, changes: {p: 0.6}}
+  immediate commitment, p = 1.0: {push: true, judge: true, changes: {p: 1.0, rule: {commitment: immediate}}}
+  immediate commitment, p = 0.7: {push: true, judge: true, changes: {p: 0.7, rule: {commitment: immediate}}}
+  immediate commitment, p = 0.6: {push: true, judge: true, changes: {p: 0.6, rule: {commitment: immediate}}}

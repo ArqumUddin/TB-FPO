@@ -73,6 +73,12 @@ utility:
   xarm_reach: null
   quadruped: null
 
+# Where the wanted behavior is: which of the drawn motions of references.py it is, counted from 0. Only the
+# log uses it, for the cosine between the direction of the past verdicts and the true one (Section 7.4).
+# The walk with the feet in turn, the block turned clockwise, and the way on the far side of the fragile
+# spot. To be set for the other two together with their utility.
+wanted: {walker: 0, push_t: 1, point_mass: 0, xarm_reach: null, quadruped: null}
+
 rule:
   K: 4  # labels, from the table
   M: 4  # answers per pairing, half in each order, from the table
@@ -104,3 +110,17 @@ rule:
   strength: 1.0
 
   means_rate: 0.2  # weight of the newest iteration in the running means of the challengers, about 5 iterations
+
+  # One switch per component, for the controls of Section 7.4. These values are the method itself, and only an
+  # arm of phase_6.yaml changes them. Where the proposal leaves room, rounds.py says what was chosen and why.
+  push: true  # false: every bonus is removed, the two tethers too
+  weight: scheduled  # beta while exploring. beta_epsilon or beta_max: held there in every round
+  settle: true  # false: the I_s iterations go on exploring
+  gate: true  # false: no tie band. The judge meets every label with a behavior of its own, whatever it earns
+  # The favorite's share. immediate: w_max from the first verdict on. last: equal shares until every label has
+  # converged, then one round of judging, and the run is over
+  commitment: gradual
+  graded: true  # false: the openness looks at confidence alone
+  radius: scheduled  # rho_min or rho_max: held there in every round
+  scout: true  # false: every challenger is directed
+  direction: fitted  # random: one random direction for the whole run, followed as far as the fitted one would be

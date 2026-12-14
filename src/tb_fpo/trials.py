@@ -1,7 +1,8 @@
-"""The runs of Phases 3 to 5: which ones there are, one of them from start to end, and what their reports share.
+"""The runs of Phases 3 to 6: which ones there are, one of them from start to end, and what their reports share.
 
-An arm is one way to run the method: with the push or without it, with a judge or without one. rounds.py
-does the training and writes down every round. All that a report says about a run is worked out from that.
+An arm is one way to run the method: with the push or without it, with a judge or without one, and with
+`changes` of its own laid over rounds.yaml, like those of a phase. rounds.py does the training and writes down
+every round. All that a report says about a run is worked out from that.
 """
 
 import argparse
@@ -36,23 +37,61 @@ class Phase(typing.NamedTuple):
     runs: Path  # every run has its own folder in here
 
 
-def read(path, runs=REPO / "runs"):
-    """Reads the config of a phase and lays its `changes` over rounds.yaml."""
-    config = yaml.safe_load(path.read_text())
-    files, changes = rounds.read(path.parent / config["rounds"]), config.get("changes", {})
+def _lay_over(files, changes, whose):
+    """The files with some `changes` laid over rounds.yaml."""
     rule = changes.get("rule", {})
     # A misspelled name would otherwise change nothing, and nobody would notice.
     unknown = [*(changes.keys() - files.config.keys()), *(rule.keys() - files.config["rule"].keys())]
     if unknown:
-        raise ValueError(f"{path} changes {', '.join(unknown)}, which {config['rounds']} does not have")
-    merged = {**files.config, **changes, "rule": {**files.config["rule"], **rule}}
-    return Phase(path.stem, config, files._replace(config=merged), Path(runs) / path.stem)
+        raise ValueError(f"{whose} changes {', '.join(unknown)}, which rounds.yaml does not have")
+    return files._replace(config={**files.config, **changes, "rule": {**files.config["rule"], **rule}})
 
 
-def jobs(config, task=None):
-    """Every run of a phase, with the arm's name in the place of the learner's."""
-    if task not in (None, *config["tasks"]):
+def read(path, runs=REPO / "runs"):
+    """Reads the config of a phase and lays its `changes` over rounds.yaml."""
+    config = yaml.safe_load(path.read_text())
+    files = _lay_over(rounds.read(path.parent / config["rounds"]), config.get("changes", {}), path)
+    phase = Phase(path.stem, config, files, Path(runs) / path.stem)
+    for name, arm in config.get("arms", {}).items():
+        wrong = arm.keys() - {"push", "judge", "changes"}
+        # Said in two places, one of the two would win without a word.
+        wrong |= {"push"} & arm.get("changes", {}).get("rule", {}).keys()
+        if wrong:
+            raise ValueError(f"{path}: the arm {name} cannot have {', '.join(wrong)} where it stands")
+        files_of(phase, name)
+    for name, group in config.get("groups", {}).items():
+        if unknown := [arm for arm in group["arms"] if arm not in config["arms"]]:
+            raise ValueError(f"{path}: the group {name} has {', '.join(unknown)}, which is none of the arms")
+    return phase
+
+
+def files_of(phase, name):
+    """The phase's files as one of its arms changes them."""
+    arm = phase.config["arms"][name]
+    files = _lay_over(phase.files, arm.get("changes", {}), f"the arm {name}")
+    return _lay_over(files, {"rule": {"push": arm["push"]}}, name)
+
+
+def _of_group(group, task):
+    cells = {name: cell for name, cell in group["tasks"].items() if task in (None, name)}
+    found = [job for name, cell in cells.items() for job in experiment.jobs({"seeds": range(cell["seeds"]), "tasks": {
+        name: {"rungs": cell.get("rungs", [None]), "learners": group["arms"]}}})]
+    return sorted(found, key=lambda job: job.seed)  # a part of a group then covers every cell already
+
+
+def jobs(config, task=None, group=None):
+    """Every run of a phase, with the arm's name in the place of the learner's.
+
+    A phase with `groups` has a grid for each. A run that stands in several of them is the same run.
+    """
+    groups = config.get("groups", {})
+    if group not in (None, *groups):
+        raise ValueError(f"unknown group {group}")
+    chosen = [groups[group]] if group else list(groups.values()) or [config]
+    if task is not None and not any(task in grid["tasks"] for grid in chosen):
         raise ValueError(f"unknown task {task}")
+    if groups:
+        return list(dict.fromkeys(job for grid in chosen for job in _of_group(grid, task)))
     grid = {name: {"rungs": rungs or [None], "learners": config["arms"]} for name, rungs in config["tasks"].items()
             if task in (None, name)}
     found = experiment.jobs({"seeds": config["seeds"], "tasks": grid})
@@ -78,27 +117,9 @@ class NoJudge(judge.Judge):
         raise judge.Unreadable
 
 
-class Unpushed:
-    """A trainer whose bonus weighs nothing (the control "no push" of Section 7.4).
-
-    The bonus is still worked out and everything else goes on as before. Two runs of which one has
-    this trainer therefore differ in the push alone. The round's log does not know about it and
-    shows the weight that the push would have had.
-    """
-
-    def __init__(self, trainer):
-        self.trainer = trainer
-
-    def __getattr__(self, name):
-        return getattr(self.trainer, name)
-
-    def iterate(self, state, shares, push):
-        return self.trainer.iterate(state, shares, push._replace(weight=jnp.zeros_like(push.weight)))
-
-
 def prepare(phase, job, folder):
-    """What rounds.prepare gives, without the parts that the job's arm does not have."""
-    arm, files, judged = phase.config["arms"][job.learner], phase.files, {}
+    """What rounds.prepare gives, as the job's arm has it."""
+    arm, files, judged = phase.config["arms"][job.learner], files_of(phase, job.learner), {}
     if not arm["judge"]:
         # A task for which nobody has said yet what the judge wants to see is refused. Here nobody is asked.
         wanted = {**files.config["utility"], job.task: []}
@@ -106,8 +127,6 @@ def prepare(phase, job, folder):
     run = rounds.prepare(files, job.task, job.rung, job.seed, folder, **judged)
     if not arm["judge"]:
         run.clip = lambda state, k, measured: judge.Clip(math.nan)  # measuring the hidden qualities takes time
-    if not arm["push"]:
-        run.trainer = Unpushed(run.trainer)
     return run
 
 
@@ -117,10 +136,11 @@ def prepare(phase, job, folder):
 def described(phase, job):
     """All that decides how a run goes, for its config.yaml. What belongs to other tasks is left out, as a
     change to it changes nothing here."""
-    files, arm, cell = phase.files, phase.config["arms"][job.learner], phase.files.plan["tasks"][job.task]
-    config = files.config
+    files, arm = files_of(phase, job.learner), phase.config["arms"][job.learner]
+    config, cell = files.config, files.plan["tasks"][job.task]
     try:
         numbers = dataclasses.asdict(rounds.settings(files, job.task, job.rung))
+        liked = rounds.preference(config, job.task) if arm["judge"] else None
     except ValueError as error:
         raise ValueError(f"{title(job, seed=False)} cannot be run: {error}") from error
     about = {"job": job._asdict(), "arm": arm, "settings": numbers,
@@ -131,7 +151,7 @@ def described(phase, job):
              "evaluation": files.plan["evaluation"]}
     if arm["judge"]:
         # How the hidden qualities are measured decides what the simulated judge says.
-        about.update(p=config["p"], utility=config["utility"][job.task], measurement={
+        about.update(p=config["p"], utility=liked, wanted=config["wanted"][job.task], measurement={
             name: files.census[name] for name in ("start_seed", "episodes", "friction", "payload", "reached", "stride",
                                                   "recovery")})
     return about
@@ -211,19 +231,20 @@ def _train(phase, job, folder, continued):
     # It was saved as plain numpy, which compiled code cannot index.
     known = jax.tree.map(jnp.asarray, (policy["params"], policy["normalizer"]))
     act_on = lambda env: fpopp.policy(*known, trained.trainer.config, env, label=policy["label"])
-    outcome.update(disturbed(phase, job, act_on),
-                   # Of the final policy. The log has it only for the rounds, before the closing stage.
-                   utility=trained.clip(types.SimpleNamespace(**policy), policy["label"], None).utility)
+    # Of the final policy. The log has it only for the rounds, before the closing stage.
+    last = trained.clip(types.SimpleNamespace(**policy), policy["label"], None)
+    # All that the census measures of a plain learner too, so that the two can stand side by side.
+    outcome.update(disturbed(phase, job, act_on), utility=last.utility, measured=last.measured)
     part = folder / "outcome.part"
     part.write_text(json.dumps(outcome, indent=1))
     os.replace(part, folder / "outcome.json")
 
 
-def run_missing(script, config_path, phase, task=None):
+def run_missing(script, config_path, phase, task=None, group=None):
     """Runs what is not finished, each in a process of its own so that its peak memory is its own.
     Returns the jobs that did not get to their end."""
     waiting, folders = [], started(phase)
-    for job in jobs(phase.config, task):
+    for job in jobs(phase.config, task, group):
         # For all of them before the first one is trained. What is wrong should not turn up hours later.
         about, folder = described(phase, job), folders.get(job)
         if folder:
@@ -247,7 +268,8 @@ def run_missing(script, config_path, phase, task=None):
 class Trial(typing.NamedTuple):
     job: experiment.Job
     folder: Path
-    settings: dict  # of rounds.Settings, as the run itself wrote them down. Empty if it did not get that far
+    settings: dict  # of rounds.Settings, as the run itself wrote them down. Empty if it did not get that far.
+    # Without `push`, which the arm says: what is left is the same for the two runs that Phase 4 compares
     log: list  # one entry per round that is over
     outcome: dict | None  # None while the run is not finished
     commits: list  # one per process that worked on it
@@ -273,7 +295,10 @@ def collect(phase):
     planned, folders = jobs(phase.config), started(phase)
     cells = list(dict.fromkeys(job[:2] for job in planned))
     folders = {job: folders.get(job) for job in sorted(planned, key=lambda job: cells.index(job[:2]))}
-    return [Trial(job, folder, _json(folder / "settings.json", {}), _log(folder), _json(folder / "outcome.json", None),
+
+    def numbers(folder):
+        return {name: value for name, value in _json(folder / "settings.json", {}).items() if name != "push"}
+    return [Trial(job, folder, numbers(folder), _log(folder), _json(folder / "outcome.json", None),
                   [_commit(path) for path in (folder / "run.json", *sorted(folder.glob("continued/*/run.json")))])
             for job, folder in folders.items() if folder]
 
@@ -371,12 +396,13 @@ def main(script, description, report):
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--job", help="train only this one, as JSON")
     parser.add_argument("--task", help="train only this task's runs")
+    parser.add_argument("--group", help="train only this group of runs, for a config that has groups")
     parser.add_argument("--no-train", action="store_true", help="only write the report, from the runs there are")
     args = parser.parse_args()
     phase = read(args.config)
     if args.job:
         return run(phase, experiment.Job(*json.loads(args.job)))
-    failed = [] if args.no_train else run_missing(script, args.config, phase, args.task)
+    failed = [] if args.no_train else run_missing(script, args.config, phase, args.task, args.group)
     (REPO / "reports" / f"{phase.name}.md").write_text(report(phase, collect(phase)))
     if failed:
         raise SystemExit("These runs did not get to their end: "
