@@ -48,7 +48,8 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - **`WARP_STAGED` in `scenes.py`, on the GPU only.** Warp otherwise records a step again for every place in memory that
   its data has lain in. On the arm a recording holds 1 GB, and FPO++ crashed at the 32nd with a third of the GPU still
   free. Staged, the data is copied to one fixed place and recorded once. A CPU records nothing, and Warp refuses the
-  mode there. The walker and Spot still use the old way: test that before the full plan goes on.
+  mode there. The walker and Spot still use the old way. On the walker the recordings' memory stayed at 32 MiB over
+  20 of them (2026-12-14). Spot has not been tested.
 - The contact buffer is shared by all robots, so it is sized for the largest batch, and random episodes run in batches.
 - The solver's warning about its cap is off. Playground caps it on purpose, and one benchmark printed 38 million lines.
 - `main.py` sets `XLA_PYTHON_CLIENT_PREALLOCATE=false`. JAX would take 75% of the GPU, and Warp needs memory of its own.

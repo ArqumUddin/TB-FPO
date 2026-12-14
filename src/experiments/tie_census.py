@@ -53,8 +53,8 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
         print(task, rung, learner, len(run_dirs), "measured", flush=True)
 
 
-def tables(config, plan, directory):
-    """The text of the report, from the policies that are measured."""
+def tables(config, plan, directory, findings=""):
+    """The text of the report, from the policies that are measured. `findings` is what somebody wrote by hand."""
     cells = {}
     for job, run_dir in sorted(policies(directory).items(), key=str):
         if job.seed < census.seeds(config, job.task, job.learner) and (run_dir / "measure.json").exists():
@@ -62,7 +62,7 @@ def tables(config, plan, directory):
             cells.setdefault((job.task, job.rung), []).append(row)
     few = ", ".join(f"only {n} for {learner} on {task}" for task, learners in config.get("fewer_seeds", {}).items()
                     for learner, n in learners.items())
-    lines = ["# The census of ties", "",
+    lines = ["# The census of ties", "", *([findings] if findings else []), "## The tables", "",
              f"Policies measured: {sum(map(len, cells.values()))} of {len(planned(config, plan))}. Each is scored on "
              f"{config['episodes']} episodes from the same start states.", "",
              *([f"A learner has {config['seeds']} seeds on a task and rung, but {few}, to save time. A rare behavior "
@@ -86,7 +86,7 @@ def train_missing(config_path, learner=None):
     experiment.run_missing(plan_path, planned(config, configs.read(plan_path), learner), REPO / "runs" / plan_path.stem)
 
 
-def report(config_path):
+def report(config_path, findings=""):
     """Measures the finished policies that are not measured yet, and returns the text of the report."""
     config, folder = configs.read(config_path), config_path.parent
     plan_path = folder / config["policies"]
@@ -96,4 +96,4 @@ def report(config_path):
     whole = json.loads((folder / config["whole_episode"]["scales"]).read_text())
     measure_missing(config, plan, directory, scales, settle,
                     {k: np.array(v) for k, v in whole.items() if k in config["whole_episode"]["delta"]})
-    return tables(config, plan, directory)
+    return tables(config, plan, directory, findings)

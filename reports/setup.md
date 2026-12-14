@@ -1,4 +1,4 @@
-# Phase 0: setup
+# Setup
 
 Device: NVIDIA GeForce RTX 5080. Run: `runs/phase_0/seed0-20261212-191104-g33la2hj`.
 

@@ -131,7 +131,8 @@ A humanoid comes later still, and needs a go-ahead of its own.
 ## What to check before the full plan goes on
 
 - **Recording memory.** The arm crashed on the GPU until its physics was recorded in another way. The walker and Spot
-  still use the old way, and the method scores behaviors far more often than plain training does. Test it first.
+  still use the old way, and the method scores behaviors far more often than plain training does. The walker was tested
+  on 2026-12-14 and is fine. Test Spot first.
 - **`controls` is too long in any case.** With a faster or a second GPU, start with the groups `method` (without Spot) and
   `controls`. Those two answer questions 3 and 4 above.
 - **Single runs.** A run of the method on Spot takes up to 11 hours. Anything above 12 needs to be asked for.

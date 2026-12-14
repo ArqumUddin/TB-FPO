@@ -10,7 +10,6 @@
     <material name="block" rgba=".42 .47 .56 1"/>
   </asset>
   <visual>
-    <!-- Low enough that light surfaces seen from straight above keep their color. -->
     <headlight diffuse=".25 .25 .25" ambient=".35 .35 .35" specular="0 0 0"/>
     <global offwidth="1280" offheight="960"/>
   </visual>

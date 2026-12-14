@@ -28,5 +28,5 @@
 - **Times are too long.** Most runs shared the GPU with other work, so the times are upper limits, above all those of
   FPO++. They were not measured again on a free GPU.
 - **The arm's physics is recorded in two ways.** FPO++ crashed on the arm until the recording was changed
-  (`src/tb_fpo/scenes.py`). PPO's runs on the arm were made before that. Only speed and memory should differ.
-- **A high score is not a good walk.** Some walkers with a top return limp. That is what Phase 2 measures.
+  (`src/tasks/scenes.py`). PPO's runs on the arm were made before that. Only speed and memory should differ.
+- **A high score is not a good walk.** Some walkers with a top return limp. That is what the census measures.

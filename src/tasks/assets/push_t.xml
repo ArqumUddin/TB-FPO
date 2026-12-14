@@ -1,8 +1,5 @@
 <mujoco model="push-t">
   <include file="common.xml"/>
-  <!-- The T and pusher of Diffusion Policy at the size ManiSkill uses: 30 pixels
-       there are 0.05 m here. The line x = 0 is the mirror axis. The block's frame
-       sits at its center of mass, with the bar at the top and the stem below. -->
   <option timestep="0.01" gravity="0 0 0" integrator="implicitfast"/>
   <default>
     <geom contype="0" conaffinity="0"/>
@@ -23,9 +20,6 @@
       <geom type="cylinder" size=".025 .02" mass="0" material="mover"/>
     </body>
     <body name="block" pos="0 0 .02">
-      <!-- The original block stops the moment it is no longer pushed. Drag does that
-           here. The turning drag is the sliding drag times the squared radius of
-           gyration, as for a pad dragged over its whole footprint. -->
       <inertial pos="0 0 0" mass=".1" diaginertia=".000533 .000533 .000533"/>
       <joint name="block_x" type="slide" axis="1 0 0" range="-.35 .35" limited="true" damping="5"/>
       <joint name="block_y" type="slide" axis="0 1 0" range="-.35 .35" limited="true" damping="5"/>

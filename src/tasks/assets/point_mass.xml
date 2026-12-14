@@ -1,9 +1,7 @@
 <mujoco model="two-route point mass">
   <include file="common.xml"/>
-  <!-- Lengths in metres. The line y = 0 is the mirror axis. -->
   <option timestep="0.01" gravity="0 0 0" integrator="implicitfast"/>
   <default>
-    <!-- Only what opts in collides: the mass and the pillar. -->
     <geom contype="0" conaffinity="0"/>
   </default>
   <worldbody>

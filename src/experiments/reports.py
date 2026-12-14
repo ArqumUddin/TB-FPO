@@ -114,14 +114,14 @@ def of_study(study):
 def write(config_path, folder=REPO / "reports"):
     """Writes the report of a config from the runs there are, and returns its path."""
     config, path = configs.read(config_path), folder / f"{config_path.stem}.md"
+    by_hand = path.with_name(f"{path.stem}_findings.md")
+    findings = by_hand.read_text() if by_hand.exists() else ""
     if "arms" in config:
         study = trials.read(config_path)
         text = of_study(study)(study, trials.collect(study))
     elif "policies" in config:
-        text = tie_census.report(config_path)
+        text = tie_census.report(config_path, findings)
     else:
-        findings = path.with_name(f"{path.stem}_findings.md")
-        text = experiment.report(config, experiment.finished(REPO / "runs" / config_path.stem),
-                                 findings.read_text() if findings.exists() else "")
+        text = experiment.report(config, experiment.finished(REPO / "runs" / config_path.stem), findings)
     path.write_text(text)
     return path

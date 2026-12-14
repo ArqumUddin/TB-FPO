@@ -1,9 +1,5 @@
 <mujoco model="xarm7 reaching behind posts">
   <include file="common.xml"/>
-  <!-- The arm itself comes from MuJoCo Menagerie and is added in scenes.py. The
-       table top is at z = 0 and the arm's base at the origin, so the plane y = 0
-       is the mirror axis. A motion planner found clear paths past the posts on the
-       left, on the right and over the top, of nearly equal length. -->
   <option timestep="0.005" integrator="implicitfast" iterations="10" ls_iterations="10"/>
   <worldbody>
     <light pos="0 0 3" dir=".2 .2 -1" directional="true" castshadow="false" diffuse=".4 .4 .4" specular="0 0 0"/>
