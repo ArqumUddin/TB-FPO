@@ -1,0 +1,3 @@
+based_on: short_labels.yaml
+rounds: short_rounds_proposal_critic.yaml
+leave_out: [tasks.walker]
