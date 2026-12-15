@@ -183,7 +183,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   `push_sweep.yaml` does, so that a choice written in later leaves its finished runs as they are.
 - The point mass tuning chose `rho_max` 3.33 with the critic told the route (`short_rounds.yaml`), and kept the present
   values with the proposal's critic (`short_rounds_proposal_critic.yaml`). Once the critic told the route was
-  approved, the steps after it use `short_rounds.yaml`. The push runs with the proposal's critic were stopped after 4
+  approved, the steps after it use `short_rounds.yaml`. The push runs with the proposal's critic were stopped after 5
   of 12, and stay as a record.
 
 **The judge that looks (`judge_check.yaml`), prepared and never asked**
