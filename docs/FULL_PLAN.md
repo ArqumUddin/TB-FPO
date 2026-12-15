@@ -32,8 +32,8 @@ upper limits, as a run may stop early. The shortest possible run of the method t
 | `push_sweep`, `push` | Setting the push, then the push on and off | 66 + 30 | 26 + 26 | Code ready |
 | `method` | The whole method, first check | 12 | 20 | Code ready |
 | `controls` | The whole method everywhere, all controls | 750 | 1,364 | Code ready, but for the controls named below |
-| The real judge, prepared | Preparing the real judge | 0 | 0 | Code ready, estimate not written. Needs a go-ahead |
-| The real judge, used | Judge check and final runs with it | open | open | Not built. Needs a budget |
+| The real judge, prepared | Preparing the real judge | 0 | 0 | Code ready |
+| The real judge, used | Judge check and final runs with it | open | open | Benchmark built, approved 2026-12-15, not run. Final runs not built |
 | Fine-tuning | A policy that learned from examples | open | open | Not built. Needs a go-ahead |
 
 Most runs of the plain learners already shared the GPU with another one, and these are their times. So the waiting time
@@ -114,7 +114,10 @@ so it needs Arqum's word. The controls for fine-tuning belong to that step.
 - **Preparing** the real judge, a model that looks at pictures: picture strips, questions, the check of the judge,
   and an estimate of calls and images (`python main.py judge-estimate --out <file>`). Nothing is sent. Needs Arqum's
   go-ahead.
-- **Using** it: a check of that judge, then the final runs again with it. It costs money, so it needs an approved budget.
+- **Using** it: a check of that judge, then the final runs again with it. On 2026-12-15 Arqum approved Claude agents
+  as judges, a new session for every question, and local open models under Ollama beside them. The benchmark of those
+  judges is built (`python main.py judge-pairs`, then `python main.py judge-bench`) and not run yet. A paid API still
+  needs an approved budget.
 - **Fine-tuning** a policy that was trained on examples with both behaviors, on Push-T and then on the arm.
 
 A humanoid comes later still, and needs a go-ahead of its own.
@@ -168,8 +171,9 @@ are the point mass and the walker with the simple reward.
 | Controls | 30: the method, no push, and a judge that guesses, with 5 seeds each per task | 20 | `short_controls.yaml` |
 
 **What is different.** FPO++ trains on the walker for half as long, as it was within 1 to 2% of its final return by
-then. The settings files only list differences from the full plan, so the method, its rules, the thresholds and the
-rewards are the same. `python main.py census --config configs/short_census.yaml` comes first, and its report still goes to
+then. The settings files only list differences from the full plan, so the rules, the thresholds and the rewards are
+the same. One number differs: the push sweep chose `rho_max = 3.33` for the critic that is told the route so far,
+where the full plan has 6.67. `python main.py census --config configs/short_census.yaml` comes first, and its report still goes to
 Arqum before anything else starts. Then `python main.py run --config configs/<config>` for the others, in the order of the
 table.
 
