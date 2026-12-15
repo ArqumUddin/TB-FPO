@@ -179,7 +179,8 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   unacceptable 23. In `push_sweep`: point mass 7, walker 19.
 - Short plan: the walker trains half as long, as its runs were within 1 to 2% of their final return by then, and epsilon
   is 3%. Chosen on 2026-12-14, after those runs had been seen. Five seeds tell 5 of 5 from 0 of 5 and hardly more. What
-  its sweep chooses goes into `short_rounds.yaml`.
+  its sweep chooses goes into `short_rounds.yaml`. `labels.yaml` writes out the push settings it ran with, as
+  `push_sweep.yaml` does, so that a choice written in later leaves its finished runs as they are.
 
 **The judge that looks (`judge_check.yaml`), prepared and never asked**
 

@@ -194,6 +194,8 @@ def choose(study, results, kind):
         for arm in arms:
             if family(study, arm) == kind:
                 answers.setdefault(arm, {})[cell] = passes(results[cell, arm], without, limits)
+    if not answers:
+        return Choice(None, "Not swept in this study.")
     cells = [cell for cell in planned(study) if any(cell in by_cell for by_cell in answers.values())]
     everywhere = {arm: list(by_cell.values()) for arm, by_cell in answers.items() if by_cell.keys() == set(cells)}
     passed = [arm for arm, said in everywhere.items() if all(said)]
@@ -214,7 +216,8 @@ def choose(study, results, kind):
         return Choice(None, "**No setting passes.** None is taken, and the present values stay what they are, "
                             f"which is guesses. The limits are not moved to let one pass.{aside}")
     numbers = ", ".join(f"{name}: {value:g}" for name, value in _numbers(study, best).items())
-    put = f"configs/rounds.yaml gets {numbers}." if numbers else "The present values stay in configs/rounds.yaml."
+    where = f"configs/{study.config['rounds']}"
+    put = f"{where} gets {numbers}." if numbers else f"The present values stay in {where}."
     others = ", ".join(f"`{arm}`" for arm in passed if arm != best)
     beaten = f" Also passed: {others}." if others else " No other setting passed."
     return Choice(best, f"**`{best}` is taken.** {put}{beaten}{aside}")

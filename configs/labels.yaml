@@ -13,8 +13,13 @@ arms:
   labels: {push: false, judge: false}
 
 changes:
+  rho_max: 6.67
+  e_max: 10.0
+  I_e: 0.05
+  I_s: 0.05
   simulation_budget: 1.1
   I_final: 0
   rule:
+    noise_max: 3.0
     w_max: 0.25
     n_reset: 1000
