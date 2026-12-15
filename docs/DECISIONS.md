@@ -191,9 +191,10 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   approved, the steps after it use `short_rounds.yaml`. The push runs with the proposal's critic were stopped after 5
   of 12, and stay as a record.
 
-**The judge that looks (`judge_check.yaml`), prepared and never asked**
+**The judge that looks (`judge_check.yaml`)**
 
-- Every question is a paid call. The function that sends one has to be handed in, and that waits for an approved budget.
+- Every question is a paid call or GPU time. A model is asked only by `judge-bench`, which says how many calls it may
+  make before the first one, and stops if that is more than the judge's `cap`.
 - A gait is shown for two strides, as a limp cannot be told from one step. The right legs are tinted, or nobody could
   see which leg does what. The camera keeps its height, so that the height of a robot can be seen.
 - The judge is told what has to be done and never how. That the red item is fragile is said, as the picture cannot show
@@ -201,6 +202,29 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - In its `strips`, `every` is in control steps, and `first` is where the window starts. A value `{guess: n}` is not
   known yet.
 - A reply has to be an answer as a whole. Looking for one inside it would also find the one in "not the first".
+
+**The judges side by side (`judge-bench`)**
+
+- On 2026-12-15 the owner approved Claude agents as judges, with a new session for every question, and a benchmark of
+  local models.
+- Claude is asked through the `claude` CLI on the owner's login, as there is no API key and none is to be made.
+  `--bare` would shut out the most, but it takes only an API key.
+- Every Claude question runs in a new empty folder, with a small environment, `--safe-mode`, `--setting-sources
+  project`, no tools, no MCP servers, no slash commands and no saved session. A session that starts with tools, MCP
+  servers, skills, commands or plugins that are not built in is refused. One check showed what is left: a line of the
+  CLI's own before our system prompt, the folder, the date, and a reminder that holds the account's e-mail address.
+- Local models run in Ollama, through its own `/api/chat` and not `/v1`, as only that takes `seed` and `num_ctx` and
+  gives token counts. Temperature 0, the seed, the context size and `think` come from the config and go with every
+  question. Ollama is never started or stopped from here.
+- Every question keeps the model that answered, the CLI or server version, the Ollama digest, seconds, tokens, and the
+  cost where it is known.
+- Pairs come from a pool of `clips` policies, measured and drawn as the method does it. A walker clip takes about 3
+  minutes on the CPU, so the pool is bounded, and the pairs are taken among its clips. Only labels within
+  `return_band` tolerances of the best in their run are taken, as only those meet the judge. Pairs whose utilities
+  are closer than `min_gap` are left out, as no answer about them is right or wrong. Both values are guesses.
+- The point mass has no candidates 4 δ or more apart, so that range stays empty, and the report says so.
+- A sample of `repeats` questions is asked a second time. If the answers repeat, M answers in one order are not M
+  independent ones, as A2 assumes.
 
 ## Other people's code
 

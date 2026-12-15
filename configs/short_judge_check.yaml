@@ -1,0 +1,12 @@
+based_on: judge_check.yaml
+leave_out: [final_runs.tasks]
+check:
+  tasks: [point_mass, walker]
+  pairs_per_bin: 20
+pairs:
+  rounds: short_rounds.yaml
+  studies: [short_method, short_controls, short_push, short_labels]
+final_runs:
+  tasks:
+    point_mass: {seeds: {guess: 5}}
+    walker: {rungs: [1], seeds: {guess: 5}}

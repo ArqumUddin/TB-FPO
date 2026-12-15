@@ -225,6 +225,9 @@ __marimo__/
 # Training outputs. Reports are committed, raw runs are not.
 runs/
 
+# What the judges were shown and what they answered.
+judge_bench/
+
 # MuJoCo writes its warnings here, in whatever directory it runs from.
 MUJOCO_LOG.TXT
 

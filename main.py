@@ -68,6 +68,20 @@ def judge_estimate(args):
     print(args.out)
 
 
+def judge_pairs(args):
+    from src.experiments import configs
+    from src.vlm import pairs
+    for task in [args.task] if args.task else configs.read(args.config)["check"]["tasks"]:
+        made = pairs.build(args.config, task, args.out / args.config.stem / "pairs" / task, REPO / "runs")
+        found = ", ".join(f"{r['found']} of {r['wanted']} from {r['from']:g}" for r in made["ranges"])
+        print(f"{task}: {len(made['pairs'])} pairs of {len(made['clips'])} clips, by distance {found}")
+
+
+def judge_bench(args):
+    from src.vlm import bench
+    print(bench.run(args.config, args.out, args.judge, args.task, args.most))
+
+
 def check_learner(args):
     from src.experiments import fpo_tasks
     if args.task:
@@ -113,6 +127,18 @@ def parse(arguments=None):
     option = command(judge_estimate, "Write how many calls a VLM judge would need. Nothing is sent.")
     config(option, "judge_check.yaml")
     option("--out", type=Path, required=True)
+    option = command(judge_pairs, "Choose the pairs of the judge check from finished runs, measure and draw them, and "
+                                   "keep them. Every judge is then asked about the same pairs.")
+    config(option)
+    option("--task", help="only this task")
+    option("--out", type=Path, default=REPO / "judge_bench")
+    option = command(judge_bench, "Ask a judge about the kept pairs in both orders, going on where it stopped, and "
+                                  "write the report of all judges.")
+    config(option)
+    option("--judge", help="the judge to ask, by its name in the config. Without it, only the report is written")
+    option("--task", help="only this task")
+    option("--most", type=int, help="ask at most this many questions now")
+    option("--out", type=Path, default=REPO / "judge_bench")
     option = command(check_learner, "Train the learner of a config on the ten tasks of FPO's Table 1.")
     config(option)
     option("--task", help="only this one, in this process")

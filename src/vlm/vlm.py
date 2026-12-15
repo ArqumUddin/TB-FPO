@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import time
+import typing
 from pathlib import Path
 
 from PIL import Image
@@ -18,8 +20,14 @@ class CapReached(RuntimeError):
     """The number of questions that were allowed has been used up."""
 
 
+class Reply(typing.NamedTuple):
+    """What a model said, and what is known about the call: model, version, tokens, cost and the like."""
+    text: str
+    about: dict
+
+
 class VLMJudge(Judge):
-    """`send(text, images)` puts one question to the model and returns its reply as text."""
+    """`send(text, images)` puts one question to the model and returns its `Reply`."""
 
     def __init__(self, task, cap, archive, send=None, tries=1):
         if send is None:
@@ -74,11 +82,14 @@ class VLMJudge(Judge):
         entry = {"kind": kind, "prompt": prompt, "strips": [self._keep(clip.strip) for clip in clips],
                  "utility": [float(clip.utility) for clip in clips]}
         path.write_text(json.dumps(entry, indent=1))
+        began = time.perf_counter()
         try:
-            entry["reply"] = self.send(prompt, [clip.strip for clip in clips])
+            entry["reply"], entry["about"] = self.send(prompt, [clip.strip for clip in clips])
+            entry["seconds"] = time.perf_counter() - began
             entry["answer"], entry["reason"] = read(entry["reply"])
             return entry["answer"]
         except Exception as error:
+            entry.setdefault("seconds", time.perf_counter() - began)
             entry["error"] = f"{type(error).__name__}: {error}"
             raise
         finally:

@@ -66,6 +66,39 @@ check:
   tasks: [walker, quadruped, push_t, xarm_reach]
   distance_edges: [0, 1, 2, 4]
   pairs_per_bin: {guess: 40}
+  repeats: 16
+
+pairs:
+  rounds: rounds.yaml
+  studies: [method, controls, push, labels]
+  return_band: 1.0
+  min_gap: 0.05
+  clips: 64
+  seed: 0
+
+system: You are a careful judge of clips of robots.
+
+x-ollama: &ollama
+  backend: ollama
+  url: http://127.0.0.1:11434
+  think: false
+  options: {temperature: 0, seed: 0, num_ctx: 8192}
+  timeout: 600
+  cap: 1000
+x-claude: &claude
+  backend: claude
+  cli: claude
+  effort: medium
+  timeout: 600
+  cap: 1000
+judges:
+  simulated: {backend: simulated, p: 0.85, seed: 0}
+  coin: {backend: simulated, p: 0.5, seed: 0}
+  qwen3-vl-8b: {<<: *ollama, model: "qwen3-vl:8b-instruct"}
+  gemma4-12b: {<<: *ollama, model: "gemma4:12b"}
+  claude-opus-5-5: {<<: *claude, model: claude-opus-5-5}
+  claude-sonnet-5-5: {<<: *claude, model: claude-sonnet-5-5}
+  claude-haiku-5-5: {<<: *claude, model: claude-haiku-5-5}
 
 final_runs:
   tasks:
