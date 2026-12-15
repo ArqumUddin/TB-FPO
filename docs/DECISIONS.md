@@ -18,7 +18,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 
 ## Where the code goes beyond the proposal
 
-- **The critic is told which way an episode has taken (`inform_critic`). This waits for Arqum's approval.** The
+- **The critic is told which way an episode has taken (`inform_critic`). Arqum approved it on 2026-12-15.** The
   proposal's critic is V(s, k). Point mass, Push-T and arm are charged once, on the last step, and by then the state
   does not show the way any more. Such a critic cannot foresee the charge, and the choice that caused it is never held
   to account. On a toy task the labels hardly separated without it (3 of 3 seeds) and did with it (3 of 3). The policy
@@ -182,8 +182,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   its sweep chooses goes into `short_rounds.yaml`. `labels.yaml` writes out the push settings it ran with, as
   `push_sweep.yaml` does, so that a choice written in later leaves its finished runs as they are.
 - The point mass tuning chose `rho_max` 3.33 with the critic told the route (`short_rounds.yaml`), and kept the present
-  values with the proposal's critic (`short_rounds_proposal_critic.yaml`). Until the critic is decided, the steps
-  after it run both ways.
+  values with the proposal's critic (`short_rounds_proposal_critic.yaml`). Once the critic told the route was
+  approved, the steps after it use `short_rounds.yaml`. The push runs with the proposal's critic were stopped after 4
+  of 12, and stay as a record.
 
 **The judge that looks (`judge_check.yaml`), prepared and never asked**
 

@@ -123,7 +123,6 @@ A humanoid comes later still, and needs a go-ahead of its own.
 
 | Question | Needed before | Recommendation |
 |---|---|---|
-| May the critic be told which route an episode has taken so far, on the point mass, Push-T and the arm? This goes beyond the proposal (`inform_critic` in `configs/rounds.yaml`) | `labels`, in both plans | Yes. Without it, labels hardly separated on a toy task |
 | Are the limits of the rule that sets the push right? | `push_sweep`, in both plans | Keep them as they are |
 | What is the wanted behavior on the arm and on Spot? | `controls`, full plan only | Decide after the census |
 | May each label have an output of its own in the critic? On toys the favorite was dragged along without it | Only if `push` shows dragging | Wait for `push` |
