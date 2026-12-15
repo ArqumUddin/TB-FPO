@@ -1,4 +1,6 @@
-"""Every task by name, and the two robots on the three rungs of the reward ladder. docs/TASKS.md lists every term."""
+"""Every task by name, and the two robots on the three rungs of the reward ladder. src/rewards.py has every reward."""
+
+import functools
 
 import jax.numpy as jnp
 from mujoco_playground import dm_control_suite, locomotion
@@ -6,21 +8,17 @@ from mujoco_playground._src import mjx_env
 from mujoco_playground._src.dm_control_suite import walker
 from mujoco_playground._src.locomotion.spot import joystick
 
+from src import rewards
 from src.tasks import envs, scenes
 
-WALKER_SPEED = walker.WALK_SPEED
-WALKER_PENALTY = 0.05
-
 SPOT_COMMAND = (1.0, 0.0, 0.0)
-_SPOT_TASK = ("tracking_lin_vel", "tracking_ang_vel")
-_SPOT_GENERIC = ("torques", "action_rate", "energy")
 
 
 class Walker(walker.PlanarWalker):
     def __init__(self, rung, config_overrides):
-        super().__init__(move_speed=WALKER_SPEED, config_overrides=config_overrides,
+        super().__init__(move_speed=rewards.WALKER_SPEED, config_overrides=config_overrides,
                          config=dm_control_suite.get_default_config("WalkerWalk"))
-        self._get_reward = {1: self._task, 2: self._light, 3: self._get_move_reward}[rung]
+        self._get_reward = {1: self._task, 2: self._light, 3: functools.partial(rewards.walker_shaped, self)}[rung]
 
     def reset(self, rng):
         state = super().reset(rng)
@@ -31,20 +29,20 @@ class Walker(walker.PlanarWalker):
         return state.replace(info={**state.info, "last_act": action})
 
     def _task(self, data, action, info, metrics):
-        speed = data.sensordata[self.mj_model.sensor("torso_subtreelinvel").adr[0]]
-        return (5 * jnp.clip(speed / WALKER_SPEED, 0, 1) + 1) / 6
+        return rewards.walker_task(self._speed(data))
 
     def _light(self, data, action, info, metrics):
-        effort = jnp.mean(action**2)
-        change = jnp.mean(((action - info["last_act"]) / 2) ** 2)
-        return self._task(data, action, info, metrics) - WALKER_PENALTY * (effort + change)
+        return rewards.walker_light(self._speed(data), action, info["last_act"])
+
+    def _speed(self, data):
+        return data.sensordata[self.mj_model.sensor("torso_subtreelinvel").adr[0]]
 
 
 class Spot(joystick.Joystick):
     def __init__(self, rung, config_overrides, vary_command=False):
         self._vary_command = vary_command
         config = locomotion.get_default_config("SpotFlatTerrainJoystick")
-        used = {1: _SPOT_TASK, 2: _SPOT_TASK + _SPOT_GENERIC, 3: tuple(config.reward_config.scales)}[rung]
+        used = rewards.spot_terms(rung, config.reward_config.scales)
         for term in config.reward_config.scales:
             if term not in used:
                 config.reward_config.scales[term] = 0.0

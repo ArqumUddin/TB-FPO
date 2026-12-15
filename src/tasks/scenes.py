@@ -10,11 +10,10 @@ from mujoco import mjx
 from mujoco.mjx.warp.types import GraphMode
 from mujoco_playground._src import mjx_env
 
+from src import rewards
+
 ASSETS = Path(__file__).parent / "assets"
 
-POINT_MASS_GOAL = (0.6, 0.0)
-PUSH_T_GOAL = (0.0, 0.12, 0.0)
-PUSH_T_SUCCESS = 0.90
 ARM_START = (0.0, -0.5, 0.0, 0.1, 0.0, 0.6, 0.0)
 ARM_TARGET = (0.54, 0.0, 0.12)
 POST_X, POST_HEIGHT = 0.36, 0.35
@@ -76,8 +75,7 @@ class PointMass(Scene):
 
     def step(self, state, action):
         data = mjx_env.step(self._mjx_model, state.data, action, self.n_substeps)
-        distance = jnp.linalg.norm(data.qpos - jnp.array(POINT_MASS_GOAL))
-        return self._next(state, data, 1 - jnp.clip(distance / 1.2, 0, 1))
+        return self._next(state, data, rewards.point_mass(data.qpos))
 
     def _obs(self, data):
         return jnp.concatenate([data.qpos, data.qvel])
@@ -99,8 +97,6 @@ def _tee_points():
 
 
 class PushT(Scene):
-    """Push-T with the reward of ManiSkill's PushT-v1 (Apache-2.0, commit bbf04bd)."""
-
     def __init__(self, impl):
         super().__init__(mujoco.MjModel.from_xml_path(str(ASSETS / "push_t.xml")),
                          _config(impl, ctrl_dt=0.1, sim_dt=0.01, contacts=8, njmax=32))
@@ -115,27 +111,19 @@ class PushT(Scene):
     def step(self, state, action):
         target = state.data.qpos[:2] + 0.05 * action
         data = mjx_env.step(self._mjx_model, state.data, target, self.n_substeps)
-        success = (self.coverage(data) >= PUSH_T_SUCCESS).astype(float)
-        return self._next(state, data, self.reward(data), success=success)
+        coverage = self.coverage(data)
+        success = (coverage >= rewards.PUSH_T_SUCCESS).astype(float)
+        return self._next(state, data, rewards.push_t(data.qpos, coverage), success=success)
 
     def coverage(self, data):
         """The share of the outline that the block covers."""
-        x, y, angle = data.qpos[2:5] - jnp.array(PUSH_T_GOAL)
+        x, y, angle = data.qpos[2:5] - jnp.array(rewards.PUSH_T_GOAL)
         c, s = jnp.cos(angle), jnp.sin(angle)
         points = self._points @ jnp.array([[c, s], [-s, c]]) + jnp.array([x, y])
         px, py = jnp.abs(points[:, 0]), points[:, 1]
         bar = (px <= 0.1) & (py >= _JOIN) & (py <= _JOIN + 0.05)
         stem = (px <= 0.025) & (py >= _JOIN - 0.15) & (py <= _JOIN)
         return jnp.mean(bar | stem)
-
-    def reward(self, data):
-        pusher, block = data.qpos[:2], data.qpos[2:4]
-        goal = jnp.array(PUSH_T_GOAL)
-        turned = ((jnp.cos(data.qpos[4] - goal[2]) + 1) / 2) ** 2 / 2
-        placed = (1 - jnp.tanh(5 * jnp.linalg.norm(block - goal[:2]))) ** 2 / 2
-        close = jnp.sqrt(1 - jnp.tanh(5 * jnp.linalg.norm(block - pusher))) / 20
-        success = self.coverage(data) >= PUSH_T_SUCCESS
-        return jnp.where(success, 3.0, turned + placed + close) / 3
 
     def _obs(self, data):
         angle = data.qpos[4]
@@ -177,8 +165,7 @@ class XArmReach(Scene):
         target = jnp.clip(state.data.ctrl + 0.1 * action, low, high)
         data = mjx_env.step(self._mjx_model, state.data, target, self.n_substeps)
         collision = (data.sensordata[self._hits] > 0).any().astype(float)
-        reach = 1 - jnp.tanh(5 * jnp.linalg.norm(self._to_target(data)))
-        return self._next(state, data, reach - 0.5 * collision, collision=collision)
+        return self._next(state, data, rewards.xarm_reach(self._to_target(data), collision), collision=collision)
 
     def _to_target(self, data):
         return data.mocap_pos[0] - data.site_xpos[self._hand]

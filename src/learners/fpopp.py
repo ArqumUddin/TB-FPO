@@ -12,6 +12,7 @@ from brax.training.acme import running_statistics, specs
 from brax.training.agents.ppo.losses import compute_gae
 from mujoco_playground import wrapper
 
+from src import rewards
 from src.behavior import evaluation
 from src.learners import flow, fpo, gaussian
 
@@ -358,11 +359,10 @@ class Trainer:
     def _targets(self, params, normalizer, batch, values, after):
         """What the critic is fitted to, and the advantages, normalized."""
         config = self.config
-        reward, truncation, termination = (batch[k] for k in ("reward", "truncation", "termination"))
-        reward = reward * config.reward_scaling
-        if self.bonus is not None:
-            extra = batch["bonus"] * config.reward_scaling
-            reward = jnp.where(truncation > 0, values, reward) + extra
+        truncation, termination = batch["truncation"], batch["termination"]
+        bonus = None if self.bonus is None else batch["bonus"]
+        reward = rewards.trained_on(batch["reward"], config.reward_scaling, bonus, truncation, values)
+        if bonus is not None:
             truncation, termination = jnp.zeros_like(truncation), termination + truncation
         targets, advantage = compute_gae(truncation.T, termination.T, reward.T, values.T,
                                          self._value(params, normalizer, *after), config.gae_lambda, config.discount)

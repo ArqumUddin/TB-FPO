@@ -8,6 +8,8 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - Training and deciding are separate. The trainer (`src/learners/fpopp.py`) only sees a label and a bonus. What decides
   (`gate`, `judge`, `schedule`, `direction`) is plain numpy on measured numbers. Only `src/method/rounds.py` has both.
 - The push is paid by the trainer, outside of the task. No reward or coefficient changes, and no reported return has it.
+- Every reward is in `src/rewards.py`. Those of the playground are named there, not copied. What feeds a formula stays
+  with its owner, as do P (`spacing.charge`, which `slope` must match) and Push-T's coverage, which also tells success.
 - Without labels the trainer gives exactly what it gave before there were any, so the plain learners stay comparable.
 - A config with arms is a study. An arm is the method with a few changes, and a control changes one component only.
 - A number that affects a result stands in `configs/`. What has units is a multiple of delta, of epsilon or of the plain

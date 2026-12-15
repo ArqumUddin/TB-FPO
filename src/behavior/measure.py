@@ -6,8 +6,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from src import rewards
 from src.behavior import evaluation, features, quality
-from src.tasks import scenes
 
 ROBOTS = ("walker", "quadruped")
 
@@ -30,10 +30,10 @@ def power(data):
 def _solved(name, env, reached):
     """Whether the state an episode ends in counts as having done the task."""
     if name == "push_t":
-        return lambda d: env.coverage(d) >= scenes.PUSH_T_SUCCESS
+        return lambda d: env.coverage(d) >= rewards.PUSH_T_SUCCESS
     if name == "xarm_reach":
         return lambda d: jnp.linalg.norm(env._to_target(d)) <= reached
-    return lambda d: jnp.linalg.norm(d.qpos - jnp.array(scenes.POINT_MASS_GOAL)) <= reached
+    return lambda d: jnp.linalg.norm(d.qpos - jnp.array(rewards.POINT_MASS_GOAL)) <= reached
 
 
 def feet(name, env, g):

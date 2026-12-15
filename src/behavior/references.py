@@ -3,6 +3,7 @@
 import jax.numpy as jnp
 import numpy as np
 
+from src import rewards
 from src.behavior import features
 from src.tasks import scenes
 
@@ -57,7 +58,7 @@ def _around(start, end, *sideways):
 
 
 def _point_mass():
-    return _around((-0.6, 0.0), scenes.POINT_MASS_GOAL, (0.0, 0.3), (0.0, -0.3))
+    return _around((-0.6, 0.0), rewards.POINT_MASS_GOAL, (0.0, 0.3), (0.0, -0.3))
 
 
 def _arm():

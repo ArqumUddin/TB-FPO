@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import optax
 
+from src import rewards
 from src.behavior import features
 from src.learners import flow
 
@@ -84,10 +85,9 @@ class SMERL:
         _, indicator = jax.lax.scan(back, unknown, (row["over"], jnp.where(row["whole"], passed, jnp.nan)),
                                     reverse=True)
         indicator = jnp.where(jnp.isnan(indicator), solved[label], indicator)
-        recognized = self._log_q(params, normalizer, row["next_obs"], label) + jnp.log(K)
-        pay = memory.on * self.alpha * indicator * jnp.where(jnp.isfinite(recognized), recognized, 0.0)
-        return memory._replace(solved=solved), {**data, "reward": data["reward"] + pay,
-                                                "generated": {"next_obs": row["next_obs"]}}
+        log_q = self._log_q(params, normalizer, row["next_obs"], label)
+        reward = rewards.smerl(data["reward"], memory.on, self.alpha, indicator, log_q, K)
+        return memory._replace(solved=solved), {**data, "reward": reward, "generated": {"next_obs": row["next_obs"]}}
 
     def learn(self, params, normalizer, batch, after, advantage):
         """One step of the discriminator for every step of the policy, on the same states. The advantage stays."""

@@ -4,6 +4,8 @@ Every task the project trains on. Rewards and coefficients were fixed before any
 training run and are never adjusted. Features are what the method uses to describe
 how a task was done (Section 4.2 of the proposal). They are not shown to the learner.
 
+Every reward formula is in `src/rewards.py`.
+
 `python main.py render-tasks` draws the pictures below.
 
 ## Walker

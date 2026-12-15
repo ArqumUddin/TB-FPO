@@ -5,6 +5,7 @@ import typing
 import jax
 import jax.numpy as jnp
 
+from src import rewards
 from src.behavior import features
 
 
@@ -110,7 +111,7 @@ class Bonus:
         ready = ready & _known(z)
         z = jnp.where(ready[:, None], z, 0.0)
         memory = Memory(stream, memory.total.at[label].add(z), memory.count.at[label].add(ready))
-        return memory, -jnp.where(ready, push.weight[label] * charge(z, label, push), 0.0) / self.stream.count
+        return memory, rewards.kernel_bonus(push.weight[label], charge(z, label, push), ready, self.stream.count)
 
     def known(self, memory):
         if not self.inform_critic:
@@ -142,11 +143,10 @@ class LinearBonus(Bonus):
         means = jnp.where(seen[:, None], push.means, 0.0)
         added, charged, steps = self.stream.momentary(memory.stream, state.info["g"], means[label] * self.scale)
         P = charge(means, everyone, push)[label] + (slope(means, everyone, push)[label] * added / self.scale).sum(-1)
-        due = memory.due - jnp.where(charged & seen[label] & jnp.isfinite(P), push.weight[label] * P, 0.0) / steps
-        allowance = push.weight[label] * (self.labels - 1)
-        paid = jnp.clip(due, jnp.minimum(-allowance, memory.paid), 0.0)
+        due, paid, pay = rewards.linear_bonus(memory.due, memory.paid, P, charged & seen[label] & jnp.isfinite(P),
+                                              push.weight[label], steps, self.labels)
         going = state.done == 0
-        return LinearMemory(*tally, due * going, paid * going), paid - memory.paid
+        return LinearMemory(*tally, due * going, paid * going), pay
 
 
 def refresh(state, push, rate):
