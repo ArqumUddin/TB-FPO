@@ -174,6 +174,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - `push`: twenty rounds, about ten to learn the task and ten to see whether behaviors are still held.
 - `controls`: one real task, as 13 controls everywhere would take nine months. The walker on rung 1 is the proposal's
   own example. If the census finds no tie on it, they have to move. Ten seeds tell a rate of 90% from 20%, not from 70%.
+- `checks` in `controls.yaml` names the tasks that only check the code, and its report calls them no result. In the
+  full plan that is the point mass. The short plan has only the point mass and the walker, so there the point mass is
+  half of the result, and `short_controls.yaml` has no check.
 - `nothing acceptable` asks for three times the way to the wanted motion, which no policy can reach.
 - Hours at most of the groups in `controls`: method 505, controls 295, judge 115, generators 240, radius 140,
   unacceptable 23. In `push_sweep`: point mass 7, walker 19.

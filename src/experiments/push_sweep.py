@@ -17,10 +17,10 @@ return, as another behavior. The favorite stays where it is. If no setting does 
 not its numbers."""
 
 NOT_SWEPT = """**What was not swept.** delta and epsilon, which the census fixed before any policy was compared.
-rho_min and n_0, which matter once the search closes in, and that takes a judge: configs/controls.yaml sweeps them. The
-bandwidth, which is half the radius, and the window of a gait. I_final and the simulation budget, as nothing is pushed
-in the closing stage. K, the shares, recycling and all settings of the learner. Combinations other than the two pairs,
-the other tasks and rungs, and noise_max on the walker."""
+rho_min and n_0, which matter once the search closes in, and that takes a judge. Only the full plan sweeps them, in
+configs/controls.yaml. The bandwidth, which is half the radius, and the window of a gait. I_final and the simulation
+budget, as nothing is pushed in the closing stage. K, the shares, recycling and all settings of the learner. Other
+combinations, other tasks and rungs, and a setting on a task whose table below has no row for it."""
 
 NO_REWARD = """All of these are numbers of the method, and no reward is touched (rule 5 of AGENT_INSTRUCTIONS.md). The
 push is paid by the trainer, outside of the task, and every return here is the task's alone."""

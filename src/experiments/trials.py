@@ -35,7 +35,7 @@ class Study(typing.NamedTuple):
     runs: Path
 
 
-KEYS = {"rounds", "changes", "arms", "seeds", "tasks", "groups", "task_by_task", "choice"}
+KEYS = {"rounds", "changes", "arms", "seeds", "tasks", "groups", "task_by_task", "choice", "checks"}
 
 
 def _lay_over(files, changes, whose):

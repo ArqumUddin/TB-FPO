@@ -1,5 +1,6 @@
 based_on: controls.yaml
 rounds: short_rounds.yaml
+checks: []
 leave_out: [groups.controls, groups.judge, groups.generators, groups.radius, groups.unacceptable,
             groups.method.tasks.push_t, groups.method.tasks.xarm_reach, groups.method.tasks.quadruped]
 groups:

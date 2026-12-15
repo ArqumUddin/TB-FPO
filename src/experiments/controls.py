@@ -13,7 +13,6 @@ from src.experiments.tables import Interval, above, rate, show, show_rate, show_
 
 REWARD_TERMS = {("walker", 1): 1, ("walker", 2): 3, ("walker", 3): 3, ("quadruped", 1): 2, ("quadruped", 2): 5,
                 ("quadruped", 3): 14, ("push_t", None): 3, ("xarm_reach", None): 2, ("point_mass", None): 1}
-CHECK = ("point_mass", None)
 IMMEDIATE = "immediate commitment"
 OVERLAP, MISSING = "cannot be told, as the intervals overlap.", "cannot be told, as runs are missing."
 
@@ -33,6 +32,11 @@ def prefrate(runs):
 
 def lacking(*groups):
     return any(runs is None or runs.missing for runs in groups)
+
+
+def named(data, cell):
+    """The title of a task and rung, which says so if the study's `checks` take that task for a check only."""
+    return title(*cell) + (" (a check, no result)" if cell[0] in data.study.config.get("checks", []) else "")
 
 
 def more_often(a, b):
@@ -225,17 +229,18 @@ def controls(data):
 
 
 def varied(study, name, settings):
-    """The arms that differ from this one in nothing but these settings, by the values that they have for them."""
-    if name not in study.config["arms"]:
+    """The arms that the study runs and that differ from this one in nothing but these settings, by their values."""
+    ran = {job.learner for job in trials.jobs(study.config)}
+    if name not in ran:
         return {}
     rest = {arm: {**trials.flat(trials.files_of(study, arm).config), "judge": about["judge"]}
-            for arm, about in study.config["arms"].items()}
+            for arm, about in study.config["arms"].items() if arm in ran}
     values = {arm: tuple(flat.pop(setting) for setting in settings) for arm, flat in rest.items()}
     return {values[arm]: arm for arm in [*rest, name] if rest[arm] == rest[name]}
 
 
 ACCURACY = """PrefRate by how often a single answer of the judge is right. p = 0.5 is a coin and p = 1 an oracle.
-The last column compares the lowest with the highest p that both arms have."""
+The last column compares the lowest with the highest p that every arm here has."""
 
 
 def accuracy(data):
@@ -251,8 +256,8 @@ def accuracy(data):
             if len(ends) > 1:
                 said = {True: "lower", False: "higher", None: "cannot be told"}[more_often(ends[0], ends[-1])]
                 rows.append([title(*cell), name, *(show_prefrate(runs[p]) if p in runs else "-" for p in every), said])
-    return table(["Task", "Arm", *(f"p = {p:g}" for p in every),
-                  f"At p = {min(shared, default=0):g} against {max(shared, default=0):g}"], rows)
+    return [ACCURACY, "", *table(["Task", "Arm", *(f"p = {p:g}" for p in every),
+                                  f"At p = {min(shared, default=0):g} against {max(shared, default=0):g}"], rows)]
 
 
 RADIUS = """The search begins at rho_max and closes in to rho_min, the sooner the smaller n_0 is, the number of holds
@@ -278,8 +283,8 @@ def radius(data):
                          "-" if runs is method else against, *cells(runs, columns)])
     if not rows:
         return ["This study does not sweep the radius.", ""]
-    return table(["Task", "Arm", "rho_max", "rho_min", "n_0", "PrefRate", "PrefRate against the method", *columns],
-                 rows)
+    return [RADIUS, "", *table(["Task", "Arm", "rho_max", "rho_min", "n_0", "PrefRate", "PrefRate against the method",
+                                *columns], rows)]
 
 
 STOPPING = """In one version of a task no attainable behavior is acceptable: the wanted motion is so far away that
@@ -299,8 +304,8 @@ def stopping_lines(data):
 
 def stopping(data):
     if not data.unattainable:
-        return ["This study has no such version.", ""]
-    lines = [*stopping_lines(data), ""]
+        return ["This study has no version of a task in which nothing is acceptable.", ""]
+    lines = [STOPPING.format(y_stop=data.y_stop), "", *stopping_lines(data), ""]
     for runs in data.unattainable:
         best = _highest_utility(runs)
         if best is not None and best >= data.y_stop:
@@ -393,13 +398,16 @@ def finding(data, cell, claim):
     return (True, "") if all(parts) else (None, "the intervals overlap")
 
 
+def tested(data, claim):
+    """The tasks and rungs that have one of a claim's controls."""
+    return [cell for cell in data.cells if data.arms(cell, claim.against)]
+
+
 def sentence(data, claim):
     """Whether a claim holds, on every task and rung that has one of its controls."""
     where = {}
-    for cell in data.cells:
-        if data.arms(cell, claim.against):
-            name = title(*cell) + (", which is a check and no result," if cell == CHECK else "")
-            where.setdefault(finding(data, cell, claim), []).append(name)
+    for cell in tested(data, claim):
+        where.setdefault(finding(data, cell, claim), []).append(named(data, cell))
     words = {True: "held", False: "did not hold", None: "cannot be told"}
     said = [f"On {'; '.join(names)} it {words[held]}{f' ({why})' if why else ''}."
             for (held, why), names in where.items()]
@@ -432,8 +440,10 @@ def verdicts_by_distance(data):
 def claims(data):
     lines = []
     for name, claim in CLAIMS.items():
-        lines += [f"### {name}", "", f"**{sentence(data, claim)}**", "", claim.text, "", *claim_table(data, claim)]
-        lines += verdicts_by_distance(data) if name == "Selection" else []
+        lines += [f"### {name}", "", f"**{sentence(data, claim)}**", ""]
+        if tested(data, claim):
+            lines += [claim.text, "", *claim_table(data, claim)]
+            lines += verdicts_by_distance(data) if name == "Selection" else []
     return lines
 
 
@@ -527,8 +537,7 @@ def headline(data):
         for cell in data.cells:
             runs, others = data.arm(cell, arm), data.arms(cell, learners)
             if runs and runs.ends:
-                lines.append(f"- {title(*cell)}{' (a check, no result)' if cell == CHECK else ''}: "
-                             f"{', '.join(map(share, (runs, *others)))}."
+                lines.append(f"- {named(data, cell)}: {', '.join(map(share, (runs, *others)))}."
                              + "".join(against(runs, other) for other in others if other.ends))
     return lines or ["No run has finished yet."]
 
@@ -543,17 +552,21 @@ def above_the_census(data):
 
 
 EXPECTED = """**What was expected.** On every rung the method ends in the wanted behavior more often than the plain
-learners, whose seed decides. With a short reward (rung 1 or 2) it reaches the quality that the plain learner needs the
-full reward for (rung 3). With a few generic terms added it gets there sooner. The plain learner on rung 2 still misses
-the wanted behavior in many runs, so light shaping alone is not the explanation. With a judge that errs more often, the
-PrefRate falls a little for gradual commitment and a lot for immediate commitment."""
+learners, whose seed decides."""
+
+EXPECTED_LADDER = """With a short reward (rung 1 or 2) it reaches the quality that the plain learner needs the full
+reward for (rung 3). With a few generic terms added it gets there sooner. The plain learner on rung 2 still misses the
+wanted behavior in many runs, so light shaping alone is not the explanation."""
+
+EXPECTED_ACCURACY = """With a judge that errs more often, the PrefRate falls a little for gradual commitment and a lot
+for immediate commitment."""
 
 NOT_SHOWN = """**What this does not show.** How a real judge would do. This one knows the hidden utility, gives the
 right answer {right:.0f}% of the time, and errs at random. A real one errs more on some pairs than on others, and in
 the same way each time it is asked. Nor does it show that two things are equal: where the intervals overlap, a
 difference may be too small for this many seeds. There are many comparisons here, so now and then one comes out by
-chance. The wanted behavior is the one that configs/rounds.yaml says, and the numbers of the push come from a few runs
-at most (reports/push_sweep.md), so a failure may come from them and not from the idea. The four claims are tested
+chance. The wanted behavior is the one that configs/{rounds} says, and the numbers of the push there come from a
+sweep of a few runs at most, so a failure may come from them and not from the idea. The four claims are tested
 only on the tasks that have controls. The method has a flow policy and PPO a Gaussian one, so a lead over PPO can come
 from either. Only the plain FPO++ tells what the method adds."""
 
@@ -566,14 +579,17 @@ with an interval for the median in brackets. Both intervals are 95%. With fewer 
 
 def summary(data, found):
     below = [end for runs in data.runs.values() if runs.name not in PLAIN.values() for end in runs.ends if end["below"]]
+    expected = [EXPECTED, *([EXPECTED_LADDER] if any(ladder_outcomes(data, task) for task, _ in data.cells) else []),
+                *([EXPECTED_ACCURACY] if len(varied(data.study, IMMEDIATE, ["p"])) > 1 else [])]
     return ["# The full method with the simulated judge, and its controls", "", trials.progress(data.study, found), "",
             f"Finished runs that ended below the band: {len(below)}. The last section but one names every run that "
-            "does not count.", "", EXPECTED, "",
+            "does not count.", "", "\n".join(expected), "",
             "**What came out.** How often each learner ended in the wanted behavior, inside the band:", "",
             *headline(data), "", "The four claims:", "",
             *(f"- {name}: {sentence(data, claim)}" for name, claim in CLAIMS.items()), "",
             *(["Where nothing is acceptable:", "", *stopping_lines(data), ""] if data.unattainable else []),
-            *above_the_census(data), NOT_SHOWN.format(right=100 * data.study.files.config["p"]), "",
+            *above_the_census(data),
+            NOT_SHOWN.format(right=100 * data.study.files.config["p"], rounds=data.study.config["rounds"]), "",
             "## How to read the numbers", "", TERMS.format(y_stop=data.y_stop), ""]
 
 
@@ -591,9 +607,9 @@ def report(study, found):
     data = gather(study, found)
     return "\n".join([
         *summary(data, found), *ladder(data), *controls(data),
-        "## How right the judge has to be", "", ACCURACY, "", *accuracy(data),
-        "## The schedule of the radius", "", RADIUS, "", *radius(data),
-        "## When nothing is acceptable", "", STOPPING.format(y_stop=data.y_stop), "", *stopping(data),
+        "## How right the judge has to be", "", *accuracy(data),
+        "## The schedule of the radius", "", *radius(data),
+        "## When nothing is acceptable", "", *stopping(data),
         "## The four claims", "", *claims(data), *search(data),
         "## Runs that are missing or do not count", "", LOST, "", *lost_table(data),
         "## Benchmark", "", *benchmark(study, found)])

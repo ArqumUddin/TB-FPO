@@ -158,7 +158,8 @@ the left, on the right and over the top, with median joint travel of 2.9, 3.0 an
 
 ![point mass](images/point_mass_scene.png)
 
-A quick check of every component. It is not reported as a result.
+A quick check of every component. In the full plan it is not reported as a result, and in the
+short plan it is half of the result.
 
 - **Observation (4):** position and velocity.
 - **Action (2):** target velocity, up to 1 m/s, every 0.05 s.
