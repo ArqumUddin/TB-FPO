@@ -1,2 +1,3 @@
 based_on: short_rounds.yaml
 inform_critic: {point_mass: false}
+rho_max: 6.67

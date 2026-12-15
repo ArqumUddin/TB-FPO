@@ -4,3 +4,4 @@ census: short_census.yaml
 reference_return:
   walker: {1: 984.7}
   point_mass: 84.7
+rho_max: 3.33

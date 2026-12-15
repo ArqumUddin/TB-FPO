@@ -181,6 +181,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   is 3%. Chosen on 2026-12-14, after those runs had been seen. Five seeds tell 5 of 5 from 0 of 5 and hardly more. What
   its sweep chooses goes into `short_rounds.yaml`. `labels.yaml` writes out the push settings it ran with, as
   `push_sweep.yaml` does, so that a choice written in later leaves its finished runs as they are.
+- The point mass tuning chose `rho_max` 3.33 with the critic told the route (`short_rounds.yaml`), and kept the present
+  values with the proposal's critic (`short_rounds_proposal_critic.yaml`). Until the critic is decided, the steps
+  after it run both ways.
 
 **The judge that looks (`judge_check.yaml`), prepared and never asked**
 
