@@ -10,7 +10,8 @@ dependencies = [
     "mujoco-mjx[warp]==4.0.1",
     "playground==0.2.0",
     "brax==0.14.2",
-    "jax[cuda13]==0.9.2",
+    "jax[cuda13]==0.9.2; sys_platform == 'linux'",
+    "jax==0.9.2; sys_platform == 'darwin'",
     "matplotlib",
     "mediapy",
     "ml-collections",
@@ -23,3 +24,7 @@ dependencies = [
 
 [tool.uv]
 package = false
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
