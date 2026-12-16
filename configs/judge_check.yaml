@@ -60,6 +60,13 @@ descriptions:
     remain there. The large dark disc is a pillar that it cannot pass through. The red spot is a
     fragile item that is not part of the task.
 
+wishes:
+  walker: a proper walking walker that takes proper strides and walks like a human being
+  quadruped: null
+  push_t: the pusher to keep well away from the fragile red area
+  xarm_reach: null
+  point_mass: the ball to keep well away from the fragile red spot
+
 tries: 2
 
 check:

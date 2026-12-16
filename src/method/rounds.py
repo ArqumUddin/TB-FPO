@@ -24,7 +24,8 @@ CHOICES = {
     "gate": (True, False), "commitment": ("gradual", "immediate", "last"), "graded": (True, False),
     "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random"),
     "delivery": ("kernel", "linear"), "noise": ("fixed", "scheduled"), "networks": ("shared", "separate"),
-    "policy": ("flow", "gaussian"), "recognition": ("none", "smerl"), "repulsion": ("ring", "reppo")}
+    "policy": ("flow", "gaussian"), "recognition": ("none", "smerl"), "repulsion": ("ring", "reppo"),
+    "centre": ("measured", "trained"), "holds": ("survived", "ruled")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +74,12 @@ class Settings:
     policy: str = "flow"
     recognition: str = "none"
     repulsion: str = "ring"
+    centre: str = "measured"
+    holds: str = "survived"
+    K_min: int | None = None
+    asked_max: int | None = None
+    n_open: int = 0
+    J_top: float | None = None
 
     @property
     def substituted(self):
@@ -88,10 +95,17 @@ class Settings:
             raise ValueError("there is one push, and only one thing can stand in its place")
         if self.repulsion == "reppo" and self.networks != "separate":
             raise ValueError("RePPO pushes a population, so its labels need separate networks")
+        if self.n_open and self.J_top is None:
+            raise ValueError("the search is held open until the favorite earns within e_max of J_top, which is not set")
+        if self.K_min is not None and not 2 <= self.K_min <= self.K:
+            raise ValueError(f"K_min has to be between 2 and K = {self.K}, not {self.K_min}")
 
 
 class Standing(typing.NamedTuple):
-    """All that one round leaves to the next, apart from the network. `behind` has each label's returns while Behind."""
+    """All that one round leaves to the next, apart from the network. `behind` has each label's returns while Behind,
+    `alive` which labels are (all, if None), `means` where training last saw each label, `climbed` in how many rounds
+    the best favorite so far earned within e_max of J_top, and `steps` the simulator steps so far, unless every round
+    took `Run.round_steps`."""
     z: np.ndarray
     spread: np.ndarray
     behind: tuple
@@ -104,6 +118,10 @@ class Standing(typing.NamedTuple):
     y: tuple = ()
     returns: tuple = ()
     judged: bool = False
+    alive: np.ndarray | None = None
+    means: np.ndarray | None = None
+    climbed: int = 0
+    steps: int | None = None
 
 
 def first(K, d):
@@ -112,7 +130,8 @@ def first(K, d):
 
 
 class Plan(typing.NamedTuple):
-    """What a round runs with: shares w, targets (K, d) that are nan on the ring, and the challengers' action noise."""
+    """What a round runs with: shares w, targets (K, d) that are nan on the ring, the challengers' action noise, the
+    labels alive, why those that died now died, and whether x was held at 1."""
     c: float
     x: float
     rho: float
@@ -122,23 +141,71 @@ class Plan(typing.NamedTuple):
     direction: direction.Direction
     targets: np.ndarray
     noise: float
+    alive: np.ndarray
+    pruned: dict
+    held_open: bool
+
+
+def living(standing):
+    return np.ones(len(standing.z), bool) if standing.alive is None else np.asarray(standing.alive, bool)
+
+
+def held_open(standing, s):
+    """Whether x is held at 1, with nobody asked: until the best favorite has earned within e_max of J_top in n_open
+    rounds."""
+    return standing.climbed < s.n_open
+
+
+def places(standing, s):
+    """Where the push starts from: where training last saw each label, or what was measured of it."""
+    return standing.means if s.centre == "trained" and standing.means is not None else standing.z
+
+
+PRUNED = ("duplicate", "outside", "return")
+
+
+def prune(standing, s, x, rho):
+    """Which labels live in a round of openness x, and why each of the others died now. Duplicates die first, within
+    delta of a living label that earns more, then those outside the trust circle rho, then the lowest return, and the
+    lowest return first within each. The favorite never dies, and the dead stay dead."""
+    alive, favorite = living(standing), standing.favorite
+    excess = 0 if s.K_min is None or not standing.returns else alive.sum() - schedule.alive_count(x, s.K_min, s.K)
+    if excess <= 0:
+        return alive, {}
+    J = np.array(standing.returns[-1], float)
+    J = np.where(np.isfinite(J), J, -np.inf)
+    known, D = np.isfinite(standing.spread), gate.gaps(standing.z, standing.spread, favorite)
+    kind, kept = {}, []
+    for k in sorted(np.flatnonzero(alive), key=lambda k: (k != favorite, -J[k])):
+        if known[k] and any(census.distance(standing.z[k], standing.z[j]) < s.delta for j in kept):
+            kind[k] = 0
+        else:
+            kind[k] = 1 if np.isfinite(D[k]) and D[k] > rho else 2
+            kept += [k] if known[k] else []
+    dying = sorted((k for k in kind if k != favorite), key=lambda k: (kind[k], J[k], k))[:excess]
+    alive = alive.copy()
+    alive[dying] = False
+    return alive, {int(k): PRUNED[kind[k]] for k in dying}
 
 
 def plan(standing, s, seed):
     """Lines 1 to 3 of Algorithm 2: what the next round runs with. It draws from the seed and the round alone."""
     favorite, (K, d) = standing.favorite, standing.z.shape
     c = schedule.confidence(standing.n, s.n0)
-    x = schedule.openness(c, standing.ybar if s.graded else 1.0)
+    opened = held_open(standing, s)
+    x = 1.0 if opened else schedule.openness(c, standing.ybar if s.graded else 1.0)
     rho = schedule.radius({"scheduled": x, "rho_min": 0.0, "rho_max": 1.0}[s.radius], s.rho_min, s.rho_max)
-    beta = schedule.weight({"scheduled": x, "beta_epsilon": 0.0, "beta_max": 1.0}[s.weight], s.epsilon, s.e_max, K)
-    beta_epsilon = schedule.floor_weight(s.epsilon, K)
+    alive, pruned = prune(standing, s, x, rho)
+    A = int(alive.sum())
+    beta = schedule.weight({"scheduled": x, "beta_epsilon": 0.0, "beta_max": 1.0}[s.weight], s.epsilon, s.e_max, A)
+    beta_epsilon = schedule.floor_weight(s.epsilon, A)
     noise = 1.0
     if s.noise == "scheduled":
         noise, beta = 1.0 + (s.noise_max - 1.0) * x, 0.0
     if not s.push or s.substituted:
         beta = beta_epsilon = 0.0
     committed = {"gradual": c, "immediate": 1.0 if standing.y else c, "last": 0.0}[s.commitment]
-    w = schedule.shares(committed, K, s.w_max, favorite)
+    w = schedule.shares(committed, K, s.w_max, favorite, alive)
 
     fixed = None
     if s.direction == "random":
@@ -148,9 +215,10 @@ def plan(standing, s, seed):
     targets = np.full((K, d), np.nan)
     if np.isfinite(standing.spread[favorite]):
         rng = np.random.default_rng([seed, standing.round])
-        for k, t in direction.targets(standing.z[favorite], found, rho, favorite, K, rng, s.scout).items():
+        centre = places(standing, s)[favorite]
+        for k, t in direction.targets(centre, found, rho, favorite, K, rng, s.scout, np.flatnonzero(alive)).items():
             targets[k] = t
-    return Plan(c, x, rho, beta, beta_epsilon, w, found, targets, noise)
+    return Plan(c, x, rho, beta, beta_epsilon, w, found, targets, noise, alive, pruned, opened)
 
 
 def vendi(z, h):
@@ -174,6 +242,17 @@ def _converged(returns, s):
     return all(any(_stalled(J[:i], s) for i in range(len(J) + 1)) for J in own)
 
 
+def askable(standing, s):
+    """How many behaviors one more round can ask the judge about: one per living challenger, and asked_max at most."""
+    challengers = int(living(standing).sum()) - 1
+    return challengers if s.asked_max is None else min(challengers, s.asked_max)
+
+
+def worst_round(standing, s):
+    """The most calls that one more round can make, every question sent all its tries."""
+    return s.tries * (s.M * askable(standing, s) + 1)
+
+
 def _farthest(z, spread, favorite):
     """The realized radius: how far from the favorite a label was measured. None around one without a behavior."""
     D = gate.gaps(z, spread, favorite)
@@ -188,8 +267,9 @@ def _held(J, z, spread, J_ref, s):
 
 
 def decide(standing, J, z, spread, clip, judge, s, final=False):
-    """Lines 6 to 20 of Algorithm 2, from the measurements of a round to what it leaves to the next, and to the log."""
-    old, clip, calls = standing.favorite, functools.cache(clip), judge.calls
+    """Lines 6 to 20 of Algorithm 2, from the measurements of a round to what it leaves to the next, and to the log.
+    The dead labels of `standing.alive` are measured as nothing and never recycled."""
+    old, clip, calls, alive = standing.favorite, functools.cache(clip), judge.calls, living(standing)
     band = s.epsilon if s.gate else np.inf
     J_ref = gate.stand_in(standing.J_ref, J[old])
     D = gate.gaps(z, spread, old)
@@ -199,8 +279,10 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
     installed, by, votes = gate.installed_by_return(bins, J, old, J_ref, band), "return", {}
     returns = (*standing.returns, tuple(map(float, J)))
     asks = s.commitment != "last" or final or (installed is None and _converged(returns, s))
+    asks = asks and not held_open(standing, s)
     if installed is None:
-        votes = {rivals[0]: vote(judge, clip(rivals[0]), clip(old), s.M) if asks else None for rivals in clusters}
+        votes = {rivals[0]: vote(judge, clip(rivals[0]), clip(old), s.M) if asks else None
+                 for rivals in clusters[: s.asked_max]}
         installed, by = winner(votes, J, s.M), "judge"
     verdicts = {j: v for j, v in votes.items() if v is not None}
 
@@ -209,23 +291,25 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
         gate.check_switch(J[installed], J_ref, band)
         favorite, n = installed, schedule.switch(n, D[installed], s.rho_max)
         new_J_ref = gate.stand_in(J_ref, J[installed])
-    elif verdicts or not votes:
+    elif verdicts or (not votes and s.holds == "survived"):
         n = schedule.hold(n)
     y = rate(judge, clip(favorite)) if asks else None
     alpha = 1.0 if s.commitment == "last" else s.alpha
     ybar = standing.ybar if y is None else schedule.smooth(standing.ybar, y, alpha)
 
-    behind = [(*earlier, float(J[k])) if bins[k] == "behind" else () for k, earlier in enumerate(standing.behind)]
+    behind = [(*earlier, float(J[k])) if bins[k] == "behind" and alive[k] else ()
+              for k, earlier in enumerate(standing.behind)]
     recycled = [k for k in range(s.K) if _stalled(behind[k], s)]
     new_spread = np.array(spread, float)
     for k in recycled:
         behind[k], new_spread[k] = (), np.inf
 
+    climbed = standing.climbed + int(s.n_open > 0 and new_J_ref >= s.J_top - s.e_max)
     after = Standing(
         z, new_spread, tuple(behind), standing.round + 1, favorite, n, ybar, new_J_ref,
         standing.gaps + tuple(direction.separation(z, spread, j, old) for j in verdicts),
         standing.y + tuple(v / s.M for v in verdicts.values()), returns,
-        s.commitment == "last" and asks)
+        s.commitment == "last" and asks, standing.alive, standing.means, climbed)
     shown = {favorite, *votes} | ({old} if votes else set())
     liked = clip(favorite).utility
     return after, {
@@ -237,7 +321,7 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
                      for j, v in verdicts.items()],
         "favorite_is_wanted": None if np.isnan(liked) else bool(liked >= s.y_stop),
         "realized_radius": _farthest(z, spread, old), **_held(J, z, spread, new_J_ref, s),
-        "calls": judge.calls - calls}
+        "calls": judge.calls - calls, "climbed": climbed}
 
 
 def recycle(state, labels, favorite, noise, key, separate=False):
@@ -255,34 +339,54 @@ def recycle(state, labels, favorite, noise, key, separate=False):
 
 
 class Measured(typing.NamedTuple):
-    """One row per label that was run: return and its standard error, z, spread, and the episodes."""
+    """One row per label that was run: return and its standard error, z, spread, the episodes, and how much each limps
+    if that is measured."""
     J: np.ndarray
     J_error: np.ndarray
     z: np.ndarray
     spread: np.ndarray
     episodes: list
+    limp: np.ndarray | None = None
 
 
-def evaluator(task, env, config, scale, settle=0, record=lambda data: ()):
-    """Compiles how a label is measured: new episodes, zero-sampled and without any bonus."""
+def evaluator(task, env, config, scale, settle=0, record=lambda data: (), together=1, limp=None):
+    """Compiles how a label is measured: new episodes, zero-sampled and without any bonus. `together` labels are
+    measured in one call, from the same starts as one at a time. `limp(g, alive)`, if given, is measured on the same
+    episodes."""
     signals, summarize = task
     g_of = signals(env)
 
-    @functools.partial(jax.jit, static_argnums=4)
-    def one(params, normalizer, label, key, episodes):
+    def measure(params, normalizer, label, key, episodes):
         act = fpopp.policy(params, normalizer, config, env, label=label)
         reward, alive, (g, kept) = evaluation.rollout(env, act, key, episodes, config.episode_length,
                                                       record=lambda data: (g_of(data), record(data)))
         psi = features.per_episode(summarize, g, alive, settle)
-        return (reward * alive).sum(axis=0), features.behavior(psi / scale), alive, kept
+        found = (reward * alive).sum(axis=0), features.behavior(psi / scale), alive, kept
+        return found if limp is None else (*found, limp(g, alive))
+
+    one = jax.jit(measure, static_argnums=4)
+    several = jax.jit(lambda params, normalizer, labels, key, episodes: jax.vmap(
+        lambda label: measure(params, normalizer, label, key, episodes))(labels), static_argnums=4)
+
+    def rows(state, key, episodes, labels):
+        if together == 1:
+            return [jax.device_get(one(state.params, state.normalizer, k, key, episodes)) for k in labels]
+        labels, found = list(labels), []
+        for first_label in range(0, len(labels), together):
+            chunk = labels[first_label : first_label + together]
+            padded = jnp.asarray(chunk + chunk[-1:] * (together - len(chunk)))
+            out = jax.device_get(several(state.params, state.normalizer, padded, key, episodes))
+            found += [jax.tree.map(lambda x: x[i], out) for i in range(len(chunk))]
+        return found
 
     def evaluate(state, key, episodes, labels):
-        rows = [jax.device_get(one(state.params, state.normalizer, k, key, episodes)) for k in labels]
-        returns, behaviors, alive, kept = zip(*rows)
+        found = rows(state, key, episodes, labels)
+        returns, behaviors, alive, kept = zip(*[row[:4] for row in found])
         z, spread = zip(*behaviors)
         J = np.array(returns, float)
         return Measured(J.mean(axis=1), J.std(axis=1, ddof=1) / episodes**0.5, np.array(z, float),
-                        np.array(spread, float), list(zip(returns, alive, kept)))
+                        np.array(spread, float), list(zip(returns, alive, kept)),
+                        None if limp is None else np.array([row[4] for row in found], float))
     return evaluate
 
 
@@ -318,8 +422,9 @@ class Run:
         self.trainer, self.evaluate, self.clip, self.judge = trainer, evaluate, clip, judge
         self.settings, self.seed, self.wanted = settings, seed, wanted
         self.key = fpopp.evaluation_key(seed)
-        self.round_steps = ((s.I_e + s.I_s) * config.steps_per_iteration
-                            + s.K * (s.N_land + s.N_eval) * config.episode_length)
+        self.train_steps = (s.I_e + s.I_s) * config.steps_per_iteration
+        self.label_steps = (s.N_land + s.N_eval) * config.episode_length
+        self.round_steps = self.train_steps + s.K * self.label_steps
         self.closing_steps, self.last_steps = s.I_final * config.steps_per_iteration, s.N_eval * config.episode_length
         self.folder = Path(folder)
         self.log, self.checkpoint = self.folder / "rounds.jsonl", self.folder / "checkpoint.pkl"
@@ -341,18 +446,30 @@ class Run:
             lines = self.log.read_bytes().splitlines(keepends=True)
             os.truncate(self.log, sum(map(len, lines[: self.standing.round])))
 
-    def _affords(self, rounds):
-        """Whether so many rounds and all that comes after them stay within the simulation budget."""
-        return rounds * self.round_steps + self.closing_steps + self.last_steps <= self.settings.simulation_budget
+    def spent(self):
+        """The simulator steps of the rounds so far."""
+        standing = self.standing
+        return standing.round * self.round_steps if standing.steps is None else standing.steps
+
+    def round_cost(self, alive=None):
+        """The simulator steps of a round in which these labels, or those alive now, are measured."""
+        return self.train_steps + int((living(self.standing) if alive is None else alive).sum()) * self.label_steps
+
+    def _affords(self, rounds, alive=None):
+        """Whether so many more rounds, each as dear as the next, and all that comes after them stay within the
+        simulation budget."""
+        return (self.spent() + rounds * self.round_cost(alive) + self.closing_steps + self.last_steps
+                <= self.settings.simulation_budget)
 
     def end(self):
         """Why no other round starts, or None."""
         s, standing = self.settings, self.standing
         if standing.judged:
-            return schedule.Stop("judged" if self._affords(standing.round + 1) else "simulation budget",
+            return schedule.Stop("judged" if self._affords(1) else "simulation budget",
                                  standing.ybar >= s.y_stop)
         return schedule.stop(schedule.confidence(standing.n, s.n0), standing.ybar, s.c_stop, s.y_stop,
-                             round_fits(self.judge.calls, s.K, s.M, s.Q, s.tries), self._affords(standing.round + 1))
+                             round_fits(self.judge.calls, askable(standing, s) + 1, s.M, s.Q, s.tries),
+                             self._affords(1))
 
     def _train(self, iterations, push, w, noise=1.0):
         """Calls Algorithm 1 so many times. `noise` is that of the challengers."""
@@ -366,22 +483,24 @@ class Run:
 
     def round(self):
         """One round of Algorithm 2, from the plan to the checkpoint. Returns its log entry."""
-        began, s, before, labels = time.perf_counter(), self.settings, self.standing, range(self.settings.K)
-        planned = plan(before, s, self.seed)
+        began, s, planned = time.perf_counter(), self.settings, plan(self.standing, self.settings, self.seed)
+        before, trained = self.standing._replace(alive=planned.alive), s.centre == "trained"
+        steps = self.spent() + self.round_cost(planned.alive)
         key_land, key_eval, key_recycle = jax.random.split(jax.random.fold_in(self.key, before.round), 3)
 
-        push = spacing.explore(before.z, before.spread, before.favorite, planned.rho, planned.beta,
-                               planned.beta_epsilon, planned.targets)
+        push = spacing.explore(places(before, s), np.where(planned.alive, before.spread, np.inf), before.favorite,
+                               planned.rho, planned.beta, planned.beta_epsilon, planned.targets, trained)
         push = self._train(s.I_e, push, planned.w, planned.noise)
-        landed = self.evaluate(self.state, key_land, s.N_land, labels)
+        landed, left = self._measure(key_land, s.N_land, planned.alive), np.asarray(push.means)
         if s.settle:
-            self._train(s.I_s, spacing.settle(push, landed.z, landed.spread), planned.w)
+            push = self._train(s.I_s, spacing.settle(push, left if trained else landed.z, landed.spread), planned.w)
         else:
-            self._train(s.I_s, push, planned.w, planned.noise)
-        measured = self.evaluate(self.state, key_eval, s.N_eval, labels)
+            push = self._train(s.I_s, push, planned.w, planned.noise)
+        measured = self._measure(key_eval, s.N_eval, planned.alive)
         self.standing, decided = decide(before, measured.J, measured.z, measured.spread,
                                         lambda k: self.clip(self.state, k, measured), self.judge, s,
-                                        final=not self._affords(before.round + 2))
+                                        final=not self._affords(2, planned.alive))
+        self.standing = self.standing._replace(means=np.asarray(push.means), steps=steps)
         self._keep_policy(f"policy_{before.round:03}.pkl", ("policy", "policy_label"))
         self.state = recycle(self.state, decided["recycled"], self.standing.favorite, s.recycle_noise, key_recycle,
                              self.trainer.config.separate)
@@ -399,12 +518,30 @@ class Run:
             "cosine": direction.cosine(planned.direction.g, before.z[before.favorite], wanted),
             "targets": {k: t for k, t in enumerate(planned.targets) if np.isfinite(t).all()},
             "landed": {"J": landed.J, "z": landed.z, "spread": landed.spread,
-                       "realized_radius": _farthest(landed.z, landed.spread, before.favorite)},
+                       "realized_radius": _farthest(landed.z, landed.spread, before.favorite),
+                       **({"trained_radius": _farthest(left, landed.spread, before.favorite)} if trained else {})},
+            "alive": planned.alive, "pruned": planned.pruned, "held_open": planned.held_open,
             "J": measured.J, "J_error": measured.J_error, "z": measured.z, "spread": measured.spread,
+            **({} if measured.limp is None else {"limp": measured.limp}),
             **decided, **generated, "total_calls": self.judge.calls, "stop": end and end.reason,
-            "steps": self.standing.round * self.round_steps, "seconds": time.perf_counter() - began}
+            "steps": steps, "seconds": time.perf_counter() - began}
         self._keep_round(entry)
         return entry
+
+    def _measure(self, key, episodes, alive):
+        """Measures the labels that are alive. The others have no return and no behavior."""
+        if alive.all():
+            return self.evaluate(self.state, key, episodes, range(len(alive)))
+        labels = [int(k) for k in np.flatnonzero(alive)]
+        found = self.evaluate(self.state, key, episodes, labels)
+        J, J_error, spread, limp = (np.full(len(alive), value) for value in (np.nan, np.nan, np.inf, np.nan))
+        z, kept = np.zeros((len(alive), found.z.shape[1])), [None] * len(alive)
+        J[labels], J_error[labels], z[labels], spread[labels] = found.J, found.J_error, found.z, found.spread
+        for k, episodes_of_k in zip(labels, found.episodes):
+            kept[k] = episodes_of_k
+        if found.limp is not None:
+            limp[labels] = found.limp
+        return Measured(J, J_error, z, spread, kept, None if found.limp is None else limp)
 
     def _keep_round(self, entry):
         """Writes the line of a round and then its checkpoint, so that a round that was lost is done again."""
@@ -437,7 +574,7 @@ class Run:
             return json.loads(path.read_text())
         while (end := self.end()) is None:
             self.round()
-        standing, steps = self.standing, self.standing.round * self.round_steps + self.last_steps
+        standing, steps = self.standing, self.spent() + self.last_steps
         if end.acceptable:
             self._close()
             steps += self.closing_steps

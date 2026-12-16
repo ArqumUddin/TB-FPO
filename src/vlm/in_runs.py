@@ -2,6 +2,7 @@
 of `judge: true`, and its runs ask that one about strips drawn as the benchmark of judges drew them."""
 
 from src.experiments import configs
+from src.method.rounds import worst_round
 from src.tasks import tasks
 from src.vlm import backends, prompts
 from src.vlm.vlm import VLMJudge
@@ -38,11 +39,14 @@ def check(study):
 
 
 def described(study, job):
-    """All that decides what the judge of a run is shown and asked, for the run's config.yaml."""
+    """All that decides what the judge of a run is shown and asked, for the run's config.yaml. The wish is there only
+    if the judge is told one, so that a run made without it is described as it was."""
     found, name = judges(study), named(study.config["arms"][job.learner])
+    wish = prompts.wish(found, job.task)
     return {"judge": {"name": name, "settings": found["judges"][name], "system": found["system"],
                       "strip": found["strips"][job.task],
-                      "description": " ".join(found["descriptions"][job.task].split())}}
+                      "description": " ".join(found["descriptions"][job.task].split()),
+                      **({"wish": wish} if wish else {})}}
 
 
 def made(study, job, folder, tries):
@@ -60,9 +64,8 @@ def most_calls(run):
     """The most calls that a run may make in all, if every reply needs all its tries: Q, or what the rounds that the
     simulation budget still allows can ask, whichever is less."""
     s, calls = run.settings, run.judge.calls
-    rounds = (s.simulation_budget - run.closing_steps - run.last_steps) // run.round_steps
-    left = max(int(rounds) - run.standing.round, 0)
-    return max(calls, min(s.Q, calls + left * s.tries * (s.M * (s.K - 1) + 1)))
+    left = max(int((s.simulation_budget - run.closing_steps - run.last_steps - run.spent()) // run.round_cost()), 0)
+    return max(calls, min(s.Q, calls + left * worst_round(run.standing, s)))
 
 
 def announce(run, title):

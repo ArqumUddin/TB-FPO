@@ -71,6 +71,11 @@ def keep(archive, n, question, given, calls):
         os.fsync(file.fileno())
 
 
+def prompted(archive):
+    """Every prompt that a question kept in the archive was sent with."""
+    return {json.loads(p.read_text())["prompt"] for p in archive.glob("*.json")}
+
+
 def calls(archive):
     """How many questions were sent from this archive, read or not, including those that failed on their way."""
     return max((int(p.stem) for p in archive.glob("*.json")), default=0)
@@ -148,6 +153,10 @@ def ask(path, config, folder, name, loaded, most=None):
     seed = config["pairs"]["seed"]
     plans = {task: questions(len(kept), repeats, seed) for task, (_, kept) in loaded.items()}
     archives = {task: folder / name / task for task in loaded}
+    for task, (index, _) in loaded.items():
+        if prompted(archives[task]) - {prompts.comparison(prompts.task(config, task, index["dt"]))}:
+            raise SystemExit(f"the archive of {name} on {task} holds answers to another prompt than the one that "
+                             f"{path.name} sends today, and the two must not be mixed. Nothing was asked")
     given = {task: answered(archive) for task, archive in archives.items()}
     sent = {task: calls(archive) for task, archive in archives.items()}
     left, budget = {}, most

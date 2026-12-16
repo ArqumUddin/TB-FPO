@@ -74,14 +74,18 @@ class SimulatedJudge(Judge):
 
 
 def utility(measurement, spec):
-    """The hidden utility in [0, 1]: a weighted mean of terms, each scaled from `low` (0) to `high` (1)."""
+    """The hidden utility in [0, 1]: a weighted mean of terms, each scaled from `low` (0) to `high` (1), so a `low`
+    above `high` makes less better. A term with `gate` has no weight and multiplies the mean of the others instead:
+    while it is 0, nothing else counts."""
     def score(term):
         value = measurement["z"][term["entry"]] if "entry" in term else measurement[term["quantity"]]
         shown = "entry" not in term or np.isfinite(measurement.get("spread", 0.0))
         if not (shown and np.isfinite(value)):
             return 0.0
         return float(np.clip((value - term["low"]) / (term["high"] - term["low"]), 0.0, 1.0))
-    return sum(t["weight"] * score(t) for t in spec) / sum(t["weight"] for t in spec)
+    gates, rest = [t for t in spec if t.get("gate")], [t for t in spec if not t.get("gate")]
+    mean = sum(t["weight"] * score(t) for t in rest) / sum(t["weight"] for t in rest) if rest else 1.0
+    return float(np.prod([score(t) for t in gates])) * mean if gates else mean
 
 
 def vote(judge, rival, favorite, M):

@@ -23,6 +23,8 @@ window: 1.2
 
 label_dim: 8
 
+evaluation_batch: 1
+
 inform_critic: {push_t: true, xarm_reach: true, point_mass: true, walker: false, quadruped: false}
 
 p: 0.85
@@ -33,6 +35,13 @@ utility:
   point_mass: [{quantity: clearance, low: 0.01, high: 0.586, weight: 1.0}]
   xarm_reach: null
   quadruped: null
+
+utilities:
+  proper_walking:
+    - {quantity: torso_height, low: 0.6, high: 1.2, gate: true}
+    - {quantity: torso_tilt, low: 45.0, high: 10.0, gate: true}
+    - {entry: 10, low: 8.258, high: 3.854, gate: true}
+    - {quantity: limp, low: 0.6, high: 0.1, weight: 1.0}
 
 utility_stretch: 1.0
 
@@ -91,3 +100,9 @@ rule:
   policy: flow
   recognition: none
   repulsion: ring
+
+  centre: measured
+  holds: survived
+  K_min: null
+  asked_max: null
+  n_open: 0

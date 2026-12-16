@@ -168,10 +168,13 @@ def started(study):
 
 
 def check_same(folder, about):
-    """Raises if a folder holds a run with other settings than the ones it would be given today."""
+    """Raises if a folder holds a run with other settings than the ones it would be given today. A setting that the
+    run does not name came later, and it ran as its default."""
     opened = lambda x: {**x, **x["settings"], "settings": None}
     old, new = (opened(yaml.safe_load(text)) for text in ((folder / "config.yaml").read_text(), yaml.safe_dump(about)))
-    changed = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+    later = {field.name: field.default for field in dataclasses.fields(rounds.Settings)
+             if field.default is not dataclasses.MISSING}
+    changed = sorted(name for name in old.keys() | new.keys() if old.get(name, later.get(name)) != new.get(name))
     if changed:
         raise ValueError(f"{folder} holds this run with another {', '.join(changed)}. Move it away to run it again.")
 
@@ -304,9 +307,11 @@ def drag(trial, skip=0):
 
 
 def allowance(entry, s):
-    """e = beta (K - 1), the most that a challenger may pay for its place. Without the push, what it would have been."""
-    beta = entry.get("beta") or schedule.weight(entry["x"], s["epsilon"], s["e_max"], s["K"])
-    return beta * (s["K"] - 1)
+    """e = beta (K_alive - 1), the most that a challenger may pay for its place. Without the push, what it would have
+    been."""
+    K = int(sum(entry["alive"])) if "alive" in entry else s["K"]
+    beta = entry.get("beta") or schedule.weight(entry["x"], s["epsilon"], s["e_max"], K)
+    return beta * (K - 1)
 
 
 def given_up(log, s):

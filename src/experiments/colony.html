@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colony</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --floor: #f3f3f1;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #9a9a9a;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --queen: #257de0;
+  --judge: #cc8800;
+  --ant: #3b3b3b;
+  --aside: #c4c4c4;
+  --pillar: #d6d6d4;
+  --item: #d33535;
+  --shadow: rgba(0, 0, 0, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --floor: #212121;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --ink-3: #6e6e6e;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --queen: #338ced;
+    --judge: #cf9000;
+    --ant: #d4d4d4;
+    --aside: #575757;
+    --pillar: #3a3a3a;
+    --item: #dc3c3d;
+    --shadow: rgba(0, 0, 0, 0.5);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1480px; margin: 0 auto; padding: 14px 22px 24px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
+h1 { font-size: 26px; line-height: 1.15; font-weight: 650; margin: 0; }
+h1 small { font-size: 16px; font-weight: 450; color: var(--ink-2); margin-left: 6px; }
+.sub { color: var(--ink-2); font-size: 14px; margin-top: 2px; }
+.status { font-size: 13px; color: var(--ink-2); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.status .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); }
+.status.live .pulse { background: #0aac23; animation: beat 1.6s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: 0.25; } }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); margin: 6px 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { display: block; }
+.stage { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; height: clamp(380px, calc(100vh - 318px), 760px); }
+#map { display: block; width: 100%; height: 100%; touch-action: none; }
+.card { position: absolute; width: 356px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px var(--shadow); padding: 11px 13px 10px; opacity: 0; transform: translateY(6px); transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+.card.on { opacity: 1; transform: none; }
+.still .card { transition: none; }
+.card .head { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.card .head i { width: 10px; height: 10px; border-radius: 50%; border: 2.5px solid var(--judge); flex: none; }
+.card .who { font-size: 13px; font-weight: 600; margin-top: 7px; display: flex; justify-content: space-between; }
+.card .who em { font-style: normal; font-weight: 500; color: var(--ink-2); }
+.card .who b { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); }
+.card .who b::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--judge); }
+.strip img { display: block; width: 100%; aspect-ratio: 774 / 152; object-fit: cover; border-radius: 5px; margin-top: 3px; background: var(--floor); }
+.card .verdict { font-size: 16px; font-weight: 650; margin-top: 8px; line-height: 1.3; }
+.card .reason { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; font-style: italic; }
+.card .foot { font-size: 12px; color: var(--ink-3); margin-top: 7px; }
+.card.end .head i { border-color: var(--queen); background: var(--queen); }
+.card.end .big { font-size: 21px; font-weight: 650; line-height: 1.2; }
+.card.end .nums { font-size: 14px; margin-top: 6px; color: var(--ink); }
+.card.end .nums span { white-space: nowrap; }
+.card.end .ret { font-size: 30px; font-weight: 650; margin-top: 4px; }
+.card.end .ret small { font-size: 14px; font-weight: 450; color: var(--ink-2); margin-left: 6px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); padding: 7px 9px; font-size: 12.5px; max-width: 290px; display: none; z-index: 5; }
+.tip b { font-size: 14px; }
+.tip div { color: var(--ink-2); }
+.timeline { margin-top: 10px; }
+#strip { display: block; width: 100%; height: 118px; cursor: pointer; }
+#strip text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink-2); }
+#strip .value { fill: var(--ink); font-variant-numeric: tabular-nums; }
+.transport { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.transport button, .transport select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+.transport button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); min-width: 84px; }
+.transport input[type=range] { flex: 1; accent-color: var(--queen); margin: 0; }
+.transport .left { width: 100px; flex: none; }
+.transport .right { width: 58px; flex: none; }
+.transport select { width: 58px; padding: 5px 4px; }
+.controls { display: flex; align-items: center; gap: 14px; }
+#follow { display: none; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+#follow.shown { display: inline-block; }
+#follow.on { border-color: var(--queen); }
+details { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+details table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+details th, details td { padding: 3px 12px 3px 0; text-align: right; border-bottom: 1px solid var(--grid); }
+details th:first-child, details td:first-child, details th:nth-child(2), details td:nth-child(2) { text-align: left; }
+details td { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 id="round">Round</h1>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="controls">
+      <div class="status" id="status"><span class="pulse"></span><span id="statusText"></span></div>
+      <button id="follow" type="button">Follow live</button>
+    </div>
+  </header>
+  <div class="legend" id="legend"></div>
+  <div class="stage" id="stage">
+    <canvas id="map" role="img" aria-label="Every label of the run as an ant on a map of what it does"></canvas>
+    <div class="card" id="card" aria-live="polite"></div>
+    <div class="card end" id="end"></div>
+    <div class="tip" id="tip"></div>
+  </div>
+  <div class="timeline">
+    <svg id="strip" role="img" aria-label="Confidence, ants alive and the queen's return over the rounds"></svg>
+    <div class="transport">
+      <div class="left"><button class="primary" id="play" type="button">Play</button></div>
+      <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time in the run">
+      <div class="right">
+        <select id="speed" aria-label="Speed">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <details id="numbers"><summary>Numbers of this round</summary><table id="table"></table></details>
+</main>
+<script>
+const DATA = __COLONY_DATA__;
+const POLL = __COLONY_POLL__;
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const GLIDE = 0.9, TRAIL = 6, LEFT = 112, RIGHT = 70;
+const canvas = $("map"), ctx = canvas.getContext("2d");
+let data = DATA, states = [], headings = [], deaths = [], durations = [], N = 0, tMax = 0;
+let t = 0, playing = false, speed = 1, following = false, dirty = true, wall = performance.now();
+let view = null, dom = null, colors = {}, drawn = [], trustDrawn = null, cardFor = null, endShown = false;
+let edgeSince = null, lastFrame = -1, stamp = DATA.stamp || null;
+
+function el(tag, cls, parent, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function svgEl(tag, attrs, parent) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = (p) => p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+function lerpAngle(a, b, p) {
+  let d = b - a;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * p;
+}
+function seedAngle(k) {
+  const s = Math.sin(k * 12.9898 + 4.1414) * 43758.5453;
+  return (s - Math.floor(s)) * 2 * Math.PI;
+}
+function fmtJ(v) {
+  if (v === null || v === undefined) return "–";
+  return Math.abs(v) >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(1);
+}
+function fmt(v, digits = 2) { return v === null || v === undefined ? "–" : v.toFixed(digits); }
+function readColors() {
+  const s = getComputedStyle(document.documentElement);
+  for (const name of ["surface", "floor", "ink", "ink-2", "ink-3", "grid", "axis", "queen", "judge", "ant", "aside", "pillar", "item"]) {
+    colors[name] = s.getPropertyValue("--" + name).trim();
+  }
+}
+function judgeName() {
+  const j = data.judge || {};
+  if (!j.simulated) return j.name || "the judge";
+  return "the simulated judge";
+}
+function judgeFoot(verb) {
+  const j = data.judge || {};
+  if (!j.simulated) return `${verb} by ${j.name}`;
+  if (j.p === 0.5) return `${verb} by a simulated judge that flips a coin`;
+  return `${verb} by the simulated judge` + (j.p ? ` (right ${Math.round(j.p * 100)}% of the time)` : "");
+}
+
+function moments(i) { return i < N ? data.rounds[i].moments || [] : []; }
+function hasCompare(i) { return moments(i).some((m) => m.kind === "compare"); }
+function hasShownGrade(i) { return moments(i).some((m) => m.kind === "grade" && (m.reason || m.strips)); }
+function duration(i) {
+  if (i >= N) return 4;
+  return 1.3 + (hasCompare(i) ? 2.8 : hasShownGrade(i) ? 1.0 : 0);
+}
+function glide(i) { return Math.min(0.75, GLIDE / durations[i]); }
+
+function prepare() {
+  N = data.rounds.length;
+  states = data.rounds.map((r) => new Map(r.ants.map((a) => [a.k, a])));
+  if (data.end && N) {
+    const last = states[N - 1], q = last.get(data.end.label) || {};
+    const x = data.end.x ?? q.x, y = data.end.y ?? q.y;
+    if (x !== undefined && y !== undefined) {
+      states.push(new Map([[data.end.label, {k: data.end.label, x, y, w: 1, J: data.end.J, s: "queen", path: data.end.path || q.path, end: true}]]));
+    } else {
+      states.push(new Map());
+    }
+  }
+  durations = states.map((_, i) => duration(i));
+  const spanX = data.map.x.domain[1] - data.map.x.domain[0], spanY = data.map.y.domain[1] - data.map.y.domain[0];
+  headings = [];
+  let known = new Map();
+  states.forEach((cur, i) => {
+    const h = new Map(), prev = i ? states[i - 1] : null;
+    for (const [k, a] of cur) {
+      const b = prev && prev.get(k);
+      let angle = known.has(k) ? known.get(k) : seedAngle(k);
+      if (b) {
+        const dx = (a.x - b.x) / spanX, dy = (a.y - b.y) / spanY;
+        if (Math.hypot(dx, dy) > 0.004) angle = Math.atan2(-dy, dx);
+      }
+      h.set(k, angle);
+      known.set(k, angle);
+    }
+    headings.push(h);
+  });
+  deaths = [];
+  data.rounds.forEach((r, i) => r.died.forEach((d) => deaths.push({...d, i})));
+  const finished = !data.live && data.end && N;
+  tMax = N === 0 ? 0 : finished ? states.length - 1e-6 : N - 1e-6;
+  if (!dom) dom = {x: [...data.map.x.domain], y: [...data.map.y.domain]};
+  $("scrub").max = String(Math.max(tMax, 0.001));
+  buildLegend();
+  buildTimeline();
+  updateHeader();
+  dirty = true;
+}
+
+function layout() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = Math.max(320, r.width), H = Math.max(240, r.height);
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const kind = data.map.kind;
+  let plot, inner;
+  if (kind === "walker") {
+    plot = {x: 70, y: 40, w: W - 70 - 22, h: H - 40 - 50};
+    inner = {x: plot.x, y: plot.y + 18, w: plot.w - 16, h: plot.h - 18};
+  } else {
+    const dx = dom.x[1] - dom.x[0], dy = dom.y[1] - dom.y[0], pad = kind === "arena" ? 24 : 40;
+    const s = Math.min((W - 2 * pad) / dx, (H - 2 * pad - 10) / dy);
+    plot = {x: (W - s * dx) / 2, y: (H - s * dy) / 2, w: s * dx, h: s * dy};
+    inner = plot;
+  }
+  const X = (v) => inner.x + (v - dom.x[0]) / (dom.x[1] - dom.x[0]) * inner.w;
+  const Y = (v) => inner.y + inner.h - (v - dom.y[0]) / (dom.y[1] - dom.y[0]) * inner.h;
+  view = {W, H, plot, X, Y, sx: inner.w / (dom.x[1] - dom.x[0]), sy: inner.h / (dom.y[1] - dom.y[0])};
+}
+
+function scene(i, u) {
+  const g = glide(i), p = ease(clamp(u / g)), turn = ease(clamp(u / (g * 0.4)));
+  const cur = states[i], prev = i > 0 ? states[i - 1] : null, out = [];
+  if (!cur) return {ants: out, p};
+  for (const [k, a] of cur) {
+    const b = prev && prev.get(k);
+    const before = i > 0 && headings[i - 1].has(k) ? headings[i - 1].get(k) : headings[i].get(k);
+    const ant = {k, s: a.s, J: a.J, raw: a, alpha: 1, crown: a.s === "queen" ? 1 : 0, moving: false};
+    if (b) {
+      ant.x = lerp(b.x, a.x, p);
+      ant.y = lerp(b.y, a.y, p);
+      ant.w = lerp(b.w, a.w, p);
+      ant.moving = p < 1 && (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) > 0;
+      if (a.s === "queen" && b.s !== "queen") ant.crown = p;
+      if (a.s !== "queen" && b.s === "queen") ant.crown = 1 - p;
+      if (a.path && b.path && a.path.length === b.path.length) ant.path = a.path.map((q, j) => [lerp(b.path[j][0], q[0], p), lerp(b.path[j][1], q[1], p)]);
+      else ant.path = a.path;
+    } else {
+      Object.assign(ant, {x: a.x, y: a.y, w: a.w, path: a.path, alpha: p});
+    }
+    ant.angle = lerpAngle(before, headings[i].get(k), turn);
+    out.push(ant);
+  }
+  if (prev) {
+    for (const [k, b] of prev) {
+      if (cur.has(k)) continue;
+      out.push({k, s: b.s, J: b.J, raw: b, x: b.x, y: b.y, w: b.w, path: b.path, alpha: 1 - p, crown: b.s === "queen" ? 1 - p : 0, dying: true, angle: headings[i - 1].get(k)});
+    }
+  }
+  return {ants: out, p};
+}
+
+function antSize(w) { return 9 + 30 * Math.sqrt(Math.max(0, w || 0)); }
+function antColor(s) { return s === "queen" ? colors.queen : s === "aside" ? colors.aside : colors.ant; }
+
+function drawAnt(x, y, L, angle, color, alpha, swing) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const legs = [[-0.02, 1], [0.04, 1], [0.1, 1]];
+  ctx.lineCap = "round";
+  const body = () => {
+    ctx.beginPath();
+    ctx.ellipse(-0.27 * L, 0, 0.27 * L, 0.18 * L, 0, 0, 2 * Math.PI);
+    ctx.moveTo(0.1 * L, 0);
+    ctx.ellipse(0.02 * L, 0, 0.12 * L, 0.09 * L, 0, 0, 2 * Math.PI);
+    ctx.moveTo(0.38 * L, 0);
+    ctx.arc(0.27 * L, 0, 0.12 * L, 0, 2 * Math.PI);
+  };
+  const limbs = () => {
+    ctx.beginPath();
+    [-1, 1].forEach((side) => {
+      [-0.9, 0, 0.9].forEach((spread, j) => {
+        const a = side * (Math.PI / 2 + spread * 0.55) + (j % 2 ? -1 : 1) * swing * side;
+        const sx = (legs[j][0]) * L;
+        ctx.moveTo(sx, 0);
+        const kx = sx + Math.cos(a) * 0.22 * L, ky = Math.sin(a) * 0.22 * L;
+        ctx.lineTo(kx, ky);
+        ctx.lineTo(kx + Math.cos(a + side * 0.6) * 0.16 * L - 0.04 * L, ky + Math.sin(a) * 0.12 * L);
+      });
+      ctx.moveTo(0.33 * L, side * 0.05 * L);
+      ctx.quadraticCurveTo(0.46 * L, side * 0.1 * L, 0.52 * L, side * 0.2 * L);
+    });
+  };
+  const thin = Math.max(1, L * 0.055);
+  ctx.strokeStyle = colors.surface;
+  ctx.lineWidth = thin + 2.2;
+  limbs();
+  ctx.stroke();
+  ctx.lineWidth = 2.2;
+  body();
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thin;
+  limbs();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  body();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCrown(x, y, L, alpha) {
+  if (alpha <= 0) return;
+  const s = Math.max(9, L * 0.42), top = y - L * 0.5 - s * 0.95;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(x - s / 2, top + s * 0.62);
+  ctx.lineTo(x - s / 2, top + s * 0.08);
+  ctx.lineTo(x - s / 4, top + s * 0.36);
+  ctx.lineTo(x, top);
+  ctx.lineTo(x + s / 4, top + s * 0.36);
+  ctx.lineTo(x + s / 2, top + s * 0.08);
+  ctx.lineTo(x + s / 2, top + s * 0.62);
+  ctx.closePath();
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = colors.surface;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = colors.queen;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, L * 0.62, 0, 2 * Math.PI);
+  ctx.strokeStyle = colors.queen;
+  ctx.globalAlpha = alpha * 0.55;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function text(str, x, y, opts = {}) {
+  ctx.save();
+  ctx.font = `${opts.weight || 400} ${opts.size || 12}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  ctx.fillStyle = opts.color || colors["ink-2"];
+  ctx.textAlign = opts.align || "left";
+  ctx.textBaseline = opts.base || "alphabetic";
+  if (opts.halo) {
+    ctx.strokeStyle = colors.surface;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.strokeText(str, x, y);
+  }
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+function ticks(lo, hi, step) {
+  const out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v / step) * step);
+  return out;
+}
+
+function drawWalkerFrame() {
+  const {plot, X, Y} = view;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = colors.grid;
+  const xs = ticks(dom.x[0], dom.x[1], 0.2), ys = ticks(dom.y[0], dom.y[1], 0.25);
+  ctx.beginPath();
+  xs.forEach((v) => { ctx.moveTo(Math.round(X(v)) + 0.5, plot.y); ctx.lineTo(Math.round(X(v)) + 0.5, plot.y + plot.h); });
+  ys.forEach((v) => { ctx.moveTo(plot.x, Math.round(Y(v)) + 0.5); ctx.lineTo(plot.x + plot.w, Math.round(Y(v)) + 0.5); });
+  ctx.stroke();
+  ctx.strokeStyle = colors.axis;
+  ctx.beginPath();
+  ctx.moveTo(plot.x, plot.y + plot.h + 0.5);
+  ctx.lineTo(plot.x + plot.w, plot.y + plot.h + 0.5);
+  ctx.stroke();
+  xs.forEach((v) => text(v.toFixed(1), X(v), plot.y + plot.h + 16, {align: "center", size: 11}));
+  ys.forEach((v) => text(v === 1 ? "1" : v === 0 ? "0" : v.toFixed(2), plot.x - 8, Y(v) + 4, {align: "right", size: 11}));
+  text("torso height (m)  →", plot.x + plot.w / 2, plot.y + plot.h + 38, {align: "center", size: 12.5, color: colors.ink});
+  ctx.save();
+  ctx.translate(plot.x - 44, plot.y + plot.h / 2);
+  ctx.rotate(-Math.PI / 2);
+  text("gait evenness  →", 0, 0, {align: "center", size: 12.5, color: colors.ink});
+  ctx.restore();
+  for (const c of data.map.corners || []) {
+    const right = c.at.endsWith("r"), top = c.at.startsWith("t");
+    const x = right ? plot.x + plot.w : top ? plot.x : plot.x + 12, y = top ? plot.y - 13 : plot.y + plot.h - 12;
+    if (c.wanted) {
+      text("★ " + c.text, x, y, {align: right ? "right" : "left", size: 14, weight: 650, color: colors.ink, halo: true});
+    } else {
+      text(c.text, x, y, {align: right ? "right" : "left", size: 13, color: colors["ink-3"], halo: true});
+    }
+  }
+}
+
+function drawArenaFrame() {
+  const a = data.map.arena, {X, Y, sx, plot} = view;
+  ctx.fillStyle = colors.floor;
+  ctx.beginPath();
+  ctx.roundRect(X(-a.floor[0]), Y(a.floor[1]), 2 * a.floor[0] * sx, 2 * a.floor[1] * sx, 10);
+  ctx.fill();
+  const [px, py, pr] = a.pillar;
+  ctx.fillStyle = colors.pillar;
+  ctx.beginPath();
+  ctx.arc(X(px), Y(py), pr * sx, 0, 2 * Math.PI);
+  ctx.fill();
+  text("pillar", X(px), Y(py) + 4, {align: "center", size: 12, color: colors["ink-2"]});
+  const [ix, iy, ir] = a.item;
+  ctx.fillStyle = colors.item;
+  ctx.beginPath();
+  ctx.arc(X(ix), Y(iy), Math.max(ir * sx, 5), 0, 2 * Math.PI);
+  ctx.fill();
+  text("fragile item", X(ix), Y(iy) + Math.max(ir * sx, 5) + 15, {align: "center", size: 12, halo: true});
+  const [gx, gy, gr] = a.goal;
+  ctx.strokeStyle = colors.ink;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(X(gx), Y(gy), Math.max(gr * sx, 7), 0, 2 * Math.PI);
+  ctx.stroke();
+  text("goal", X(gx), Y(gy) - Math.max(gr * sx, 7) - 7, {align: "center", size: 12, halo: true});
+  ctx.strokeStyle = colors["ink-3"];
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(X(a.start[0]), Y(0));
+  ctx.lineTo(X(a.start[1]), Y(0));
+  ctx.stroke();
+  text("start", X((a.start[0] + a.start[1]) / 2), Y(0) + 18, {align: "center", size: 12, halo: true});
+  for (const c of data.map.corners || []) {
+    const y = c.at === "top" ? plot.y + 22 : plot.y + plot.h - 12;
+    text((c.wanted ? "★ " : "") + c.text, X(0), y, {align: "center", size: c.wanted ? 14 : 13, weight: c.wanted ? 650 : 400, color: c.wanted ? colors.ink : colors["ink-3"], halo: true});
+  }
+}
+
+function drawPlaneFrame() {
+  const {plot} = view;
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(plot.x + 0.5, plot.y + 0.5, plot.w - 1, plot.h - 1);
+  text(data.map.x.name + "  →", plot.x + plot.w / 2, plot.y + plot.h + 18, {align: "center", size: 12});
+}
+
+function drawDeaths(i, p) {
+  ctx.save();
+  ctx.strokeStyle = colors["ink-3"];
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  for (const d of deaths) {
+    if (d.i > i) continue;
+    const x = view.X(d.x), y = view.Y(d.y), r = 3.6;
+    ctx.globalAlpha = (d.i === i ? p : 1) * 0.75;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawTrails(i, ants) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const ant of ants) {
+    if (ant.dying && ant.alpha < 0.05) continue;
+    const pts = [];
+    for (let j = Math.max(0, i - TRAIL); j < i; j++) {
+      const a = states[j] && states[j].get(ant.k);
+      if (a) pts.push([view.X(a.x), view.Y(a.y), i - j]);
+    }
+    pts.push([view.X(ant.x), view.Y(ant.y), 0]);
+    ctx.strokeStyle = antColor(ant.s);
+    ctx.lineWidth = ant.s === "queen" ? 2 : 1.5;
+    for (let j = 1; j < pts.length; j++) {
+      const age = pts[j - 1][2];
+      ctx.globalAlpha = 0.34 * (1 - age / (TRAIL + 1)) * ant.alpha;
+      ctx.beginPath();
+      ctx.moveTo(pts[j - 1][0], pts[j - 1][1]);
+      ctx.lineTo(pts[j][0], pts[j][1]);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPaths(ants) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const order = [...ants].sort((a, b) => (a.s === "queen") - (b.s === "queen"));
+  for (const ant of order) {
+    if (!ant.path) continue;
+    const queen = ant.s === "queen";
+    ctx.strokeStyle = antColor(ant.s);
+    ctx.globalAlpha = (queen ? 0.6 : ant.s === "aside" ? 0.22 : 0.2) * ant.alpha;
+    ctx.lineWidth = queen ? 2.5 : 1.5;
+    ctx.beginPath();
+    ant.path.forEach(([x, y], j) => j ? ctx.lineTo(view.X(x), view.Y(y)) : ctx.moveTo(view.X(x), view.Y(y)));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function trustAt(i, u) {
+  const g = glide(i), p = ease(clamp(u / g));
+  const radius = (j) => j < N && data.rounds[j].trust ? data.rounds[j].trust : null;
+  if (i >= N) {
+    const r = radius(N - 1);
+    return r ? {r: [r[0] * (1 - p), r[1] * (1 - p)], alpha: 1 - p, rho: data.rounds[N - 1].rho} : null;
+  }
+  const now = radius(i), before = i > 0 ? radius(i - 1) : null;
+  if (!now) return null;
+  const r = before ? [lerp(before[0], now[0], p), lerp(before[1], now[1], p)] : now;
+  return {r, alpha: before ? 1 : p, rho: data.rounds[i].rho};
+}
+
+function drawTrust(trust, queen, ants) {
+  trustDrawn = null;
+  if (!trust || !queen) return;
+  const cx = view.X(queen.x), cy = view.Y(queen.y), rx = trust.r[0] * view.sx, ry = trust.r[1] * view.sy;
+  if (!(rx > 0.5 && ry > 0.5)) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(view.plot.x, view.plot.y, view.plot.w, view.plot.h);
+  ctx.clip();
+  ctx.globalAlpha = trust.alpha;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
+  ctx.fillStyle = colors.queen;
+  ctx.globalAlpha = 0.07 * trust.alpha;
+  ctx.fill();
+  ctx.globalAlpha = 0.75 * trust.alpha;
+  ctx.setLineDash([7, 5]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = colors.queen;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  const {plot} = view, places = ants.map((a) => [view.X(a.x), view.Y(a.y), antSize(a.w)]);
+  const spots = [[cx, cy - ry - 7, "center"], [cx, cy + ry + 17, "center"], [cx + rx + 6, cy + 4, "left"], [cx - rx - 6, cy + 4, "right"], [cx, plot.y + plot.h - 34, "center"]];
+  const inside = ([x, y, align]) => y > plot.y + 30 && y < plot.y + plot.h - 26 && (align === "center" ? x > plot.x + 40 && x < plot.x + plot.w - 40 : align === "left" ? x < plot.x + plot.w - 80 : x > plot.x + 80);
+  const free = ([x, y, align]) => places.every(([px, py, L]) => Math.hypot(px - (align === "left" ? x + 34 : align === "right" ? x - 34 : x), py - y + 4) > L * 0.6 + 34);
+  const spot = spots.find((p) => inside(p) && free(p)) || spots.find(inside);
+  if (spot && trust.alpha > 0.3) text("trust circle", spot[0], spot[1], {align: spot[2], size: 12, color: colors["ink-2"], halo: true});
+  trustDrawn = {cx, cy, rx, ry, rho: trust.rho};
+}
+
+function pulse(now) { return 0.5 + 0.5 * Math.sin(now / 160); }
+
+function drawJudge(i, u, ants, now) {
+  if (i >= N || u < glide(i)) return;
+  const at = new Map(ants.filter((a) => !a.dying).map((a) => [a.k, a]));
+  ctx.save();
+  for (const m of moments(i)) {
+    if (m.kind !== "compare") continue;
+    const a = at.get(m.rival), b = at.get(m.queen);
+    if (!a || !b) continue;
+    const ax = view.X(a.x), ay = view.Y(a.y), bx = view.X(b.x), by = view.Y(b.y);
+    ctx.strokeStyle = colors.judge;
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.9;
+    if (m.winner === null || m.winner === undefined) ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawJudgeMarks(i, u, ants, now) {
+  if (i >= N || u < glide(i)) return;
+  const at = new Map(ants.filter((a) => !a.dying).map((a) => [a.k, a]));
+  const shine = playing ? pulse(now) : 1;
+  const ring = (ant, width, extra) => {
+    const L = antSize(ant.w), x = view.X(ant.x), y = view.Y(ant.y);
+    ctx.beginPath();
+    ctx.arc(x, y, L * 0.62 + 5 + extra + 3 * shine, 0, 2 * Math.PI);
+    ctx.strokeStyle = colors.surface;
+    ctx.lineWidth = width + 3;
+    ctx.globalAlpha = 0.9;
+    ctx.stroke();
+    ctx.strokeStyle = colors.judge;
+    ctx.lineWidth = width;
+    ctx.globalAlpha = 0.55 + 0.45 * shine;
+    ctx.stroke();
+  };
+  ctx.save();
+  let compared = false;
+  for (const m of moments(i)) {
+    if (m.kind !== "compare") continue;
+    const a = at.get(m.rival), b = at.get(m.queen);
+    if (a) ring(a, 2.5, 0);
+    if (b) ring(b, 2.5, 0);
+    compared = true;
+    const w = m.winner === null || m.winner === undefined ? null : at.get(m.winner);
+    if (w) {
+      const L = antSize(w.w), x = view.X(w.x) + L * 0.62 + 6, y = view.Y(w.y) - L * 0.62 - 4;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, 2 * Math.PI);
+      ctx.fillStyle = colors.judge;
+      ctx.fill();
+      ctx.strokeStyle = colors.surface;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 4, y);
+      ctx.lineTo(x - 1, y + 3.2);
+      ctx.lineTo(x + 4.4, y - 3.4);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    }
+  }
+  for (const m of moments(i)) {
+    if (m.kind !== "grade") continue;
+    const a = at.get(m.label);
+    if (!a) continue;
+    if (compared) continue;
+    ring(a, 1.6, 2);
+    if (!(m.reason || m.strips)) {
+      const L = antSize(a.w);
+      text(`graded ${fmt(m.grade)}`, view.X(a.x) + L * 0.62 + 10, view.Y(a.y) + L * 0.62 + 14, {size: 12, color: colors.ink, halo: true, weight: 600});
+    }
+  }
+  ctx.restore();
+}
+
+function drawEndHalo(i, u, ants) {
+  if (i < N || !data.end) return;
+  const q = ants.find((a) => a.s === "queen" && !a.dying);
+  if (!q) return;
+  const p = ease(clamp(u / glide(i))), x = view.X(q.x), y = view.Y(q.y), L = antSize(q.w);
+  ctx.save();
+  for (let j = 0; j < 3; j++) {
+    ctx.beginPath();
+    ctx.arc(x, y, L * 0.62 + 8 + j * 9, 0, 2 * Math.PI);
+    ctx.strokeStyle = colors.queen;
+    ctx.globalAlpha = p * (0.5 - j * 0.14);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function draw(now) {
+  readColorsOnce();
+  layout();
+  const {W, H} = view;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(0, 0, W, H);
+  const kind = data.map.kind;
+  if (kind === "walker") drawWalkerFrame();
+  else if (kind === "arena") drawArenaFrame();
+  else drawPlaneFrame();
+  drawn = [];
+  if (!states.length) {
+    text(data.live ? "Waiting for the first round…" : "This run has no rounds.", W / 2, H / 2, {align: "center", size: 16, color: colors["ink-2"], halo: true});
+    return;
+  }
+  const i = Math.min(Math.floor(t), states.length - 1), u = t - i;
+  const {ants, p} = scene(i, u);
+  drawDeaths(i < N ? i : N - 1, i < N ? p : 1);
+  if (kind === "arena") drawPaths(ants);
+  drawTrails(i, ants);
+  const queen = ants.find((a) => a.s === "queen" && !a.dying) || ants.find((a) => a.s === "queen");
+  drawTrust(trustAt(i, u), queen, ants.filter((a) => a.alpha > 0.2));
+  drawJudge(i, u, ants, now);
+  const rank = (a) => a.dying ? 0 : a.s === "aside" ? 1 : a.s === "queen" ? 3 : 2;
+  const order = [...ants].sort((a, b) => rank(a) - rank(b) || a.w - b.w);
+  const swing = playing ? Math.sin(now / 70) * 0.35 : 0;
+  for (const a of order) {
+    if (a.alpha <= 0.01) continue;
+    const L = antSize(a.w), x = view.X(a.x), y = view.Y(a.y);
+    drawAnt(x, y, L, a.angle, antColor(a.s), a.alpha * (a.s === "aside" ? 0.9 : 1), a.moving ? swing : 0);
+    if (!a.dying) drawn.push({a, x, y, L});
+  }
+  for (const a of order) if (a.crown > 0) drawCrown(view.X(a.x), view.Y(a.y), antSize(a.w), a.crown * a.alpha);
+  drawJudgeMarks(i, u, ants, now);
+  drawEndHalo(i, u, ants);
+  updateCards(i, u, queen, ants);
+  if (i !== lastFrame) {
+    lastFrame = i;
+    updateHeader();
+    updateTable(i);
+  }
+}
+let colorsRead = false;
+function readColorsOnce() { if (!colorsRead) { readColors(); colorsRead = true; } }
+
+function placeCard(card, points) {
+  const W = view.W, H = view.H, w = card.offsetWidth || 356, h = card.offsetHeight || 300, m = 14;
+  const spots = [[W - w - m, m], [m, m], [W - w - m, H - h - m], [m, H - h - m]];
+  let best = spots[0], score = -Infinity;
+  for (const [x, y] of spots) {
+    let s = 0;
+    for (const [px, py] of points) {
+      const dx = Math.max(x - px, 0, px - (x + w)), dy = Math.max(y - py, 0, py - (y + h));
+      const d = Math.hypot(dx, dy);
+      s += d < 30 ? -1000 + d : Math.min(d, 400);
+    }
+    if (s > score + 1e-6) { score = s; best = [x, y]; }
+  }
+  card.style.left = best[0] + "px";
+  card.style.top = best[1] + "px";
+}
+
+function imageSrc(name) {
+  return (data.images && data.images[name]) || ("judge/" + encodeURIComponent(name));
+}
+function strip(parent, name, what) {
+  const box = el("div", "strip", parent);
+  ["first", "last"].forEach((half, j) => {
+    const img = el("img", "", box);
+    img.alt = `${what}: the ${half} four frames of the strip the judge saw`;
+    img.style.objectPosition = j ? "100% 0" : "0 0";
+    img.addEventListener("load", () => {
+      if (img.naturalWidth > 5 * img.naturalHeight) img.style.aspectRatio = `${img.naturalWidth / 2} / ${img.naturalHeight}`;
+      else if (j) img.remove();
+      else { img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`; img.style.objectFit = "contain"; }
+    });
+    img.src = imageSrc(name);
+  });
+}
+
+function verdict(m) {
+  if (m.votes === null || m.votes === undefined) return "No clear answer: the queen stays";
+  if (m.winner === null || m.winner === undefined) return `Split, ${m.votes} of ${m.of}: the queen stays`;
+  if (m.winner === m.rival) return `${m.votes} of ${m.of} answers prefer label ${m.rival}` + (m.switched ? ": the new queen" : "");
+  return `${m.of - m.votes} of ${m.of} answers prefer the queen: she stays`;
+}
+
+function buildCard(i) {
+  const card = $("card");
+  card.textContent = "";
+  const ms = moments(i), compares = ms.filter((m) => m.kind === "compare"), grade = ms.find((m) => m.kind === "grade");
+  const head = el("div", "head", card);
+  el("i", "", head);
+  if (compares.length) {
+    const m = compares.find((c) => c.switched) || compares[0];
+    el("span", "", head, `Two ants earn the same, so ${judgeName()} is asked`);
+    const row = (k, label) => {
+      const who = el("div", "who", card);
+      el("span", "", who, label);
+      if (m.winner === k) el("b", "", who, "preferred");
+      else el("em", "", who, "");
+      if (m.strips) strip(card, m.strips[k === m.rival ? 0 : 1], label);
+    };
+    row(m.rival, `label ${m.rival}`);
+    row(m.queen, `the queen, label ${m.queen}`);
+    el("div", "verdict", card, verdict(m));
+    if (m.reason) el("p", "reason", card, `“${m.reason}”`);
+    if (compares.length > 1) el("div", "foot", card, `and ${compares.length - 1} more comparison${compares.length > 2 ? "s" : ""} this round`);
+    if (grade && grade.reason) el("div", "foot", card, `Then grades the queen ${fmt(grade.grade)} of 1.`);
+    el("div", "foot", card, judgeFoot("picked"));
+  } else if (grade) {
+    el("span", "", head, `${judgeName()[0].toUpperCase() + judgeName().slice(1)} grades the queen`);
+    if (grade.strips) strip(card, grade.strips[0], `label ${grade.label}`);
+    el("div", "verdict", card, `${fmt(grade.grade)} of 1`);
+    if (grade.reason) el("p", "reason", card, `“${grade.reason}”`);
+    el("div", "foot", card, judgeFoot("graded"));
+  }
+}
+
+function buildEnd() {
+  const card = $("end"), e = data.end;
+  card.textContent = "";
+  const head = el("div", "head", card);
+  el("i", "", head);
+  el("span", "", head, "Where the colony settled");
+  if (e.words) el("div", "big", card, e.words);
+  if (e.gait) {
+    const nums = el("div", "nums", card), g = e.gait;
+    [`torso ${fmt(g.torso_height)} m`, `limp ${fmt(g.limp)}`, `${fmt(g.speed, 1)} m/s`, `tilt ${Math.round(g.torso_tilt)}°`].forEach((s, j) => {
+      if (j) nums.appendChild(document.createTextNode(" · "));
+      el("span", "", nums, s);
+    });
+  }
+  const ret = el("div", "ret", card, fmtJ(e.J));
+  el("small", "", ret, "return");
+  el("div", "foot", card, `label ${e.label} · ${e.rounds} rounds · stopped: ${e.stop}`);
+  if (e.acceptable === false) el("div", "foot", card, "Its grades stayed too low: no acceptable behavior was found.");
+}
+
+function updateCards(i, u, queen, ants) {
+  const card = $("card"), end = $("end");
+  const atEdge = data.live && t >= tMax - 1e-4;
+  const fresh = !atEdge || (edgeSince !== null && performance.now() - edgeSince < 10000);
+  const wanted = i < N && u >= glide(i) && fresh && (hasCompare(i) || hasShownGrade(i));
+  if (wanted) {
+    if (cardFor !== i) { buildCard(i); cardFor = i; }
+    const pts = [];
+    for (const m of moments(i)) {
+      for (const k of m.kind === "compare" ? [m.rival, m.queen] : [m.label]) {
+        const a = ants.find((x) => x.k === k && !x.dying);
+        if (a) pts.push([view.X(a.x), view.Y(a.y)]);
+      }
+    }
+    if (queen) pts.push([view.X(queen.x), view.Y(queen.y)]);
+    placeCard(card, pts);
+    card.classList.add("on");
+  } else {
+    card.classList.remove("on");
+  }
+  const ending = data.end && i >= N && u >= glide(i) * 0.8;
+  if (ending) {
+    if (!endShown) { buildEnd(); endShown = true; }
+    placeCard(end, queen ? [[view.X(queen.x), view.Y(queen.y)]] : []);
+    end.classList.add("on");
+  } else {
+    end.classList.remove("on");
+  }
+}
+
+function updateHeader() {
+  const i = Math.min(Math.floor(t), Math.max(states.length - 1, 0));
+  const total = data.live ? "" : ` of ${N}`;
+  const h = $("round");
+  h.textContent = "";
+  if (!N) h.textContent = "Waiting";
+  else if (i >= N) h.textContent = "The end";
+  else {
+    h.appendChild(document.createTextNode(`Round ${data.rounds[i].round + 1}`));
+    el("small", "", h, `${total} · ${data.rounds[i].alive} of ${data.K} ants alive`);
+  }
+  const kind = {walker: "explorers searching for a walk", arena: "explorers searching for a way to the goal", plane: "explorers"}[data.map.kind];
+  $("sub").textContent = `${data.title}  ·  ${data.K} ${kind}  ·  judged by ${judgeName()}`;
+  const status = $("status");
+  status.classList.toggle("live", POLL && data.live);
+  let said = data.live ? (POLL ? "live" : "not finished") : "finished";
+  if (POLL && data.live && data.updated) {
+    const ago = Math.max(0, Date.now() / 1000 - data.updated);
+    said += ` · last round ${ago < 90 ? Math.round(ago) + " s" : Math.round(ago / 60) + " min"} ago`;
+  }
+  if (POLL && lostServer) said = "the server stopped";
+  $("statusText").textContent = said;
+  $("follow").classList.toggle("shown", POLL && data.live);
+  $("follow").classList.toggle("on", following);
+  $("follow").textContent = following ? "Following live" : "Follow live";
+}
+
+function updateTable(i) {
+  if (!$("numbers").open) return;
+  const table = $("table");
+  table.textContent = "";
+  const head = el("tr", "", table);
+  const walker = data.map.kind === "walker";
+  ["label", "role", "share of robots", "return", walker ? "torso height (m)" : "x", walker ? "evenness" : "y"].forEach((s) => el("th", "", head, s));
+  const st = states[Math.min(i, states.length - 1)];
+  if (!st) return;
+  const role = {queen: "queen", explorer: "explorer", aside: "set aside"};
+  [...st.values()].sort((a, b) => b.w - a.w).forEach((a) => {
+    const tr = el("tr", "", table);
+    [String(a.k), role[a.s] || a.s, (100 * a.w).toFixed(1) + "%", fmtJ(a.J), fmt(a.x), fmt(a.y)].forEach((s) => el("td", "", tr, s));
+  });
+}
+
+function buildLegend() {
+  const box = $("legend");
+  box.textContent = "";
+  const item = (draw, label) => {
+    const s = el("span", "", box);
+    const svg = svgEl("svg", {width: 26, height: 18, viewBox: "0 0 26 18"}, s);
+    draw(svg);
+    el("span", "", s, label);
+  };
+  const ant = (svg, color, scale) => {
+    svgEl("ellipse", {cx: 9, cy: 10, rx: 5 * scale, ry: 3.4 * scale, fill: color}, svg);
+    svgEl("circle", {cx: 14.5, cy: 10, r: 2.2 * scale, fill: color}, svg);
+    svgEl("circle", {cx: 18.6, cy: 10, r: 2.3 * scale, fill: color}, svg);
+  };
+  item((svg) => { ant(svg, "var(--queen)", 1); svgEl("path", {d: "M10 5 L10 1.5 L12 3.4 L13.5 0.8 L15 3.4 L17 1.5 L17 5 Z", fill: "var(--queen)"}, svg); }, "queen: the favorite");
+  item((svg) => ant(svg, "var(--ant)", 0.8), "explorer, sized by its share of robots");
+  item((svg) => ant(svg, "var(--aside)", 0.8), "set aside by the gate");
+  item((svg) => svgEl("path", {d: "M9 5 L17 13 M17 5 L9 13", stroke: "var(--ink-3)", "stroke-width": 1.8, "stroke-linecap": "round"}, svg), "died here");
+  item((svg) => svgEl("ellipse", {cx: 13, cy: 9, rx: 11, ry: 7, fill: "none", stroke: "var(--queen)", "stroke-width": 1.5, "stroke-dasharray": "4 3"}, svg), "trust circle");
+  item((svg) => svgEl("circle", {cx: 13, cy: 9, r: 6, fill: "none", stroke: "var(--judge)", "stroke-width": 2.5}, svg), "the judge is asked");
+}
+
+let tl = null;
+function buildTimeline() {
+  const svg = $("strip");
+  svg.textContent = "";
+  const W = svg.getBoundingClientRect().width || 1000, plotW = W - LEFT - RIGHT;
+  const span = Math.max(tMax, 1), X = (v) => LEFT + clamp(v / span) * plotW;
+  const rows = [{key: "marks", y: 4, h: 14}, {key: "c", y: 22, h: 26, label: "confidence"}, {key: "alive", y: 54, h: 26, label: "ants alive"}, {key: "J", y: 86, h: 26, label: "queen's return"}];
+  const at = (i) => X(i + glide(i));
+  const defs = svgEl("defs", {}, svg);
+  const clip = svgEl("clipPath", {id: "past"}, defs);
+  const pastRect = svgEl("rect", {x: 0, y: 0, width: LEFT, height: 118}, clip);
+  const series = {
+    c: data.rounds.map((r) => r.c),
+    alive: data.rounds.map((r) => r.alive),
+    J: data.rounds.map((r) => r.J),
+  };
+  const domains = {c: [0, 1], alive: [0, Math.max(data.K, 1)]};
+  const Js = series.J.filter((v) => v !== null && v !== undefined).concat(data.end && data.end.J !== null && data.end.J !== undefined ? [data.end.J] : []);
+  domains.J = Js.length ? [Math.min(...Js), Math.max(...Js)] : [0, 1];
+  if (domains.J[1] - domains.J[0] < 1e-9) domains.J = [domains.J[0] - 1, domains.J[1] + 1];
+  const values = {};
+  for (const row of rows.slice(1)) {
+    const [lo, hi] = domains[row.key], Y = (v) => row.y + row.h - (v - lo) / (hi - lo) * row.h;
+    svgEl("line", {x1: LEFT, x2: LEFT + plotW, y1: row.y + row.h + 0.5, y2: row.y + row.h + 0.5, stroke: "var(--grid)", "stroke-width": 1}, svg);
+    const label = svgEl("text", {x: 0, y: row.y + row.h / 2 + 4}, svg);
+    label.textContent = row.label;
+    const pts = [];
+    series[row.key].forEach((v, i) => { if (v !== null && v !== undefined) pts.push([at(i), Y(v)]); });
+    if (row.key === "J" && data.end && data.end.J !== null && data.end.J !== undefined && states.length > N) pts.push([at(N), Y(data.end.J)]);
+    if (row.key === "alive" && data.end && states.length > N) pts.push([at(N), Y(1)]);
+    if (row.key === "c" && data.settings && data.settings.c_stop) {
+      const y = Y(data.settings.c_stop);
+      svgEl("line", {x1: LEFT, x2: LEFT + plotW, y1: y, y2: y, stroke: "var(--ink-3)", "stroke-width": 1.5, "stroke-dasharray": "6 4"}, svg);
+      const s = svgEl("text", {x: LEFT + 4, y: y - 3, "font-size": 10.5}, svg);
+      s.textContent = `stops at ${data.settings.c_stop}`;
+    }
+    const d = pts.map(([x, y], j) => (j ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1)).join(" ");
+    const step = row.key === "alive" ? pts.map(([x, y], j) => j ? `H${x.toFixed(1)} V${y.toFixed(1)}` : `M${x.toFixed(1)} ${y.toFixed(1)}`).join(" ") : d;
+    svgEl("path", {d: step, fill: "none", stroke: "var(--axis)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}, svg);
+    svgEl("path", {d: step, fill: "none", stroke: row.key === "c" ? "var(--queen)" : "var(--ink)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "clip-path": "url(#past)"}, svg);
+    values[row.key] = svgEl("text", {x: W - 4, y: row.y + row.h / 2 + 4, "text-anchor": "end", class: "value"}, svg);
+  }
+  for (let i = 0; i < N; i++) {
+    if (hasCompare(i)) {
+      const x = at(i), switched = moments(i).some((m) => m.switched);
+      svgEl("path", {d: `M${x} 4 L${x + 5} 10 L${x} 16 L${x - 5} 10 Z`, fill: switched ? "var(--judge)" : "var(--surface)", stroke: "var(--judge)", "stroke-width": 1.8}, svg);
+    } else if (moments(i).length) {
+      svgEl("line", {x1: at(i), x2: at(i), y1: 8, y2: 13, stroke: "var(--ink-3)", "stroke-width": 1.5}, svg);
+    }
+  }
+  const lab = svgEl("text", {x: 0, y: 14}, svg);
+  lab.textContent = "judge asked";
+  const cursor = svgEl("line", {x1: LEFT, x2: LEFT, y1: 2, y2: 114, stroke: "var(--ink)", "stroke-width": 1.5}, svg);
+  tl = {X, span, plotW, cursor, pastRect, values};
+  updateTimeline();
+}
+
+function updateTimeline() {
+  if (!tl) return;
+  const x = tl.X(t);
+  tl.cursor.setAttribute("x1", x);
+  tl.cursor.setAttribute("x2", x);
+  tl.pastRect.setAttribute("width", x + 3);
+  const i = Math.min(Math.floor(t), N - 1);
+  if (i >= 0 && N) {
+    const r = data.rounds[i], ended = t >= N && data.end;
+    tl.values.c.textContent = fmt(r.c);
+    tl.values.alive.textContent = ended ? "1" : String(r.alive);
+    tl.values.J.textContent = fmtJ(ended ? data.end.J : r.J);
+  }
+  $("scrub").value = String(t);
+}
+
+function seekFromX(clientX) {
+  const r = $("strip").getBoundingClientRect();
+  const v = clamp((clientX - r.left - LEFT) / tl.plotW) * tl.span;
+  setT(Math.min(v, tMax));
+  stop();
+}
+function setT(v) { t = clamp(v, 0, Math.max(tMax, 0)); dirty = true; }
+function stop() { playing = false; following = false; $("play").textContent = "Play"; updateHeader(); }
+function play() {
+  if (t >= tMax - 1e-4 && !data.live) t = 0;
+  playing = true;
+  $("play").textContent = "Pause";
+  dirty = true;
+}
+function follow() {
+  following = true;
+  t = N ? Math.max(0, Math.min(tMax, N - 1 + glide(N - 1))) : 0;
+  edgeSince = null;
+  play();
+  updateHeader();
+}
+
+function tick(now) {
+  const dt = Math.min(0.1, (now - wall) / 1000);
+  wall = now;
+  if (playing) {
+    const before = t;
+    let left = dt * speed;
+    while (left > 0 && t < tMax) {
+      const i = Math.floor(t), d = durations[Math.min(i, durations.length - 1)] || 1, room = (i + 1 - t) * d;
+      if (left < room) { t += left / d; left = 0; } else { t = i + 1; left -= room; }
+    }
+    if (t >= tMax) {
+      t = tMax;
+      if (edgeSince === null) edgeSince = now;
+      if (!data.live) stop();
+    } else {
+      edgeSince = null;
+    }
+    if (t !== before) dirty = true;
+  }
+  const resting = data.live && t >= tMax - 1e-4 && edgeSince !== null && now - edgeSince > 10500;
+  if (resting && !dirty) { requestAnimationFrame(tick); return; }
+  const flashing = N && Math.floor(t) < N && moments(Math.floor(t)).length;
+  if (dirty || playing || flashing) {
+    draw(now);
+    updateTimeline();
+    dirty = false;
+  }
+  requestAnimationFrame(tick);
+}
+
+let lostServer = false;
+async function poll() {
+  try {
+    const res = await fetch("colony.json", {cache: "no-store", headers: stamp ? {"If-None-Match": stamp} : {}});
+    lostServer = false;
+    if (res.status === 200) {
+      stamp = res.headers.get("ETag");
+      const next = await res.json();
+      const wasEdge = following;
+      const target = next.map;
+      data = next;
+      dom = dom || {x: [...target.x.domain], y: [...target.y.domain]};
+      endShown = false;
+      cardFor = null;
+      prepare();
+      if (wasEdge) { following = true; playing = true; $("play").textContent = "Pause"; }
+      if (t > tMax) t = tMax;
+    }
+  } catch (err) {
+    lostServer = true;
+  }
+  updateHeader();
+  setTimeout(poll, 4000);
+}
+
+function easeDomain() {
+  const target = data.map;
+  let moved = false;
+  for (const axis of ["x", "y"]) {
+    for (const j of [0, 1]) {
+      const goal = target[axis].domain[j], d = goal - dom[axis][j];
+      if (Math.abs(d) > 1e-6) { dom[axis][j] += Math.abs(d) < 1e-3 ? d : d * 0.12; moved = true; }
+    }
+  }
+  if (moved) dirty = true;
+  setTimeout(easeDomain, 30);
+}
+
+function tooltip(evt) {
+  const tip = $("tip"), r = canvas.getBoundingClientRect(), x = evt.clientX - r.left, y = evt.clientY - r.top;
+  let best = null, bestD = Infinity;
+  for (const d of drawn) {
+    const dist = Math.hypot(d.x - x, d.y - y);
+    if (dist < Math.max(16, d.L * 0.7) && dist < bestD) { best = d; bestD = dist; }
+  }
+  tip.textContent = "";
+  if (best) {
+    const a = best.a, role = {queen: "the queen, the favorite", explorer: "an explorer", aside: "set aside by the gate: it earns too little"}[a.s] || a.s;
+    el("b", "", tip, `label ${a.k}`);
+    el("div", "", tip, role);
+    el("div", "", tip, `${(100 * (a.raw.w ?? a.w)).toFixed(1)}% of the robots · return ${fmtJ(a.J)}`);
+    if (data.map.kind === "walker") el("div", "", tip, `torso ${fmt(a.raw.x)} m · evenness ${fmt(a.raw.y)} (limp ${fmt(1 - a.raw.y)})`);
+  } else if (trustDrawn) {
+    const q = Math.hypot((x - trustDrawn.cx) / trustDrawn.rx, (y - trustDrawn.cy) / trustDrawn.ry);
+    if (Math.abs(q - 1) < 0.12 || (q < 1 && data.map.kind !== "arena")) {
+      el("b", "", tip, "trust circle");
+      el("div", "", tip, `How far from the queen the search may go: radius ρ = ${fmt(trustDrawn.rho)}. It shrinks as confidence grows.`);
+      el("div", "", tip, data.map.kind === "plane" ? "Drawn as an upper bound: the plane shows only part of every distance." : "Approximate on this map: ρ is a distance over all features, and the ellipse shows how far each axis alone may move inside it.");
+    }
+  }
+  if (!tip.childNodes.length) {
+    const near = deaths.find((d) => d.i <= Math.floor(t) && Math.hypot(view.X(d.x) - x, view.Y(d.y) - y) < 8);
+    if (near) {
+      el("b", "", tip, `label ${near.k}`);
+      el("div", "", tip, `died here in round ${data.rounds[near.i].round + 1}` + (near.why ? `: ${near.why}` : ""));
+    }
+  }
+  if (!tip.childNodes.length) { tip.style.display = "none"; return; }
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, view.W - w - 6) + "px";
+  tip.style.top = Math.max(6, Math.min(y + 14, view.H - h - 6)) + "px";
+}
+
+function start() {
+  document.body.classList.add("still");
+  readColorsOnce();
+  prepare();
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has("speed")) { speed = Number(hash.get("speed")) || 1; $("speed").value = String(speed); }
+  const still = hash.has("t");
+  if (still) {
+    const v = hash.get("t");
+    setT(v === "end" ? tMax : Number(v));
+    if (data.live && t >= tMax - 1e-4) edgeSince = performance.now();
+  } else if (POLL && data.live) {
+    follow();
+  } else {
+    play();
+  }
+  draw(performance.now());
+  updateTimeline();
+  if (!still) requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("still")));
+  $("play").addEventListener("click", () => playing ? stop() : play());
+  $("scrub").addEventListener("input", (e) => { setT(Number(e.target.value)); stop(); });
+  $("speed").addEventListener("change", (e) => { speed = Number(e.target.value) || 1; });
+  $("follow").addEventListener("click", () => following ? stop() : follow());
+  const strip = $("strip");
+  let dragging = false;
+  strip.addEventListener("pointerdown", (e) => { dragging = true; strip.setPointerCapture(e.pointerId); seekFromX(e.clientX); });
+  strip.addEventListener("pointermove", (e) => { if (dragging) seekFromX(e.clientX); });
+  strip.addEventListener("pointerup", () => { dragging = false; });
+  canvas.addEventListener("pointermove", tooltip);
+  canvas.addEventListener("pointerleave", () => { $("tip").style.display = "none"; });
+  $("numbers").addEventListener("toggle", () => updateTable(Math.floor(t)));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); playing ? stop() : play(); }
+    if (e.code === "ArrowRight") { setT(Math.floor(t) + 1 + glide(Math.min(Math.floor(t) + 1, states.length - 1))); stop(); }
+    if (e.code === "ArrowLeft") { setT(Math.max(0, Math.floor(t) - 1 + glide(Math.max(Math.floor(t) - 1, 0)))); stop(); }
+  });
+  window.addEventListener("resize", () => { buildTimeline(); dirty = true; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColors(); dirty = true; });
+  easeDomain();
+  if (POLL) setTimeout(poll, 4000);
+  setInterval(updateHeader, 15000);
+  requestAnimationFrame(tick);
+}
+start();
+</script>
+</body>
+</html>

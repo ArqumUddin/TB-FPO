@@ -108,7 +108,7 @@ def finished(trial, band, y_stop):
 
 def baseline(files, job, measured, band, y_stop):
     """The final policy of a plain learner, from what was measured of it."""
-    wanted = files.config["utility"][job.task]
+    wanted = setup.utility_terms(files.config, job.task)
     try:
         utility = judge.utility(measured, wanted) if wanted and measured else None
     except KeyError:

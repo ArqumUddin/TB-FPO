@@ -1,5 +1,5 @@
 based_on: judge_check.yaml
-leave_out: [final_runs.tasks]
+leave_out: [final_runs.tasks, wishes]
 check:
   tasks: [point_mass, walker]
   pairs_per_bin: 20

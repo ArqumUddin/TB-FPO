@@ -1,0 +1,10 @@
+rounds: explore_rounds.yaml
+judges: judge_check.yaml
+
+groups:
+  rung1: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 10, rungs: [1]}}}
+  rung2: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 10, rungs: [2]}}}
+  rung3: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 10, rungs: [3]}}}
+
+arms:
+  claude-opus-5-5: {push: true, judge: claude-opus-5-5}

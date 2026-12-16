@@ -81,17 +81,20 @@ def random_units(n, d, rng):
     return draws / np.linalg.norm(draws, axis=1, keepdims=True)
 
 
-def scout_label(K, favorite):
-    """The challenger that always searches the undirected ring: the last label, unless that is the favorite."""
-    return K - 1 if favorite != K - 1 else K - 2
+def scout_label(K, favorite, labels=None):
+    """The challenger that always searches the undirected ring: the last label, unless that is the favorite. The last
+    of `labels`, if given."""
+    return max(k for k in (range(K) if labels is None else labels) if k != favorite)
 
 
-def targets(z_favorite, found, rho, favorite, K, rng, scout=True):
-    """Target t_i per directed challenger. A label that is not in the result keeps the undirected ring."""
+def targets(z_favorite, found, rho, favorite, K, rng, scout=True, labels=None):
+    """Target t_i per directed challenger. A label that is not in the result keeps the undirected ring. Only `labels`
+    are sent anywhere, all K unless given."""
     if found.eta == 0:
         return {}
-    left_out = {favorite, scout_label(K, favorite)} if scout else {favorite}
-    directed = [k for k in range(K) if k not in left_out]
+    labels = list(range(K) if labels is None else labels)
+    left_out = {favorite, scout_label(K, favorite, labels)} if scout else {favorite}
+    directed = [k for k in labels if k not in left_out]
     d = len(z_favorite)
     mixed = found.eta * found.g + (1 - found.eta) * random_units(len(directed), d, rng)
     return {k: z_favorite + rho * np.sqrt(d) * _unit(u) for k, u in zip(directed, mixed)}

@@ -56,6 +56,14 @@ def journey(args):
     print(f"{out}, {out.stat().st_size / 1e6:.1f} MB")
 
 
+def watch(args):
+    from src.experiments import colony
+    if not args.out:
+        return colony.serve(args.run, args.port)
+    out = colony.write(args.run, args.out)
+    print(f"{out}, {out.stat().st_size / 1e6:.1f} MB")
+
+
 def feature_scales(args):
     from src.experiments import feature_scales
     feature_scales.measure_missing(args.config)
@@ -130,6 +138,12 @@ def parse(arguments=None):
                               "routes and are steered to the wanted one, beside where every run of the plain learners "
                               "ended. It works offline.")
     option("--out", type=Path, default=REPO / "runs" / "journey.html")
+    option = command(watch, "Watch a run of the method as an ant colony in the browser, live while it trains: the "
+                            "labels as ants on a map of what they do, the queen's trust circle and the judge's "
+                            "questions. With --out, write the replay of a run as one page that works offline.")
+    option("run", type=Path, help="the folder of the run")
+    option("--port", type=int, default=8000, help="served at http://127.0.0.1:PORT")
+    option("--out", type=Path, help="write this HTML file instead of serving")
     config(command(feature_scales, "Measure what the features are divided by, where that is not stored yet."),
            "feature_scales.yaml")
     option = command(render_tasks, "Draw the start of every task.")

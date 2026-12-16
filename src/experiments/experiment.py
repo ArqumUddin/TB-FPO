@@ -13,7 +13,7 @@ from src.experiments import configs, setup
 from src.experiments.benchmark import GpuMemory, benchmark_tables
 from src.experiments.fpo_tasks import learner_check
 from src.experiments.runlog import MAIN, REPO, start_run
-from src.learners import fpopp, ppo
+from src.learners import fpopp, ppo, trpo
 from src.method import rounds
 from src.tasks import tasks
 
@@ -43,6 +43,7 @@ LEARNERS = {
     "fpopp": Learner(_train_fpopp,
                      lambda env, s, params: fpopp.policy(*params, fpopp.config_from_dict(s), env),
                      lambda s: fpopp.config_from_dict(s).steps_per_iteration),
+    "trpo": Learner(trpo.train, trpo.policy, lambda s: trpo.config_from_dict(s).steps_per_iteration),
 }
 LEARNERS["fpo"] = LEARNERS["fpopp"]
 

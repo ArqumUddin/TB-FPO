@@ -191,14 +191,38 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   approved, the steps after it use `short_rounds.yaml`. The push runs with the proposal's critic were stopped after 5
   of 12, and stay as a record.
 
+**The proper walk (`utilities: proper_walking` in `rounds.yaml`), set on 2026-12-15**
+
+- What the owner wants of the walker, as the simulated judge's hidden utility and the score that is reported: a tall,
+  upright body, both legs doing the same job, and steps taken in turn. A config picks it with `utility: {walker:
+  proper_walking}`. The configs there are keep the torso height, so their runs and reports stay as they were.
+- It is a product: height, tilt and steps in turn are `gate`s that multiply the score for even legs. In a weighted
+  mean, crawlers with even legs and an upright hop on both feet (the drawn hop has no limp) scored above upright
+  limpers, and limpers reached y_stop.
+- Height: 0 at 0.6 m, 1 from 1.2 m, where the standing term of the walker's own reward is 0.1 and full.
+- Tilt: 1 up to 10 degrees, about as far as a person leans when walking, and 0 at 45 degrees, half way to lying.
+- Steps in turn: entry 10 of the behavior, the share of the time that both feet are down or both up, in units of its
+  scale (0.0908). 1 up to 35%, as a person has both feet down for about a fifth to a third of a walk, and 0 from 75%.
+  Crawlers had 37 to 96%, the upright limpers 5 to 62%.
+- Even legs: `limp`, 1 up to 0.1 and 0 from 0.6. The most even walkers measure 0.02 to 0.15, as the lift share is
+  noisy. The upright walkers on rung 3 whose one foot drags measure 0.39 to 0.56.
+- Measured on 2026-12-15 on every walker there was: all 30 crawlers of `short_learners`, all 10 plain policies on rung
+  2 and all 15 final policies of the walker in `short_controls` score 0. On rung 3, 7 of 10 plain policies score 0.07
+  to 0.22, FPO++ seed 1 0.43, and PPO seeds 1 and 4 0.89 and 0.96: by these numbers those two hardly limp. Nobody has
+  watched them yet.
+
 **The judge that looks (`judge_check.yaml`)**
 
 - Every question is a paid call or GPU time. A model is asked only by `judge-bench` and by runs whose arm names it.
   Both say how many calls they may make before the first one, and stop if that is more than the judge's `cap`.
 - A gait is shown for two strides, as a limp cannot be told from one step. The right legs are tinted, or nobody could
   see which leg does what. The camera keeps its height, so that the height of a robot can be seen.
-- The judge is told what has to be done and never how. That the red item is fragile is said, as the picture cannot show
-  it.
+- The judge is told what has to be done, and since 2026-12-15 what the person who set the task wants (`wishes`), as
+  the owner decided: it picks among behaviors that tie on reward, so it has to know what is wanted. That the red item
+  is fragile is said in the task, as the picture cannot show it.
+- The walker's wish is the owner's own words. Those of the point mass and Push-T are ours, from their hidden utility
+  (clearance from the fragile item), and wait for the owner to confirm them. The arm and Spot have no hidden utility
+  yet, so their judge is told the task alone.
 - In its `strips`, `every` is in control steps, and `first` is where the window starts. A value `{guess: n}` is not
   known yet.
 - A reply has to be an answer as a whole. Looking for one inside it would also find the one in "not the first".
@@ -229,11 +253,15 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   line there, and Sonnet often writes one. Every kept reply is read again by today's reader, and a question counts
   the first of its replies that can be read, so a reply that was refused then counts as what it says. The calls spent
   asking again stay in the cost.
+- Its answers were given to the prompt without the wish, so `short_judge_check.yaml` leaves the wishes out. A judge is
+  not asked more if its archive holds another prompt than the one its config sends, as the answers would be mixed.
 
 ## The method with a judge that looks (`short_vlm.yaml`)
 
 - An arm names a judge of `judge_check.yaml` in place of `judge: true`, and the study names that file (`judges`).
   The run's config.yaml holds the judge's settings, prompt, strip and words, so a run never goes on with another judge.
+- Its runs were asked without the wish, so it names `short_judge_check.yaml`, and its unfinished run can go on as it
+  began. A run whose judge is told a wish has it in its config.yaml.
 - The strips are the benchmark's: the same settings, drawn by `strips.of_label` from the median of the round's N_eval
   episodes. The final policy gets none, as nobody is asked about it.
 - A question is sent at most `rule.tries` times (1), not the benchmark's 2. Q counts calls with the rule's tries, and
@@ -244,7 +272,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   calls and the archive's, so a resumed run never asks more than Q in all.
 - The model is asked for its facts before anything is trained, so an Ollama that is down stops the run at once.
 - The hidden utility stays beside every verdict and grade, in the log and in the archive. The judge sees only the
-  strips and the task's words.
+  strips and the words of the task and its wish.
 - `beside` names the study whose simulated-judge runs the report shows: its arms that differ only in p.
 - Qwen chose the first clip in every benchmark answer. It runs here to show what such a judge does to the method.
 - Qwen beside a point mass run took the GPU to 15.3 of 16.3 GB, with 6.9 GB of another project on it (2026-12-15).
@@ -296,6 +324,140 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   for both signs of the advantage, and only the flow times that integration visits. Every other setting is that of
   FPO++ on the same task, so the two differ only in what FPO++ adds. The learning rate and gradient limit of
   `fpo_check.yaml`, FPO's own, are not used.
+
+## TRPO (`walker_baselines.yaml`, `trpo_journey.yaml`)
+
+- `src/learners/trpo.py` is single-path TRPO (J. Schulman et al., arXiv:1502.05477). The surrogate's gradient is
+  multiplied by the inverse Fisher matrix, using conjugate gradient on Fisher-vector products. Those products are the
+  Hessian of the mean KL(old ‖ new) (Appendix C). The step is scaled so that its quadratic KL is `max_kl`
+  (β = sqrt(2δ / sᵀAs)). A backtracking line search then takes the longest step whose mean KL is within `max_kl`
+  and whose surrogate is higher, or no step at all. The critic is fitted separately, by Adam on the λ-returns of GAE.
+- Defaults: `max_kl` 0.01 (the paper's Table 2, Spinning Up's `delta`, Baselines' `mujoco()`). `cg_iters` 10 (the
+  paper's k in Appendix C, and both libraries). `cg_damping` 0.1 (Spinning Up's `damping_coeff`, Baselines'
+  `mujoco()`). `backtrack_ratio` 0.8 and `backtrack_steps` 10 (Spinning Up's `backtrack_coeff` and `backtrack_iters`;
+  Baselines halves the step instead and allows a KL of 1.5 `max_kl`). `value_learning_rate` 0.001 (Spinning Up's
+  `vf_lr`, Baselines' `vf_stepsize`). Both libraries take 80 Adam steps per batch: Spinning Up's `train_v_iters`, and
+  Baselines' 5 passes over 1,024 steps in minibatches of 64. `value_epochs` 5 times `value_minibatches` 16 also gives
+  80. Advantages are standardized per batch, and there is no entropy bonus, as in both. The sources are
+  github.com/openai/spinningup `spinup/algos/tf1/trpo/trpo.py` and github.com/openai/baselines `baselines/trpo_mpi/`.
+- Everything else is PPO's on the same task, so only the update differs. That covers the Gaussian before tanh, whose
+  deviation (softplus + 0.001) comes from the network; the paper and both libraries learn one log deviation for all
+  states instead. It also covers the networks, the running normalization of observations, γ, λ 0.95 (Brax's default,
+  which our PPO uses), `reward_scaling`, `num_envs` and `unroll_length`.
+- A batch updates the normalization statistics before it is learned from, as in PPO and FPO++. The old policy is the
+  old parameters with the new statistics, as in Baselines (`ob_rms.update`, then `assign_old_eq_new`), so the ratio
+  starts at 1 and the KL at 0.
+- One policy step per `num_envs × unroll_length` steps: 20,480 on the point mass and 61,440 on the walker. Robots
+  start at staggered points of the episode, as in FPO++. Otherwise they would stay in step, and each batch would hold
+  only one stretch of the episode.
+- Budgets: the walker gets FPO++'s 180M steps from `learners.yaml`, and the point mass gets FPO's and FPO++'s 30M from
+  `short_journey_learners.yaml`, rather than PPO's 60M and 10M. TRPO usually learns more slowly than PPO, and the
+  longer curve still passes PPO's budget along the way.
+- Check on 2026-12-15 (point mass, seed 0, PPO's 10M steps, shared GPU): the return was 80.8 at 1M steps, 86.6 at
+  2M and 86.6 at 10M. PPO's median over the 10 seeds of `short_journey_learners` was 72.2, 84.5 and 85.7. Of 488
+  policy steps, 487 were accepted, the largest KL was 0.00999, and training took 4.5 s per million steps after
+  compiling (PPO: 3.9).
+
+## The colony page (`watch`)
+
+- One run of the method as a colony, live or replayed: every label is an ant on a map of what it does, as big as its
+  share w, with a trail of its last 6 rounds. Dense dashboards were too hard to read, so the text is a header, a
+  legend, the labels of the map and the judge's card. The queen is the favorite a round ran with (`favorite`), so
+  the crown moves one round after a verdict, as the ring does in the journey. Gray ants are those the gate sets aside
+  (`behind`, `mixed`).
+- A label dies where it last stood when it leaves the rows (`labels`), has w = 0 or `alive` false; the reason in
+  `pruned` goes with its mark. At the end every robot follows the favorite (the closing stage), so the others fade
+  without a mark.
+- The walker's map: across, torso height (entry 0 times its scale, in metres); up, 1 minus the limp of
+  `quality.limp`. Its gaps in duty and lead come exactly from the means in z (entries 8, 9 and 11). z has no peak
+  lift per stride, so its lift gap is the gap in the feet's height variation (entries 6 and 7), in the same share.
+  On the walkers measured on this machine the limp from z follows the measured one: correlation 0.96 and mean error
+  0.04 on 35 plain learners, 0.90 and 0.03 on 18 method runs. To make it exact a round would log `limp`, one number
+  per label from `quality.limp` on its evaluation episodes; the page then uses that.
+- The corners: crawling below 0.45 m, upright from 1.0 m (the walker reward's stand height is 1.2 m), even strides
+  below a limp of 0.15. The point mass is its arena from above, an ant halfway along its label's path (z times the
+  scales, as in the journey) and the path a faint line.
+- The trust circle: rho is a distance D over all entries of z. On a map its half-axes are how far each axis alone
+  can move inside it, to first order, rho times the root of d times the length of the axis's gradient in z: for
+  torso height rho times the root of 12 times its scale. The share in the lift gap is a ratio of two small
+  variations, so evenness is cheap in D and the walker's ellipse is taller than the map: the circle holds the torso
+  height but hardly the evenness. On the point mass the half-axes are the shifts of a whole path that stay within
+  rho. The tooltip says it is approximate.
+- What the judge saw: a round asked the questions numbered `total_calls - calls + 1` to `total_calls` of its archive.
+  The answers about one rival are the run of comparisons of the same two strips, the rival's first, as `judge.vote`
+  asks them, and the reason shown is the first that picked the winner. A simulated judge has no strips and no
+  reasons, so its grades show as a number beside the queen and only its comparisons get a card.
+- A round lasts 1.3 s at 1x, the ants gliding in the first 0.9 s, plus 2.8 s with a comparison and 1 s with a real
+  judge's grade, so that the card can be read.
+- Live: the page asks for colony.json every 4 s with the files' tag, so an unchanged run costs a 304, and a line still
+  being written waits for the next look. Only the page, its data and the PNG strips of the archive are served, on
+  127.0.0.1. `--out` puts the strips in the page. The viewer imports no JAX, so it never touches the GPU of the run it
+  watches: the arena is read from point_mass.xml, and the start, the feature entries and the reasons to stop are
+  copied, with tests that hold them equal to `scenes`, `animation.entries` and `trials`.
+
+## Exploration with many labels (`explore_walker.yaml`)
+
+- On the walker the push hardly moved the labels. The ring was centred on the favorite's z measured without noise
+  over whole episodes, while a label pays for a 1.2 s window of its noisy policy. The two differ by 1.1 to 2.6 delta,
+  so every label, the favorite too, already sat on the ring, and moving out paid almost nothing. In a probe on the
+  CPU, centring on the favorite's running training mean and a 5 s window took P at 3.33 delta from about 0.55 to
+  about 0.04. Either alone hardly helped.
+- `centre: trained`: the push starts from where training last saw each label (`push.means`, kept in the checkpoint),
+  and the ring follows the favorite's running mean during the round. The favorite stays tied to where it began, and
+  a settling label to where exploring left it, in the same units. The gate and the judge still use what was measured
+  without noise. `window: 5.0` s, 200 steps.
+- K = 100 labels in the one shared policy, `label_dim` 8. What grows with K: the two label tables (K x 8), the rows of
+  the push, the crowd term of every step (robots x K x d), and most of all the measuring, K (N_land + N_eval)
+  episodes a round. `evaluation_batch` measures 25 labels in one call from the same starts, and changes the speed only:
+  all 100 with 64 episodes take about 30 s.
+- K is K_max. `K_min: 4`: K_alive = K_min + (K - K_min) x, rounded, so the labels thin out on the schedule of rho.
+  Labels die at the start of a round: duplicates within delta of a living label that earns more, then those farther
+  than rho from the favorite, then the lowest return, and within each the lowest return first. The favorite never
+  dies. A dead label draws no robot (w = 0) and is never measured, recycled or revived. The living challengers share
+  the allowance, beta = e / (K_alive - 1).
+- The log has `alive` and `pruned` (label: reason) every round, and a dead label's return is NaN. A run whose labels
+  can die also logs each label's `limp`, `quality.limp` on the round's N_eval episodes, for the colony page. Runs of
+  the old settings log neither `limp` nor `trained_radius`, the farthest label from the favorite in the push's units.
+- `holds: ruled`: a round is a hold only if the judge ruled. A round without rivals used to count too, so c rose
+  while nobody was asked.
+- `n_open: 3`: x stays 1 (widest ring, full push, all labels) and nobody is asked until the best favorite so far has
+  earned within e_max of the reference return in 3 rounds (`climbed` in the log). Questions about labels that do not
+  walk yet teach nothing, and the old walker runs had x = 1 only while learning to walk. Without rulings or grades, c
+  and ybar stay 0, so x leaves 1 only as answers come in. The reference return is a setting (`J_top`) only for these
+  runs, so older runs keep their settings.
+- `asked_max: 3`: the judge meets the 3 best-earning behaviors among the rivals at most, so a round asks at most
+  M x 3 + 1 = 13 questions, as with K = 4, and Q = 390 still covers 30 of the worst rounds. Uncapped it would be
+  M (K_alive - 1) + 1, 397 with 100 labels. A round starts only if that worst case, counted with the living labels,
+  fits in Q.
+- `rho_max` 6.67 delta, the proposal's, which the short plan had halved. `e_max` 20 epsilon: the owner accepts that
+  early explorers earn little, and the judge still meets only labels within epsilon of the best. `I_e` 0.1: twice the
+  exploring of a round, 37 iterations or 9.1M steps.
+- 8,192 robots (`explore_learners.yaml`), 4 times the plain learner's, so each of 100 labels gets about 80. Measured on
+  2026-12-15: 2.8 GB of GPU memory at most, 136k steps a second. 16,384 took 5.8 GB and ran no faster (131k steps a
+  second), and the walker's contact buffer (`naconmax` 50,000 for all robots together) overflowed: about 3 contacts
+  a robot drops contacts and so changes the physics. 8,192 never overflowed.
+- A round counts the steps of what it measured, K_alive (N_land + N_eval) episodes, so the budget lasts longer as
+  labels die. With every label alive that is the old count.
+- Rungs 2 and 3 have no short census. Their reference returns come from the census's rule (`census.count`, the top
+  return of a behavior) on the measured final policies in `runs/learners`: 978.0 and 961.9, from five PPO runs each,
+  measured before the feature had the leading foot.
+- An old run's config.yaml lacks the new settings. `check_same` takes a missing setting at its default, which is how
+  that run ran.
+
+## The walker comparison (`walker_baselines.yaml`, `explore_walker.yaml`)
+
+- Asked for on 2026-12-15: ten seeds of every learner on all three walker rungs. These are PPO, FPO++, plain FPO,
+  TRPO, and the method with many labels judged by Claude Opus told the wish. Ten, because the claim is a count of
+  seeds that walk properly. PPO alternated its legs in 2 of its first 5 rung-3 seeds, and 5 against 5 cannot tell a
+  method from that (Fisher's exact test gives p ≈ 0.08 even for 5 of 5 against 2 of 5). 10 of 10 against 4 of 10
+  gives p ≈ 0.005.
+- `walker_baselines.yaml` holds the four plain learners in one folder, so one report covers them. Plain FPO is FPO++'s
+  settings with `objective: fpo`. The 30 PPO and FPO++ runs of `learners.yaml` (seeds 0 to 4) were copied in rather
+  than trained again. Their settings, push and evaluation are identical, and `run_missing` skips a job that has a
+  result.
+- The walking score reported for every learner is measured after training, on the final policies, by the same code.
+  So all learners are scored alike, and the score can still be sharpened without training anything again. For example,
+  it could count uneven swing heights, which the films showed in the PPO seeds that alternate.
 
 ## Other people's code
 

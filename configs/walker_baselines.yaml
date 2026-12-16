@@ -1,0 +1,54 @@
+based_on: learners.yaml
+leave_out: [tasks.quadruped, tasks.push_t, tasks.xarm_reach, tasks.point_mass]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+tasks:
+  walker:
+    learners:
+      fpo:
+        flow:
+          hidden: [32, 32, 32, 32]
+          activation: silu
+          output_scale: 0.25
+          flow_steps: 10
+        critic_hidden: [256, 256, 256, 256, 256]
+        limits: {clip: 0.05, loss: 20.0, log_ratio: 10.0}
+        objective: fpo
+        num_pairs: 8
+        learning_rate: 0.0001
+        max_grad_norm: 1.0
+        discount: 0.995
+        gae_lambda: 0.95
+        reward_scaling: 10.0
+        value_coef: 0.25
+        num_envs: 2048
+        staggered: true
+        unroll_length: 30
+        batch_size: 1024
+        num_minibatches: 8
+        num_updates: 16
+        num_timesteps: 180000000
+        num_evals: 20
+        num_eval_envs: 128
+        episode_length: 1000
+      trpo:
+        policy_hidden: [32, 32, 32, 32]
+        value_hidden: [256, 256, 256, 256, 256]
+        activation: silu
+        max_kl: 0.01
+        cg_iters: 10
+        cg_damping: 0.1
+        backtrack_ratio: 0.8
+        backtrack_steps: 10
+        value_learning_rate: 0.001
+        value_epochs: 5
+        value_minibatches: 16
+        discounting: 0.995
+        gae_lambda: 0.95
+        reward_scaling: 10.0
+        num_envs: 2048
+        unroll_length: 30
+        staggered: true
+        num_timesteps: 180000000
+        num_evals: 20
+        num_eval_envs: 128
+        episode_length: 1000

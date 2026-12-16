@@ -7,18 +7,29 @@ from src.method.judge import Unreadable
 
 
 class Task(typing.NamedTuple):
+    """`wish` is what the person who set the task wants, in their words, or None where nothing says so."""
     description: str
     frames: int
     interval: float
     rows: int = 1
+    wish: str | None = None
+
+
+def wish(config, name):
+    """What the config's `wishes` say is wanted on a task, or None."""
+    said = (config.get("wishes") or {}).get(name)
+    return " ".join(said.split()) if said else None
 
 
 def task(config, name, dt):
-    """The task's words and how its strips are cut. `dt` is the length of a control step in seconds."""
+    """The task's words, what is wanted, and how its strips are cut. `dt` is the length of a control step in
+    seconds."""
     strip = config["strips"][name]
     return Task(" ".join(config["descriptions"][name].split()), strip["frames"], strip["every"] * dt,
-                strip["frames"] // strip["per_row"])
+                strip["frames"] // strip["per_row"], wish(config, name))
 
+
+_WISH = "\n\nThe person who set the task wants {wish}."
 
 _STRIP = ("{subject} holds {frames} frames{order}. Each frame was taken {interval:g} seconds after the one "
           "before it.")
@@ -53,7 +64,8 @@ def _fill(template, task, subject):
     if task.rows > 1:
         order = f" in {task.rows} rows{order} and from top to bottom"
     strip = _STRIP.format(subject=subject, frames=task.frames, order=order, interval=task.interval)
-    return template.format(description=task.description, strip=strip)
+    told = task.description + (_WISH.format(wish=task.wish) if task.wish else "")
+    return template.format(description=told, strip=strip)
 
 
 def comparison(task):

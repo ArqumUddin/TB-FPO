@@ -1,5 +1,5 @@
 rounds: short_rounds.yaml
-judges: judge_check.yaml
+judges: short_judge_check.yaml
 beside: short_controls.yaml
 
 groups:

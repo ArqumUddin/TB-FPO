@@ -12,7 +12,7 @@ from src.experiments.controls import (COLUMNS, DISTANCES, LOST, MISSING, OVERLAP
                                       benchmark, lacking, lost_table, more_often, prefrate, score, show_score,
                                       verdicts_of)
 from src.experiments.tables import rate, show_rate, table, title
-from src.vlm import bench, in_runs
+from src.vlm import bench, in_runs, prompts
 
 
 def applies(study):
@@ -152,7 +152,7 @@ def headline(data, rows, names):
 
 
 ASKED = """**What was asked.** Whether the method still ends in the wanted behavior when a judge that looks takes the
-place of the simulated one. Each judge is shown strips of frames and told the task in words, and it never sees the
+place of the simulated one. Each judge is shown strips of frames and told the task{wish} in words, and it never sees the
 hidden utility. Everything else is the method of the arm `TB-FPO` in the controls: the same reward, settings and
 seeds."""
 
@@ -175,8 +175,10 @@ def report(study, found):
             for runs in data.arms(cell, names)]
     rows += simulated(study, data.cells)
     beside = f", and the simulated judge's from {study.config['beside']}" if "beside" in study.config else ""
+    told = any(prompts.wish(in_runs.judges(study), task) for task, _ in data.cells)
+    wish = " and what the person who set it wants" if told else ""
     return "\n".join([
-        "# The method with judges that look", "", trials.progress(study, found), "", ASKED, "",
+        "# The method with judges that look", "", trials.progress(study, found), "", ASKED.format(wish=wish), "",
         f"**What came out.** How often the method ended in the wanted behavior, inside the band, with each judge"
         f"{beside}, and the plain learners beside:", "", *headline(data, rows, names), "",
         NOT_SHOWN.format(rounds=study.config["rounds"]), "",

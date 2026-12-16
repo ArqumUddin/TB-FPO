@@ -14,7 +14,8 @@ def kernel(x, h):
 
 
 class Push(typing.NamedTuple):
-    """Who is wanted where, and at what price: one row per label, and the running means of what each does."""
+    """Who is wanted where, and at what price: one row per label, and the running means of what each does. If
+    `follow`, the ring is centred on the favorite's running mean wherever that goes."""
 
     center: jax.Array
     radius: jax.Array
@@ -23,6 +24,7 @@ class Push(typing.NamedTuple):
     means: jax.Array
     favorite: jax.Array
     h: jax.Array
+    follow: jax.Array
 
 
 def _fellows(label, push):
@@ -62,8 +64,9 @@ def _behavior(z, spread):
     return jnp.where(jnp.isfinite(jnp.asarray(spread))[:, None], z, jnp.inf)
 
 
-def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None):
-    """Challengers spread out at distance rho from the favorite, which is tied to its own behavior."""
+def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None, follow=False):
+    """Challengers spread out at distance rho from the favorite, which is tied to its own behavior. With `follow` the
+    ring moves with the favorite's running mean, and the favorite stays tied to where it began."""
     z, is_favorite = _behavior(z, spread), jnp.arange(len(z)) == favorite
     center = jnp.broadcast_to(z[favorite], z.shape)
     directed = jnp.zeros(len(z), bool)
@@ -74,7 +77,8 @@ def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None):
     number = lambda x: jnp.asarray(x, jnp.float32)
     return Push(center=center, radius=jnp.where(is_favorite | directed, 0.0, number(rho)),
                 crowd=number(~is_favorite), weight=jnp.where(is_favorite, number(beta_epsilon), number(beta)),
-                means=z, favorite=jnp.asarray(favorite, jnp.int32), h=number(rho / 2))
+                means=z, favorite=jnp.asarray(favorite, jnp.int32), h=number(rho / 2),
+                follow=jnp.asarray(follow))
 
 
 def settle(push, landed, spread):
@@ -150,10 +154,14 @@ class LinearBonus(Bonus):
 
 
 def refresh(state, push, rate):
-    """Folds what each label did in the last iteration into the running means, and starts a new tally."""
+    """Folds what each label did in the last iteration into the running means, and starts a new tally. A ring that
+    follows the favorite is moved to its new mean."""
     memory = state.memory
     new = memory.total / jnp.maximum(memory.count, 1)[:, None]
     seen = (memory.count > 0) & _known(new)
     mixed = jnp.where(_known(push.means)[:, None], (1 - rate) * push.means + rate * new, new)
     memory = memory._replace(total=jnp.zeros_like(memory.total), count=jnp.zeros_like(memory.count))
-    return state._replace(memory=memory), push._replace(means=jnp.where(seen[:, None], mixed, push.means))
+    means = jnp.where(seen[:, None], mixed, push.means)
+    ring = push.follow & (push.radius > 0) & _known(push.center) & _known(means[push.favorite])
+    center = jnp.where(ring[:, None], means[push.favorite], push.center)
+    return state._replace(memory=memory), push._replace(means=means, center=center)

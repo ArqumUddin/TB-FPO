@@ -6,7 +6,7 @@ import typing
 import jax
 import numpy as np
 
-from src.behavior import evaluation, features, measure, references
+from src.behavior import evaluation, features, measure, quality, references
 from src.experiments import configs
 from src.learners import fpopp, gaussian
 from src.method import reppo, rounds, smerl, spacing
@@ -38,14 +38,25 @@ def read(path):
     return Files(config, plan, counted, *scales(folder))
 
 
+def utility_terms(config, task):
+    """The terms of a task's hidden utility, or None. The config's `utility` may name one of its `utilities` instead."""
+    found = config["utility"][task]
+    if not isinstance(found, str):
+        return found
+    if found not in config.get("utilities", {}):
+        raise ValueError(f"the hidden utility of {task} is named {found}, which is none of "
+                         f"{', '.join(config.get('utilities', {}))}")
+    return config["utilities"][found]
+
+
 def preference(config, task):
     """What the simulated judge wants to see on a task."""
-    liked, stretch = config["utility"][task], config["utility_stretch"]
-    if liked is None:
+    terms, stretch = utility_terms(config, task), config["utility_stretch"]
+    if terms is None:
         raise ValueError(f"nothing says yet what the simulated judge wants to see on {task}")
     if stretch == 1:
-        return liked
-    return [{**term, "high": term["low"] + stretch * (term["high"] - term["low"])} for term in liked]
+        return terms
+    return [{**term, "high": term["low"] + stretch * (term["high"] - term["low"])} for term in terms]
 
 
 def learner(files, task):
@@ -85,7 +96,17 @@ def settings(files, task, rung=None):
         epsilon=epsilon, delta=delta, rho_min=config["rho_min"] * delta, rho_max=config["rho_max"] * delta,
         e_max=config["e_max"] * epsilon, **{name: max(1, round(config[name] * iterations)) for name in
                                             ("I_e", "I_s", "I_final")},
-        simulation_budget=round(config["simulation_budget"] * plain.num_timesteps), **config["rule"])
+        simulation_budget=round(config["simulation_budget"] * plain.num_timesteps), **config["rule"],
+        **({"J_top": float(reference(files, task, rung))} if config["rule"]["n_open"] else {}))
+
+
+def limping(files, task, env, settle):
+    """How much a robot limps (`quality.limp`), from what a round records of its episodes, for the log of a run whose
+    labels can die. None for a scene."""
+    if task not in measure.ROBOTS:
+        return None
+    stride = round(files.census["stride"] / env.dt)
+    return lambda g, alive: quality.limp(**measure.feet(task, env, g), alive=alive, settle=settle, stride=stride)["limp"]
 
 
 def prepare(files, task, rung, seed, folder, judge=None, strip=None):
@@ -107,7 +128,8 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
         generator = reppo.RePPO(trained, bonus.stream, **numbers)
     trainer = fpopp.Trainer(recorded, trained, bonus, generator)
     evaluate = rounds.evaluator(features.TASKS[task], env, trained, scale, settle,
-                                strips.pose if strip else lambda data: ())
+                                strips.pose if strip else lambda data: (), config["evaluation_batch"],
+                                limping(files, task, env, settle) if s.K_min is not None else None)
     make_act = lambda env, params: fpopp.policy(*params[:2], trained, env, label=params[2])
     qualities = measure.measurer(task, env, make_act, length, files.census, scale,
                                  evaluation.Push(**cell["push"]) if "push" in cell else None, settle)

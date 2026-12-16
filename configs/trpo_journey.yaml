@@ -1,0 +1,27 @@
+based_on: short_journey_learners.yaml
+leave_out: [tasks.point_mass.learners]
+tasks:
+  point_mass:
+    learners:
+      trpo:
+        policy_hidden: [32, 32, 32, 32]
+        value_hidden: [256, 256, 256, 256, 256]
+        activation: silu
+        max_kl: 0.01
+        cg_iters: 10
+        cg_damping: 0.1
+        backtrack_ratio: 0.8
+        backtrack_steps: 10
+        value_learning_rate: 0.001
+        value_epochs: 5
+        value_minibatches: 16
+        discounting: 0.97
+        gae_lambda: 0.95
+        reward_scaling: 1.0
+        num_envs: 2048
+        unroll_length: 10
+        staggered: true
+        num_timesteps: 30000000
+        num_evals: 20
+        num_eval_envs: 128
+        episode_length: 100

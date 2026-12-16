@@ -11,7 +11,8 @@ def confidence(n, n0):
 
 
 def hold(n):
-    """The counter after a round that the favorite survived. A round without rivals is one too."""
+    """The counter after a round that the favorite survived. `Settings.holds` says whether a round without rivals is one
+    too."""
     return n + 1
 
 
@@ -52,10 +53,18 @@ def weight(x, epsilon, e_max, K):
     return floor + (e_max / (K - 1) - floor) * x
 
 
-def shares(c, K, w_max, favorite):
-    """w: for every label the probability that a robot draws it."""
-    w_favorite = 1 / K + (w_max - 1 / K) * c
-    w = np.full(K, (1 - w_favorite) / (K - 1))
+def alive_count(x, K_min, K):
+    """K_alive: how many labels live while the search is this open. It shrinks with x as rho does, from K to K_min."""
+    return int(np.floor(K_min + (K - K_min) * x + 0.5))
+
+
+def shares(c, K, w_max, favorite, alive=None):
+    """w: for every label the probability that a robot draws it. The labels that are `alive` share as all K would,
+    and the others draw none."""
+    alive = np.ones(K, bool) if alive is None else np.asarray(alive, bool)
+    A = int(alive.sum())
+    w_favorite = 1 / A + (w_max - 1 / A) * c
+    w = np.where(alive, (1 - w_favorite) / (A - 1), 0.0)
     w[favorite] = w_favorite
     return w
 
