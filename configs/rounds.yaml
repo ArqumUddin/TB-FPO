@@ -111,3 +111,5 @@ rule:
   shown: ties
   tau_share: 0.6
   pick: earning
+  label_every_layer: false
+  settle_weight: epsilon

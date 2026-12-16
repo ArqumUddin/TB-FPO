@@ -1,0 +1,13 @@
+rounds: explore_rounds.yaml
+judges: judge_check.yaml
+
+changes:
+  rule: {settle_weight: scheduled}
+
+groups:
+  rung1: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [1]}}}
+  rung2: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [2]}}}
+  rung3: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [3]}}}
+
+arms:
+  simulated: {push: true, judge: true}

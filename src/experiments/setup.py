@@ -60,11 +60,14 @@ def preference(config, task):
 
 
 def learner(files, task):
-    """The settings of the task's learner, as fpopp.config_from_dict reads them. Labels are not in them yet."""
+    """The settings of the task's learner, as fpopp.config_from_dict reads them. Labels are not in them yet. The
+    rule's choices of network are in them only where they are not the default, so that older runs read as before."""
     learners, rule = files.plan["tasks"][task]["learners"], files.config["rule"]
     found = learners["fpopp"]
     if rule["policy"] == "gaussian":
         found = gaussian.learner(learners["ppo"], found.get("staggered", False))
+    if rule.get("label_every_layer"):
+        found = {**found, "label_every_layer": True}
     return {**found, "separate": True} if rule["networks"] == "separate" else found
 
 

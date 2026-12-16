@@ -528,6 +528,136 @@ things stopped it. All five settings below default to the old method, and `explo
   follows the favorite. The old and the probed run are alike in this to the second digit. What the new settings do
   for a run that has them from round 0, while the label still matters, only such a run can show.
 
+### The label at every layer of the flow network (`label_every_layer`, 2026-12-16)
+
+A fallback in case the stronger push alone does not keep the labels apart. `explore_walker_labelpath.yaml` is
+`explore_walker.yaml` with this switch and `settle_weight: scheduled` (next section) on, and with the simulated
+judge. Its runs go to `runs/explore_walker_labelpath`.
+
+- How the label enters today. Each network has its own table of K x `label_dim` vectors (8 numbers per label), drawn
+  from N(0, 1) and learned. A label's vector is put beside the normalized observation, once, at the input
+  (`fpopp._labeled`). The flow network's first layer takes 46 inputs on the walker (observation 24, label 8, flow
+  time 8, the partly formed action 6), followed by 4 layers of 32. Nothing treats the tables specially. The policy's
+  table is in the policy's optimizer group, so it shares the policy's max_grad_norm clip and its Adam learning rate.
+- What fell is the weight on the label, not the label. Measured on the saved policies of the old run (seed 0) as
+  the mean norm of the first layer's rows for each group of inputs: the label's 0.76, 0.65, 0.55, 0.49 in rounds
+  0 to 3, then 0.32 in round 9, 0.22 in round 15 and 0.21 in round 20. The observation's rose from 0.87 to 1.40, and
+  the probe matches to two or three digits. The label vectors themselves hardly moved. Their mean norm went from 2.66
+  to 2.38, and the mean distance between two labels' vectors from 3.75 to 3.32 (11% less). What each label adds to
+  the first layer (the vector times its weights) went from 2.83 apart to 0.61 apart. So the network did not pull the
+  labels together; it stopped listening to them.
+- How much the action changes when only the label changes. The states are taken from the favorite's own episodes:
+  16 robots, every 20th step from step 40 to 220, zero noise. The measure is the RMS change of the squashed action
+  when the favorite's label is swapped for another living one. It was 0.018, 0.026, 0.041, 0.073 in rounds 0 to 3,
+  then 0.087 in round 6, 0.083 in round 9, 0.050 in round 15 and 0.058 in round 20 (probe rounds 12 to 15: 0.064 to
+  0.053). As a share of how much the favorite's own action changes across those states it fell steadily: 0.41,
+  0.29, 0.24, 0.19, 0.11 and 0.12. The critic does not shed the label. Its first layer's label rows grew from 2.83
+  (what the initialization gives) to 3.50 in the old run and to 3.24 in the probe. So the switch is for the policy
+  only.
+- `label_every_layer: true` puts the label's vector beside the input of every layer of the flow network after the
+  first, the output layer too (`flow.mlp`, `FlowSettings.repeated`). Each label's own vector then reaches the
+  velocity through one layer of weights, and not only through the first layer that unlearned it. To ignore the label
+  the network must now unlearn label rows in all 5 layers instead of one. The first layer, both tables and the
+  critic stay as they were and start from the same draws; only the later layers have `label_dim` more rows. The
+  literature does the same against the same failure. Dieng, Kim, Rush and Blei, "Avoiding Latent Variable Collapse
+  with Generative Skip Models" (AISTATS 2019, arXiv:1807.04863), feed the latent to every layer of a decoder that
+  would otherwise learn to ignore it. They prove that this raises the mutual information between latent and output,
+  and they measure less collapse. D2RL (Sinha et al. 2020, arXiv:2010.09163) concatenates the input to every hidden
+  layer of the actor and the critic of SAC, TD3 and DDPG. FiLM (Perez et al., AAAI 2018, arXiv:1709.07871) also
+  conditions every layer, by a learned scale and shift; concatenation is the shift alone, and it needs no new kind of
+  layer.
+- Why not fixed codes. A fixed, well-separated code would stop the vectors from moving, but they hardly moved; it
+  does nothing against the falling weights. With K = 100 and 8 numbers per label, orthogonal codes do not exist;
+  they would need `label_dim` >= 100, a one-hot code as in DIAYN (Eysenbach et al., ICLR 2019, arXiv:1802.06070)
+  and SMERL (Kumar et al., NeurIPS 2020, arXiv:2010.14484). Those feed a fixed skill code at the input only and keep
+  it in use because their reward itself depends on the skill: a discriminator pays each skill for being told apart.
+  DOMiNO (Zahavy et al., ICLR 2023, arXiv:2205.13521) likewise gives one latent-conditioned network its policy's index
+  as an input. A fixed code would also leave a label owning no parameter at all, and recycling would have nothing to
+  copy.
+- What the switch cannot do. No network keeps labels apart when the training pays all of them for the same action.
+  The weights fell because every label is pulled toward one best gait, and the push has to outweigh that pull. The
+  switch gives the label more ways in, and the same pull can shrink each of them. If the label rows of the later
+  layers fall as the first layer's did, the next step is an output head per label. That is multi-head SAC, whose
+  heads only their own task trains (Yang et al., "Multi-Task Reinforcement Learning with Soft Modularization",
+  NeurIPS 2020, arXiv:2003.13661, uses it as a baseline).
+- The default is the old network to the last bit (`label_every_layer: false` in `rounds.yaml` and in `fpopp.Config`).
+  A test compares it with outputs written by the code before the switch, among them the actions of the probe's
+  round-15 policy. The learner's settings carry `label_every_layer` only when it is on, so an old run's config.yaml
+  reads as before. `check_same` and settings.json refuse to go on with a run under the other network. Pruning,
+  measuring and recycling do not touch the network. Recycling still copies the favorite's vector, and with the
+  switch that vector reaches every layer. Only a flow policy with labels can have the switch.
+- A first check on 2026-12-16 had this switch alone, with the Claude judge (arm `claude-opus-5-5`, rung 3, seed 1).
+  Its folder stays in `runs/explore_walker_labelpath` as a job that the config no longer plans. It is compared
+  with the push-only run of the same seed (`runs/explore_walker_v2/seed1-*`). The GPU was shared, so 15 minutes gave
+  only 2 rounds, at 5 minutes each. Measured
+  as above. "Share" is the label's change as a share of the change across states. "Later rows" are the label's rows
+  in layers 2 to 5. The initialization puts them near 0.89, 0.89, 0.89 and 0.39, and the first layer's near 0.83.
+
+  | Round | Run | Label rows, first layer | Later rows | Action change | Share | Return | Duplicates | Behaviors |
+  |---|---|---|---|---|---|---|---|---|
+  | 0 | push only | 0.794 | | 0.027 | 0.32 | 33 | 54 | 4 |
+  | 0 | every layer | 0.807 | 0.86, 0.89, 0.87, 0.37 | 0.147 | 4.7 | 26 | 8 | 14 |
+  | 1 | push only | 0.700 | | 0.038 | 0.24 | 49 | 52 | 4 |
+  | 1 | every layer | 0.764 | 0.82, 0.88, 0.86, 0.37 | 0.161 | 1.6 | 36 | 7 | 14 |
+
+  With the switch the labels start apart and stay apart for these two rounds. The trained radius was 1.5 and 4.2
+  delta against 0.5 and 0.9, and the round ended with 89 Rivals against 43. The favorite earned about a quarter
+  less. The first layer still unlearns the label, at half the push-only rate (5% against 12% in round 1), and the
+  later rows have fallen 1 to 4%. The push-only run went on to all 99 Duplicates in rounds 3, 6 and 7, with the
+  first layer's label rows at 0.41 and a share of 0.12 by round 7. Two rounds cannot show whether the later rows
+  hold.
+
+### A settling label holds its gait inside the band (`settle_weight`, 2026-12-16)
+
+- The strong-push run (`runs/explore_walker_v2/seed1-*`, stopped after round 9 and kept) shows where the labels
+  fall back. In rounds 0 to 2, 45 to 52 labels ended the round at D >= delta, with 28 to 43 Rivals. In rounds 3 to 9,
+  at most 20 did, and none in rounds 3, 6, 7 and 9. Exploring still worked: the farthest label landed 1.2 to 3.2
+  delta from the favorite, and the median landed 0.4 to 1.2 delta out. Settling undid it: the median D at the end of
+  the round was 0.2 to 0.6 delta, and from round 6 on 97 to 99 labels were Duplicates. While settling, every
+  challenger is tied at beta_epsilon = epsilon (Eq. settlecost, a tether "too weak to block an improvement larger
+  than epsilon"). So a label that found another gait slides back to the best one as soon as that pays more than
+  epsilon.
+- That tether was made for a judge who sees ties only. With `shown: band` the judge may pick any label within tau(x)
+  of the best, so a label should keep its gait unless leaving it gains more than the band. `settle_weight:
+  scheduled` ties each challenger while settling at the round's planned beta(x), the weight it explored with. The
+  favorite stays at beta_epsilon. A tether's term lies in [0, 1], so a settling challenger pays at most beta; with the
+  crowd averaged, that is the round's allowance e, as while exploring. At x = 1 a label holds its gait unless it can
+  gain more than beta = e_max, 577 on the walker. That is about tau_max = 0.6 J_best, also 577 at J_best = 962. As
+  x goes to 0, the band and the tether both narrow to epsilon, so the colony collapses at the end as the owner wants.
+  `settle_weight: epsilon`, the proposal's settle, is the default. `explore_walker_settle.yaml` is
+  `explore_walker.yaml` with `scheduled` and the simulated judge, and its runs go to `runs/explore_walker_settle`.
+- A check on 2026-12-16: both arms on rung 3, seed 1, 4 rounds each from round 0, 3 to 4 minutes a round. "Push
+  only" is the v2 run of the same seed. D is measured from the favorite, in delta, over the 99 challengers. "Landed"
+  is after exploring (median, then farthest); "final" is at the end of the round. "Change" is the action change per
+  label change as a share of the change across states, measured as in the previous section.
+
+  | Round | Run | Landed | Farthest | Final | Final >= delta | Dup. / Rival / Mixed | Label rows | Change | Return |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 0 | push only | 0.65 | 1.39 | 0.91 | 45 | 54 / 36 / 9 | 0.794 | 0.32 | 33 |
+  | 0 | settle | 0.74 | 1.98 | 0.52 | 9 | 90 / 0 / 9 | 0.828 | 0.59 | 26 |
+  | 0 | settle + every layer | 1.98 | 3.77 | 1.86 | 93 | 6 / 43 / 50 | 0.838 | 3.5 | 23 |
+  | 1 | push only | 0.79 | 1.98 | 0.89 | 47 | 52 / 43 / 4 | 0.700 | 0.24 | 49 |
+  | 1 | settle | 1.04 | 2.30 | 1.20 | 52 | 47 / 6 / 46 | 0.790 | 0.42 | 29 |
+  | 1 | settle + every layer | 1.69 | 4.53 | 1.90 | 93 | 6 / 76 / 17 | 0.811 | 3.3 | 29 |
+  | 2 | push only | 0.64 | 2.17 | 1.04 | 52 | 47 / 28 / 24 | 0.630 | 0.22 | 94 |
+  | 2 | settle | 1.35 | 5.39 | 0.39 | 5 | 94 / 4 / 1 | 0.735 | 0.27 | 37 |
+  | 2 | settle + every layer | 1.97 | 5.12 | 2.83 | 98 | 1 / 83 / 15 | 0.780 | 2.3 | 30 |
+  | 3 | push only | 1.13 | 2.38 | 0.39 | 0 | 99 / 0 / 0 | 0.569 | 0.20 | 185 |
+  | 3 | settle | 0.91 | 2.89 | 0.52 | 12 | 87 / 6 / 6 | 0.687 | 0.21 | 45 |
+  | 3 | settle + every layer | 2.69 | 6.83 | 3.94 | 99 | 0 / 77 / 19 | 0.753 | 2.0 | 31 |
+
+  The scheduled settle alone does not hold the labels. The network still unlearns the label (0.83 to 0.69 in three
+  rounds), so there is little left for the tether to hold, and settling still brings most labels back. With the label
+  at every layer too, the labels end farther out every round. From round 1 on they are farther after settling than
+  when they landed, and the Duplicates fall from 6 to none by round 3. The first layer unlearns the label at about a
+  third of the push-only rate, and the label rows of the later layers change by -5% to +1%. The price is return. The favorite earned 31 in round 3
+  against 185 with the push only, and against 45 with the settle alone. The search is held open until the favorite
+  has earned within e_max of J_top (385 here) in 3 rounds, so if the favorite climbs this slowly, the search stays
+  wide for many rounds. Only a longer run can show whether it climbs. Round 0 differs between the push-only and the
+  settle runs although their exploring is the same (54 against 90 Duplicates): the GPU does not train the same seed
+  twice to the bit, so one seed shows the size of the effect only roughly. The effect of the two switches together
+  is many times that.
+
 ## The walker comparison (`walker_baselines.yaml`, `explore_walker.yaml`)
 
 - Asked for on 2026-12-15: every learner on all three walker rungs. These are PPO, FPO++, plain FPO, TRPO, and the

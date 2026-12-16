@@ -58,7 +58,8 @@ OBJECTIVES = {"fpopp": Objective(flow.matching_loss, policy_loss, sample_tau),
 
 @dataclasses.dataclass(frozen=True)
 class Config:
-    """Settings of a learner. A chunk is `unroll_length` steps, and `batch_size` counts the chunks of a minibatch."""
+    """Settings of a learner. A chunk is `unroll_length` steps, and `batch_size` counts the chunks of a minibatch.
+    `label_every_layer` gives the policy its label again at every layer of the flow network after the first."""
     flow: flow.FlowSettings
     critic_hidden: tuple[int, ...]
     limits: Limits
@@ -86,6 +87,7 @@ class Config:
     label_dim: int = 8
     separate: bool = False
     entropy_cost: float = 0.0
+    label_every_layer: bool = False
 
     def __post_init__(self):
         if self.batch_size * self.num_minibatches % self.num_envs:
@@ -98,6 +100,13 @@ class Config:
     @property
     def steps_per_iteration(self):
         return self.batch_size * self.num_minibatches * self.unroll_length
+
+    @property
+    def network(self):
+        """The settings of the policy's network, which is told the label once or at every layer."""
+        if self.label_every_layer and self.labels:
+            return dataclasses.replace(self.flow, repeated=self.label_dim)
+        return self.flow
 
 
 def config_from_dict(settings, overrides=None):
@@ -165,7 +174,7 @@ def _ask_policy(question, params, normalizer, config, obs, label, *details):
     """Puts `act`, `matching_loss` or `entropy` of the policy's class to a batch, each row with its own label."""
     obs = _pick(running_statistics.normalize(obs, normalizer), config.policy_obs)
     inputs = _labeled(obs, params, "policy_label", label)
-    return _own(params["policy"], label, config, lambda network: question(network, config.flow, inputs, *details))
+    return _own(params["policy"], label, config, lambda network: question(network, config.network, inputs, *details))
 
 
 def act(params, normalizer, config, obs, noise, label=None):
@@ -228,6 +237,8 @@ class Trainer:
     def __init__(self, env, config, bonus=None, generator=None):
         if config.separate and not config.labels:
             raise ValueError("separate networks belong to labels, and there are none")
+        if config.label_every_layer and (not config.labels or config.objective == "ppo"):
+            raise ValueError("only a flow policy with labels can be told its label at every layer")
         self.env, self.config, self.bonus, self.generator = env, config, bonus, generator
         self.objective = OBJECTIVES[config.objective]
         self.wrapped = training_env(env, config)
@@ -252,7 +263,7 @@ class Trainer:
             return jax.vmap(init)(jax.random.split(key, config.labels)) if config.separate else init(key)
         params = {
             "policy": networks(key_policy, lambda key: self.objective.init(
-                key, config.flow, _pick(sizes, config.policy_obs) + label_size, self.env.action_size)),
+                key, config.network, _pick(sizes, config.policy_obs) + label_size, self.env.action_size)),
             "critic": networks(key_critic, lambda key: flow.init_mlp(
                 key, (_pick(sizes, config.critic_obs) + label_size + known_size, *config.critic_hidden, 1))),
         }

@@ -31,3 +31,5 @@ rule:
   shown: band
   tau_share: 0.6
   pick: different
+  settle_weight: scheduled
+  label_every_layer: true

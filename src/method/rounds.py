@@ -26,7 +26,8 @@ CHOICES = {
     "delivery": ("kernel", "linear"), "noise": ("fixed", "scheduled"), "networks": ("shared", "separate"),
     "policy": ("flow", "gaussian"), "recognition": ("none", "smerl"), "repulsion": ("ring", "reppo"),
     "centre": ("measured", "trained"), "holds": ("survived", "ruled"), "crowd": ("sum", "mean"),
-    "mixed": ("spread", "excess"), "shown": ("ties", "band"), "pick": ("earning", "different")}
+    "mixed": ("spread", "excess"), "shown": ("ties", "band"), "pick": ("earning", "different"),
+    "label_every_layer": (False, True), "settle_weight": ("epsilon", "scheduled")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,6 +87,8 @@ class Settings:
     shown: str = "ties"
     tau_share: float = 0.6
     pick: str = "earning"
+    label_every_layer: bool = False
+    settle_weight: str = "epsilon"
 
     @property
     def substituted(self):
@@ -536,7 +539,9 @@ class Run:
         push = self._train(s.I_e, push, planned.w, planned.noise)
         landed, left = self._measure(key_land, s.N_land, planned.alive), np.asarray(push.means)
         if s.settle:
-            push = self._train(s.I_s, spacing.settle(push, left if trained else landed.z, landed.spread), planned.w)
+            tether = planned.beta if s.settle_weight == "scheduled" else None
+            push = self._train(s.I_s, spacing.settle(push, left if trained else landed.z, landed.spread, tether),
+                               planned.w)
         else:
             push = self._train(s.I_s, push, planned.w, planned.noise)
         measured = self._measure(key_eval, s.N_eval, planned.alive)

@@ -87,12 +87,14 @@ def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None, follow=F
                 follow=jnp.asarray(follow))
 
 
-def settle(push, landed, spread):
-    """Every challenger is tied to the place where exploring has left it (Eq. settlecost)."""
+def settle(push, landed, spread, weight=None):
+    """Every challenger is tied to the place where exploring has left it (Eq. settlecost), at the favorite's weight,
+    or at `weight` if one is given. The favorite keeps its own."""
     is_favorite = jnp.arange(len(push.means)) == push.favorite
+    tether = push.weight[push.favorite] if weight is None else jnp.asarray(weight, push.weight.dtype)
     return push._replace(center=jnp.where(is_favorite[:, None], push.center, _behavior(landed, spread)),
                          radius=jnp.zeros_like(push.radius), crowd=jnp.zeros_like(push.crowd),
-                         weight=jnp.full_like(push.weight, push.weight[push.favorite]))
+                         weight=jnp.where(is_favorite, push.weight, tether))
 
 
 class Memory(typing.NamedTuple):

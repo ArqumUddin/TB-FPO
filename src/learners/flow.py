@@ -10,27 +10,35 @@ ACTIVATIONS = {"elu": jax.nn.elu, "silu": jax.nn.silu, "relu": jax.nn.relu}
 
 @dataclasses.dataclass(frozen=True)
 class FlowSettings:
+    """`repeated` is how many of the last inputs of the observation every layer after the first is given again."""
     hidden: tuple[int, ...]
     activation: str
     output_scale: float
     flow_steps: int
     embed_dim: int = 8
+    repeated: int = 0
 
 
-def init_mlp(key, sizes):
+def init_mlp(key, sizes, repeated=0):
+    """Layers of the given widths. Every layer after the first has `repeated` more inputs, for what `mlp` repeats."""
     init = jax.nn.initializers.lecun_uniform()
     keys = jax.random.split(key, len(sizes) - 1)
-    return [{"w": init(k, (n, m)), "b": jnp.zeros(m)} for k, n, m in zip(keys, sizes, sizes[1:])]
+    inputs = [sizes[0], *(n + repeated for n in sizes[1:-1])]
+    return [{"w": init(k, (n, m)), "b": jnp.zeros(m)} for k, n, m in zip(keys, inputs, sizes[1:])]
 
 
-def mlp(params, activation, x):
+def mlp(params, activation, x, repeated=None):
+    """The network's output. `repeated`, if given, is put beside the input of every layer after the first."""
     for layer in params[:-1]:
         x = ACTIVATIONS[activation](x @ layer["w"] + layer["b"])
+        if repeated is not None:
+            x = jnp.concatenate([x, repeated], axis=-1)
     return x @ params[-1]["w"] + params[-1]["b"]
 
 
 def init(key, settings, obs_size, action_size):
-    return init_mlp(key, (obs_size + settings.embed_dim + action_size, *settings.hidden, action_size))
+    return init_mlp(key, (obs_size + settings.embed_dim + action_size, *settings.hidden, action_size),
+                    settings.repeated)
 
 
 def _embed(t, dim):
@@ -41,7 +49,8 @@ def _embed(t, dim):
 def velocity(params, settings, obs, a, tau):
     """v(a, tau; s), the direction in which a partly formed action moves."""
     inputs = jnp.concatenate([obs, _embed(1.0 - tau, settings.embed_dim), a], axis=-1)
-    return -settings.output_scale * mlp(params, settings.activation, inputs)
+    repeated = obs[..., obs.shape[-1] - settings.repeated:] if settings.repeated else None
+    return -settings.output_scale * mlp(params, settings.activation, inputs, repeated)
 
 
 def integrate(params, settings, obs, noise):
