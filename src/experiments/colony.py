@@ -309,8 +309,9 @@ def chosen(entry):
 
 
 def moments(entry, asked, M):
-    """What the judge was asked in a round: every comparison of a rival with the favorite and the grade of the
-    favorite it leaves, with the strips and one reason when the run kept them. The answers of one rival are its
+    """What the judge was asked in a round: every comparison of a rival with the favorite that it answered, and the
+    grade of the favorite it leaves, with the strips and one reason when the run kept them. A rival whose vote is None
+    was never put to the judge, as while a run is held open. The answers of one rival are its
     consecutive comparisons of the same two strips, the rival's first, as judge.vote asks them."""
     total, calls = entry.get("total_calls"), entry.get("calls")
     mine = [asked[n] for n in range(total - calls + 1, total + 1) if n in asked] if total and calls else []
@@ -321,7 +322,8 @@ def moments(entry, asked, M):
         else:
             chunks.append([e])
     old, found = entry["favorite"], []
-    for (j, v), chunk in zip((entry.get("votes") or {}).items(), [*chunks, *[None] * len(entry.get("votes") or {})]):
+    votes = {j: v for j, v in (entry.get("votes") or {}).items() if v is not None}
+    for (j, v), chunk in zip(votes.items(), [*chunks, *[None] * len(votes)]):
         j = int(j)
         winner = None if v is None or v == M / 2 else j if v > M / 2 else old
         strips = list(chunk[0]["strips"]) if chunk else None

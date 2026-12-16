@@ -387,6 +387,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   The answers about one rival are the run of comparisons of the same two strips, the rival's first, as `judge.vote`
   asks them, and the reason shown is the first that picked the winner. A simulated judge has no strips and no
   reasons, so its grades show as a number beside the queen and only its comparisons get a card.
+- A rival whose vote is None was never put to the judge: `rounds.decide` names rivals while a run is held open, but
+  asks nobody. Such rivals get no card. Until 2026-12-16 they showed as "the judge is asked, no clear answer", which
+  made the first rounds of every walker run look as if Opus had been asked when it had not.
 - A round lasts 1.3 s at 1x, the ants gliding in the first 0.9 s, plus 2.8 s with a comparison and 1 s with a real
   judge's grade, so that the card can be read.
 - Live: the page asks for colony.json every 4 s with the files' tag, so an unchanged run costs a 304, and a line still
