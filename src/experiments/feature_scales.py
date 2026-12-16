@@ -21,7 +21,7 @@ def size(name, env):
 def measure_missing(config_path):
     target, config = config_path.with_suffix(".json"), configs.read(config_path)
     stored = json.loads(target.read_text()) if target.exists() else {}
-    envs = {name: tasks.load(name, c.get("rung")) for name, c in config["tasks"].items()}
+    envs = {name: tasks.load(name, c.get("level")) for name, c in config["tasks"].items()}
     lacking = [name for name, env in envs.items() if len(stored.get(name, [])) < size(name, env)]
     if not lacking:
         raise SystemExit(f"{target} has every entry. Delete it first if you really want new scales.")

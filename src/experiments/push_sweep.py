@@ -20,7 +20,7 @@ NOT_SWEPT = """**What was not swept.** delta and epsilon, which the census fixed
 rho_min and n_0, which matter once the search closes in, and that takes a judge. Only the full plan sweeps them, in
 configs/controls.yaml. The bandwidth, which is half the radius, and the window of a gait. I_final and the simulation
 budget, as nothing is pushed in the closing stage. K, the shares, recycling and all settings of the learner. Other
-combinations, other tasks and rungs, and a setting on a task whose table below has no row for it."""
+combinations, other tasks and levels, and a setting on a task whose table below has no row for it."""
 
 NO_REWARD = """All of these are numbers of the method, and no reward is touched (rule 5 of AGENT_INSTRUCTIONS.md). The
 push is paid by the trainer, outside of the task, and every return here is the task's alone."""
@@ -76,7 +76,7 @@ def rule(study):
 
 
 def planned(study):
-    """The settings of every task and rung, in the order of the config."""
+    """The settings of every task and level, in the order of the config."""
     found = {}
     for job in trials.jobs(study.config):
         found.setdefault(job[:2], set()).add(job.learner)
@@ -97,7 +97,7 @@ def reference(study, cell):
 
 
 class Row(typing.NamedTuple):
-    """One setting on one task and rung. Distances are in delta, `price` in epsilon, `given_up` in allowances."""
+    """One setting on one task and level. Distances are in delta, `price` in epsilon, `given_up` in allowances."""
     lacking: list
     runs: int
     rounds: int
@@ -145,7 +145,7 @@ def _row(jobs, found, left_out):
 
 
 def rows(study, found):
-    """A row for every planned setting, by task and rung and arm."""
+    """A row for every planned setting, by task and level and arm."""
     left_out, jobs, by_job = rule(study).left_out, {}, {t.job: t for t in found}
     for job in trials.jobs(study.config):
         jobs.setdefault((job[:2], job.learner), []).append(job)

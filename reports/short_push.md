@@ -20,12 +20,12 @@ the wanted one from y_stop on, the grade at which the method may stop. An arm wi
 | point_mass | push off | 1 | the simulation budget is spent | 86.3 | yes | - | - | - | 20 | 0 | 0 | 0 |
 | point_mass | push on | 2 | the simulation budget is spent | 85.4 | yes | - | - | - | 20 | 0 | 1 | 0 |
 | point_mass | push off | 2 | the simulation budget is spent | 86.3 | yes | - | - | - | 20 | 0 | 1 | 0 |
-| walker, rung 1 | push on | 0 | the simulation budget is spent | 982.6 | yes | - | - | - | 20 | 0 | 0 | 0 |
-| walker, rung 1 | push off | 0 | the simulation budget is spent | 982.9 | yes | - | - | - | 20 | 0 | 0 | 0 |
-| walker, rung 1 | push on | 1 | the simulation budget is spent | 982.4 | yes | - | - | - | 20 | 0 | 1 | 0 |
-| walker, rung 1 | push off | 1 | the simulation budget is spent | 981.8 | yes | - | - | - | 20 | 0 | 2 | 0 |
-| walker, rung 1 | push on | 2 | the simulation budget is spent | 979.6 | yes | - | - | - | 20 | 0 | 0 | 0 |
-| walker, rung 1 | push off | 2 | the simulation budget is spent | 980.4 | yes | - | - | - | 20 | 0 | 0 | 0 |
+| walker, reward level 1 | push on | 0 | the simulation budget is spent | 982.6 | yes | - | - | - | 20 | 0 | 0 | 0 |
+| walker, reward level 1 | push off | 0 | the simulation budget is spent | 982.9 | yes | - | - | - | 20 | 0 | 0 | 0 |
+| walker, reward level 1 | push on | 1 | the simulation budget is spent | 982.4 | yes | - | - | - | 20 | 0 | 1 | 0 |
+| walker, reward level 1 | push off | 1 | the simulation budget is spent | 981.8 | yes | - | - | - | 20 | 0 | 2 | 0 |
+| walker, reward level 1 | push on | 2 | the simulation budget is spent | 979.6 | yes | - | - | - | 20 | 0 | 0 | 0 |
+| walker, reward level 1 | push off | 2 | the simulation budget is spent | 980.4 | yes | - | - | - | 20 | 0 | 0 | 0 |
 
 ## What the labels held
 
@@ -42,12 +42,12 @@ left its place if it ended a round at least delta from where it was one round be
 | point_mass | push off | 1 | 1 | 4 of 4 | 1.00 | 0.01 | 2 of 19 | 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
 | point_mass | push on | 2 | 2 | 4 of 4 | 2.03 | 2.27 | 1 of 19 | 1 1 1 1 0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 |
 | point_mass | push off | 2 | 1 | 4 of 4 | 1.00 | 0.01 | 1 of 19 | 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | push on | 0 | 1 | 1 of 4 | 1.00 | 0.62 | 6 of 19 | 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | push off | 0 | 1 | 4 of 4 | 1.25 | 0.32 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | push on | 1 | 1 | 1 of 4 | 1.00 | 1.90 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 |
-| walker, rung 1 | push off | 1 | 1 | 4 of 4 | 1.23 | 0.23 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 |
-| walker, rung 1 | push on | 2 | 1 | 4 of 4 | 1.65 | 0.52 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 |
-| walker, rung 1 | push off | 2 | 1 | 4 of 4 | 1.31 | 0.30 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | push on | 0 | 1 | 1 of 4 | 1.00 | 0.62 | 6 of 19 | 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | push off | 0 | 1 | 4 of 4 | 1.25 | 0.32 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | push on | 1 | 1 | 1 of 4 | 1.00 | 1.90 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 |
+| walker, reward level 1 | push off | 1 | 1 | 4 of 4 | 1.23 | 0.23 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 |
+| walker, reward level 1 | push on | 2 | 1 | 4 of 4 | 1.65 | 0.52 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 |
+| walker, reward level 1 | push off | 2 | 1 | 4 of 4 | 1.31 | 0.30 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
 
 ## Benchmark
 
@@ -70,7 +70,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 0.067 ± 0.013 | 0.172 ± 0.002 | 0.168 ± 0.007 |
 | CPU time per run (s) | 247 ± 45 | 637 ± 9 | 624 ± 27 |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | plain FPO++ | push on | push off |
 |---|---|---|---|

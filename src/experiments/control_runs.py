@@ -67,7 +67,7 @@ def first_reached(log, y_stop):
 
 
 class Band(typing.NamedTuple):
-    """From where on a return counts as one of the best, on one task and rung. Fixed before any run."""
+    """From where on a return counts as one of the best, on one task and level. Fixed before any run."""
     top: float
     epsilon: float
 
@@ -117,7 +117,7 @@ def baseline(files, job, measured, band, y_stop):
 
 
 def census_runs(study, bands, y_stop):
-    """The final policies of the plain learners, by task and rung and learner."""
+    """The final policies of the plain learners, by task and level and learner."""
     files, found = study.files, {}
     policies = study.runs.parent / Path(files.config["policies"]).stem
     for job, folder in tie_census.counted(files.census, policies).items():
@@ -131,7 +131,7 @@ def census_runs(study, bands, y_stop):
 
 
 class Runs(typing.NamedTuple):
-    """An arm or plain learner on one task and rung. `ends` has a record per finished run, the other lists seeds."""
+    """An arm or plain learner on one task and level. `ends` has a record per finished run, the other lists seeds."""
     cell: tuple
     name: str
     planned: list

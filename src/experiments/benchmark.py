@@ -71,7 +71,7 @@ FORMS = {"Final return": ",.1f", "Time to convergence (s)": ",.0f", "Iterations 
 
 
 def benchmark_tables(results):
-    """A table for every task and rung, with one column per learner. The best is the highest final return in it."""
+    """A table for every task and level, with one column per learner. The best is the highest final return in it."""
     cells, lines = {}, []
     for job, result in results.items():
         cells.setdefault(job[:2], {}).setdefault(job.learner, []).append(quantities(result))

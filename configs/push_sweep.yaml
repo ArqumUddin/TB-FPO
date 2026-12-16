@@ -22,7 +22,7 @@ groups:
   walker:
     arms: [present, no push, "rho_max = 3.33", "e_max = 20", "I_e = 0.1", "I_e = I_s = 0.1"]
     tasks:
-      walker: {seeds: *seeds, rungs: [1]}
+      walker: {seeds: *seeds, levels: [1]}
 
 arms:
   present: {push: true, judge: false}

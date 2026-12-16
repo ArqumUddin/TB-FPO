@@ -9,7 +9,7 @@ from scipy.cluster.hierarchy import fcluster, linkage
 
 
 def seeds(config, task, learner):
-    """How many runs a learner has on every rung of a task. They are numbered from 0."""
+    """How many runs a learner has on every level of a task. They are numbered from 0."""
     return min(config["seeds"], config.get("fewer_seeds", {}).get(task, {}).get(learner, config["seeds"]))
 
 
@@ -79,7 +79,7 @@ def _routes(rows):
 
 
 def report(title, rows, delta, tolerance, whole_delta=None, without_side_delta=None):
-    """The census of one task and rung as a table, with one row per behavior."""
+    """The census of one task and level as a table, with one row per behavior."""
     _check_same_quantities(title, rows)
     z, returns, spread = (np.array([r[k] for r in rows]) for k in ("z", "return", "spread"))
     result = count(z, returns, spread, delta, tolerance)

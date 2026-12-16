@@ -2,5 +2,5 @@ based_on: learners.yaml
 leave_out: [tasks.quadruped, tasks.push_t, tasks.xarm_reach]
 tasks:
   walker:
-    rungs: [1]
+    levels: [1]
     learners: {fpopp: {num_timesteps: 90000000}}

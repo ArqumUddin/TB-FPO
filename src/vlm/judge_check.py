@@ -115,7 +115,7 @@ def estimate(plan):
     offline, final = plan["check"], plan["final_runs"]
     K, M, rounds = (number(final[k]) for k in ("K", "M", "rounds"))
     pairs = len(offline["distance_edges"]) * number(offline["pairs_per_bin"])
-    runs = {name: number(cell["seeds"]) * len(cell.get("rungs", [None])) for name, cell in final["tasks"].items()}
+    runs = {name: number(cell["seeds"]) * len(cell.get("levels", [None])) for name, cell in final["tasks"].items()}
     return ({name: _questions(2 * pairs + offline.get("repeats", 0), 0) for name in offline["tasks"]},
             {name: _questions(n * rounds * M * (K - 1), n * rounds) for name, n in runs.items()})
 
@@ -143,7 +143,7 @@ def request(plan):
     calls, images = (check_total[k] + final_total[k] for k in ("calls", "images"))
     tries = number(plan["tries"])
     shown = {name: size(plan["strips"][name]) for name in {**dict.fromkeys(offline["tasks"]), **final["tasks"]}}
-    seeds = [source(f"Seeds, {name}" + (f", on each of {len(cell['rungs'])} rungs" if "rungs" in cell else ""),
+    seeds = [source(f"Seeds, {name}" + (f", on each of {len(cell['levels'])} levels" if "levels" in cell else ""),
                     cell["seeds"]) for name, cell in final["tasks"].items()]
     return "\n".join([
         "# What the VLM judge would be asked", "",

@@ -62,11 +62,11 @@ x-fpopp-arm: &fpopp_arm
 
 tasks:
   walker:
-    rungs: [1, 2, 3]
+    levels: [1, 2, 3]
     push: {dof: 1, speed: -1.0, every: 200}
     learners: {ppo: *ppo_control, fpopp: *fpopp}
   quadruped:
-    rungs: [1, 2, 3]
+    levels: [1, 2, 3]
     vary_command: true
     push: {dof: 1, speed: 1.0, every: 200}
     learners:

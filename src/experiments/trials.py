@@ -86,7 +86,7 @@ def _grids(config):
     if "groups" in config:
         return config["groups"]
     return {None: {"arms": config["arms"], "tasks": {
-        name: {"seeds": config["seeds"], "rungs": rungs or [None]} for name, rungs in config["tasks"].items()}}}
+        name: {"seeds": config["seeds"], "levels": levels or [None]} for name, levels in config["tasks"].items()}}}
 
 
 def jobs(config, task=None, group=None):
@@ -99,15 +99,15 @@ def jobs(config, task=None, group=None):
         raise ValueError(f"unknown task {task}")
     found = []
     for grid in chosen:
-        mine = [experiment.Job(name, rung, arm, seed) for name, cell in grid["tasks"].items() if task in (None, name)
+        mine = [experiment.Job(name, level, arm, seed) for name, cell in grid["tasks"].items() if task in (None, name)
                 for seed in (range(cell["seeds"]) if isinstance(cell["seeds"], int) else cell["seeds"])
-                for rung in cell.get("rungs", [None]) for arm in grid["arms"]]
+                for level in cell.get("levels", [None]) for arm in grid["arms"]]
         found += mine if config.get("task_by_task") else sorted(mine, key=lambda job: job.seed)
     return list(dict.fromkeys(found))
 
 
 def run_name(job):
-    return f"{tables.title(job.task, job.rung)}, seed {job.seed}, {job.learner}"
+    return f"{tables.title(job.task, job.level)}, seed {job.seed}, {job.learner}"
 
 
 class NoJudge(judge.Judge):
@@ -128,7 +128,7 @@ def prepare(study, job, folder):
         files, judged = files._replace(config={**files.config, "utility": wanted}), {"judge": NoJudge()}
     elif in_runs.named(arm):
         judged = in_runs.made(study, job, folder, files.config["rule"]["tries"])
-    run = setup.prepare(files, job.task, job.rung, job.seed, folder, **judged)
+    run = setup.prepare(files, job.task, job.level, job.seed, folder, **judged)
     if not arm["judge"]:
         run.clip = lambda state, k, measured: judge.Clip(math.nan)
     elif in_runs.named(arm):
@@ -141,17 +141,17 @@ def described(study, job):
     files, arm = files_of(study, job.learner), study.config["arms"][job.learner]
     config, cell = files.config, files.plan["tasks"][job.task]
     try:
-        numbers = dataclasses.asdict(setup.settings(files, job.task, job.rung))
+        numbers = dataclasses.asdict(setup.settings(files, job.task, job.level))
         liked = setup.preference(config, job.task) if arm["judge"] else None
     except ValueError as error:
-        raise ValueError(f"{tables.title(job.task, job.rung)} cannot be run: {error}") from error
+        raise ValueError(f"{tables.title(job.task, job.level)} cannot be run: {error}") from error
     about = {"job": job._asdict(), "arm": arm, "settings": numbers,
              "learner": setup.learner(files, job.task), "push": cell.get("push"),
              "vary_command": cell.get("vary_command", False), "label_dim": config["label_dim"],
              "window": config["window"], "inform_critic": config["inform_critic"][job.task],
              "scales": files.scales[job.task].tolist(), "settle": files.settle[job.task],
              "evaluation": files.plan["evaluation"]}
-    if numbers := setup.substitute(files, job.task, job.rung):
+    if numbers := setup.substitute(files, job.task, job.level):
         about["generator"] = numbers
     if arm["judge"]:
         judged = in_runs.described(study, job) if in_runs.named(arm) else {"p": config["p"]}
@@ -183,7 +183,7 @@ def disturbed(study, job, act_on):
     """As experiment.run has it for the plain learners, so that their numbers can stand beside these."""
     cell = study.files.plan["tasks"][job.task]
     return {"push": None, "friction": None, **experiment.disturbed(
-        tasks.load(job.task, job.rung), act_on, cell, study.files.plan["evaluation"],
+        tasks.load(job.task, job.level), act_on, cell, study.files.plan["evaluation"],
         cell["learners"]["fpopp"]["episode_length"], job.seed)}
 
 
@@ -273,7 +273,7 @@ def _json(path, missing):
 
 
 def collect(study):
-    """All planned runs that were started, task by task and rung by rung."""
+    """All planned runs that were started, task by task and level by level."""
     planned, folders = jobs(study.config), started(study)
     cells = list(dict.fromkeys(job[:2] for job in planned))
     return [Trial(job, folders[job], _json(folders[job] / "settings.json", {}), read_log(folders[job]),

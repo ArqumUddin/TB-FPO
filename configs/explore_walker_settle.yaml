@@ -5,9 +5,9 @@ changes:
   rule: {settle_weight: scheduled, label_every_layer: false}
 
 groups:
-  rung1: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [1]}}}
-  rung2: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [2]}}}
-  rung3: {arms: [simulated], tasks: {walker: {seeds: 4, rungs: [3]}}}
+  level1: {arms: [simulated], tasks: {walker: {seeds: 4, levels: [1]}}}
+  level2: {arms: [simulated], tasks: {walker: {seeds: 4, levels: [2]}}}
+  level3: {arms: [simulated], tasks: {walker: {seeds: 4, levels: [3]}}}
 
 arms:
   simulated: {push: true, judge: true}

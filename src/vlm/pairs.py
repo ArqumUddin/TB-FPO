@@ -29,7 +29,7 @@ class Candidate(typing.NamedTuple):
     run: str
     policy: str
     label: int
-    rung: int | None
+    level: int | None
     J: float
     z: list
 
@@ -66,11 +66,11 @@ def candidates(runs, studies, task, files, band):
             job = yaml.safe_load((folder / "config.yaml").read_text())["job"]
             if job["task"] != task:
                 continue
-            top = setup.reference(files, task, job["rung"])
+            top = setup.reference(files, task, job["level"])
             floor = top - band * files.census["tolerance"] * abs(top)
             for entry in [*trials.read_log(folder), json.loads(done.read_text())]:
                 policy, labels = _labels(entry)
-                found += [Candidate(study, folder.name, policy, k, job["rung"], float(J), z)
+                found += [Candidate(study, folder.name, policy, k, job["level"], float(J), z)
                           for k, (J, z, spread) in labels
                           if math.isfinite(spread) and J >= floor and (folder / policy).exists()]
     return found
@@ -110,10 +110,10 @@ def pick(clips, delta, edges, per_bin, min_gap, rng):
     return chosen
 
 
-def clipper(files, task, rung, about, strip, key):
+def clipper(files, task, level, about, strip, key):
     """setup.prepare's clip for a kept policy: the hidden utility as the census measures it, and the strip of the
     episode of median return out of N_eval, all of them from the start states of `key`."""
-    env = tasks.load(task, rung)
+    env = tasks.load(task, level)
     config = fpopp.config_from_dict(about["learner"], {"labels": about["settings"]["K"],
                                                        "label_dim": about["label_dim"]})
     scale, settle, cell = files.scales[task], files.settle[task], files.plan["tasks"][task]
@@ -139,8 +139,8 @@ def measured(chosen, folder, files, task, strip, key, runs):
     (folder / "clips").mkdir(parents=True, exist_ok=True)
 
     @functools.cache
-    def compiled(rung, network):
-        return clipper(files, task, rung, yaml.safe_load(network), strip, key)
+    def compiled(level, network):
+        return clipper(files, task, level, yaml.safe_load(network), strip, key)
 
     kept = []
     for n, c in enumerate(chosen):
@@ -149,9 +149,9 @@ def measured(chosen, folder, files, task, strip, key, runs):
             about = yaml.safe_load((run / "config.yaml").read_text())
             network = yaml.safe_dump({"learner": about["learner"], "settings": {"K": about["settings"]["K"]},
                                       "label_dim": about["label_dim"]})
-            clip, dt = compiled(c.rung, network)(rounds.load(run / c.policy), c.label)
+            clip, dt = compiled(c.level, network)(rounds.load(run / c.policy), c.label)
             Image.fromarray(clip.strip).save(folder / "clips" / f"{c.name}.png")
-            entry = {"study": c.study, "run": c.run, "policy": c.policy, "label": c.label, "rung": c.rung,
+            entry = {"study": c.study, "run": c.run, "policy": c.policy, "label": c.label, "level": c.level,
                      "logged": {"J": c.J, "z": c.z}, "utility": clip.utility, "return": clip.measured["return"],
                      "z": clip.measured["z"], "spread": clip.measured["spread"], "measured": clip.measured,
                      "strip": f"clips/{c.name}.png", "dt": dt}

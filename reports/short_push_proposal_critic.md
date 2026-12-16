@@ -18,8 +18,8 @@ the wanted one from y_stop on, the grade at which the method may stop. An arm wi
 | point_mass | push off | 0 | the simulation budget is spent | 86.4 | yes | - | - | - | 20 | 0 | 1 | 0 |
 | point_mass | push on | 1 | the simulation budget is spent | 85.9 | yes | - | - | - | 20 | 0 | 0 | 0 |
 | point_mass | push off | 1 | not finished | - | - | - | - | - | 3 | 0 | 0 | 0 |
-| walker, rung 1 | push on | 0 | the simulation budget is spent | 981.9 | yes | - | - | - | 20 | 0 | 0 | 0 |
-| walker, rung 1 | push off | 0 | the simulation budget is spent | 983.6 | yes | - | - | - | 20 | 0 | 2 | 0 |
+| walker, reward level 1 | push on | 0 | the simulation budget is spent | 981.9 | yes | - | - | - | 20 | 0 | 0 | 0 |
+| walker, reward level 1 | push off | 0 | the simulation budget is spent | 983.6 | yes | - | - | - | 20 | 0 | 2 | 0 |
 
 ## What the labels held
 
@@ -34,8 +34,8 @@ left its place if it ended a round at least delta from where it was one round be
 | point_mass | push off | 0 | 1 | 4 of 4 | 1.00 | 0.02 | 1 of 19 | 1 1 1 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
 | point_mass | push on | 1 | 1 | 4 of 4 | 1.06 | 0.12 | 1 of 19 | 1 1 1 1 1 1 0 0 1 1 1 1 1 1 1 1 1 1 1 1 |
 | point_mass | push off | 1 | 1 | 4 of 4 | 1.02 | 0.06 | 0 of 2 | 1 1 1 |
-| walker, rung 1 | push on | 0 | 1 | 4 of 4 | 1.66 | 0.52 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | push off | 0 | 1 | 4 of 4 | 1.24 | 0.26 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | push on | 0 | 1 | 4 of 4 | 1.66 | 0.52 | 5 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | push off | 0 | 1 | 4 of 4 | 1.24 | 0.26 | 4 of 19 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 |
 
 ## Benchmark
 
@@ -58,7 +58,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 0.067 ± 0.013 | 0.171 ± 0.000 | 0.171 (1 seed) |
 | CPU time per run (s) | 247 ± 45 | 633 ± 1 | 635 (1 seed) |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | plain FPO++ | push on | push off |
 |---|---|---|---|

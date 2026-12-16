@@ -26,7 +26,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 
 ## Benchmark
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | ppo | fpopp | fpo |
 |---|---|---|---|
@@ -43,7 +43,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.067 ± 0.000 | 0.505 ± 0.061 | 0.647 ± 0.121 |
 | CPU time per run (s) | 261 ± 1 | 1,708 ± 130 | 2,356 ± 435 |
 
-### walker, rung 2
+### walker, reward level 2
 
 | Quantity | ppo | fpopp | fpo |
 |---|---|---|---|
@@ -60,7 +60,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.067 ± 0.000 | 0.519 ± 0.062 | 0.687 ± 0.113 |
 | CPU time per run (s) | 261 ± 0 | 1,846 ± 223 | 2,499 ± 407 |
 
-### walker, rung 3
+### walker, reward level 3
 
 | Quantity | ppo | fpopp | fpo |
 |---|---|---|---|

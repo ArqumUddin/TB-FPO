@@ -1,6 +1,6 @@
 """A run of the method as an ant colony, to watch while it trains: every label is an ant on a map of what it does, as
 big as its share of the robots, with a fading trail of where it was. Pruned labels die where they stood, the favorite
-is the queen inside its trust circle, and the judge's questions flash up with the strips it was shown. `serve` shows a
+is the queen inside its trust region, and the judge's questions flash up with the strips it was shown. `serve` shows a
 run live in the browser, `write` keeps one as a single page that works offline. A folder of runs, a study, gets an
 index of all of them, each linked to its own colony: `serve_study` live, `write_study` as a folder of pages. Nothing
 here imports JAX, so watching never touches the GPU that the run trains on."""
@@ -38,7 +38,7 @@ STOPS = {"confident": "confident in a favorite with good grades", "budget": "the
 UPRIGHT, CRAWLING, EVEN = 1.0, 0.45, 0.15
 WAYS = {"over": "over the top", "under": "past the red item"}
 DEEP = 4
-WHY = {"duplicate": "it did what a label that earns more does", "outside": "it was outside the trust circle",
+WHY = {"duplicate": "it did what a label that earns more does", "outside": "it was outside the trust region",
        "return": "it earned the least"}
 
 
@@ -363,18 +363,18 @@ def _living(entry, row):
 
 
 def described(about):
-    """What a run is, from its config.yaml: its task, arm, rung, seed and judge. An arm named after its judge is the
+    """What a run is, from its config.yaml: its task, arm, level, seed and judge. An arm named after its judge is the
     method's."""
     job = about.get("job") or {}
     arm = job.get("learner", "run")
     arm = "TB-FPO" if arm == (about.get("arm") or {}).get("judge") else arm
-    return {"task": TASKS.get(job.get("task"), job.get("task")), "arm": arm, "rung": job.get("rung"),
+    return {"task": TASKS.get(job.get("task"), job.get("task")), "arm": arm, "level": job.get("level"),
             "seed": job.get("seed"), "judge": judge_of(about)}
 
 
 def read(folder):
     """Everything the page shows of the run in `folder`, as plain JSON: per round every ant, the dead of that round,
-    the queen, the trust circle and what the judge was asked; the end once there is one."""
+    the queen, the trust region and what the judge was asked; the end once there is one."""
     folder = Path(folder)
     settings = loaded(folder / "settings.json") or {}
     about = yaml.safe_load((folder / "config.yaml").read_text())
@@ -427,8 +427,8 @@ def read(folder):
     for r in rounds:
         r.pop("living")
     what = described(about)
-    rung = f", rung {what['rung']}" if what["rung"] else ""
-    data = tidy({"title": f"{what['task']}{rung} · {what['arm']} · seed {job.get('seed', '?')}",
+    level = f", reward level {what['level']}" if what["level"] else ""
+    data = tidy({"title": f"{what['task']}{level} · {what['arm']} · seed {job.get('seed', '?')}",
                  "task": task, "K": max([settings.get("K", 0), *(len(e["z"]) for e in log)]), "live": result is None,
                  "judge": what["judge"], "map": {"kind": shown.kind, **shown.frame(np.reshape(places, (-1, 2)))},
                  "settings": {k: settings.get(k) for k in ("c_stop", "y_stop", "rho_min", "rho_max", "M", "delta")},
@@ -581,7 +581,7 @@ def study(roots, link, found=None):
                      **row})
     studies = [Path(r).resolve().name for r in roots]
     first = lambda name: studies.index(name.split("/")[0]) if len(roots) > 1 and name.split("/")[0] in studies else 0
-    order = lambda r: (first(r["name"]), r["group"], str(r.get("task")), r.get("rung") or 0, str(r.get("arm")),
+    order = lambda r: (first(r["name"]), r["group"], str(r.get("task")), r.get("level") or 0, str(r.get("arm")),
                        r.get("seed") if isinstance(r.get("seed"), int) else -1, r["name"])
     return tidy({"study": studies, "runs": sorted(rows, key=order)})
 

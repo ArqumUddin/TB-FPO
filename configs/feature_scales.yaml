@@ -1,7 +1,7 @@
 seed: 0
 tasks:
-  walker: {rung: 1, episodes: 4096, length: 1000, settle: 200}
-  quadruped: {rung: 1, episodes: 4096, length: 1000, settle: 200}
+  walker: {level: 1, episodes: 4096, length: 1000, settle: 200}
+  quadruped: {level: 1, episodes: 4096, length: 1000, settle: 200}
   push_t: {episodes: 32768, length: 100}
   xarm_reach: {episodes: 8192, length: 100}
   point_mass: {episodes: 8192, length: 100}

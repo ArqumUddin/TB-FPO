@@ -1,7 +1,7 @@
 # The census of ties
 
 Do plain learners, without any push, end in different behaviors that earn the same? That is what TB-FPO needs, as it
-chooses between such behaviors. **Both tasks have a tie.** The walker is measured on rung 1 only.
+chooses between such behaviors. **Both tasks have a tie.** The walker is measured on level 1 only.
 
 ## What was found
 
@@ -51,7 +51,7 @@ chooses between such behaviors. **Both tasks have a tie.** The walker is measure
 
 Policies measured: 60 of 60. Each is scored on 64 episodes from the same start states.
 
-A learner has 20 seeds on a task and rung, but only 10 for fpopp on walker, only 10 for fpopp on point_mass, to save time. A rare behavior is easier to miss with fewer.
+A learner has 20 seeds on a task and level, but only 10 for fpopp on walker, only 10 for fpopp on point_mass, to save time. A rare behavior is easier to miss with fewer.
 
 A row is one behavior. Its share is the share of a learner's seeds that ended in it. There is a tie when two behaviors at least delta apart have mean returns within 3% of the best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). Which foot leads was made part of a behavior after walkers that limp had been seen, so each table also says what is found without it. A policy whose episodes differ by too much among themselves has no single behavior.
 
@@ -65,7 +65,7 @@ Tie: **yes**
 | B | 30% (3 of 10) | 55% (11 of 20) | 84.6 | 86% | right 100% | -0.06 |
 | C | 0% (0 of 10) | 5% (1 of 20) | 31.7 | 0% | none 100% | 0.12 |
 
-### walker, rung 1
+### walker, reward level 1
 
 Tie: **yes**
 

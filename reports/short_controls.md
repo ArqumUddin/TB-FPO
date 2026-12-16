@@ -4,18 +4,18 @@ Runs finished: 30 of 30. Code: 58094a4 with changes that were not committed (1 r
 
 Finished runs that ended below the band: 0. The last section but one names every run that does not count.
 
-**What was expected.** On every rung the method ends in the wanted behavior more often than the plain
+**What was expected.** On every level the method ends in the wanted behavior more often than the plain
 learners, whose seed decides.
 
 **What came out.** How often each learner ended in the wanted behavior, inside the band:
 
 - point_mass: TB-FPO in 5 of 5 runs, PPO in 7 of 20 runs, FPO++ in 7 of 10 runs. TB-FPO against PPO: cannot be told, as the intervals overlap. TB-FPO against FPO++: cannot be told, as the intervals overlap.
-- walker, rung 1: TB-FPO in 2 of 5 runs, PPO in 0 of 20 runs, FPO++ in 0 of 10 runs. TB-FPO against PPO: cannot be told, as the intervals overlap. TB-FPO against FPO++: cannot be told, as the intervals overlap.
+- walker, reward level 1: TB-FPO in 2 of 5 runs, PPO in 0 of 20 runs, FPO++ in 0 of 10 runs. TB-FPO against PPO: cannot be told, as the intervals overlap. TB-FPO against FPO++: cannot be told, as the intervals overlap.
 
 The four claims:
 
-- Repulsion: On point_mass; walker, rung 1 it cannot be told (the intervals overlap).
-- Selection: On point_mass it held. On walker, rung 1 it cannot be told (the intervals overlap).
+- Repulsion: On point_mass; walker, reward level 1 it cannot be told (the intervals overlap).
+- Selection: On point_mass it held. On walker, reward level 1 it cannot be told (the intervals overlap).
 - Direction: It cannot be told, as no control for it is planned.
 - Commitment: It cannot be told, as no control for it is planned.
 
@@ -40,13 +40,13 @@ with an interval for the median in brackets. Both intervals are 95%. With fewer 
 
 Rounds, steps and judge's calls are those until the wanted behavior first became the favorite. A plain
 learner has no favorite and is only looked at when it is done. The quality measures are in no reward, with one
-exception: rungs 2 and 3 of the quadruped pay for energy. Changed friction and payload are one measure with two numbers.
-The number of reward terms says little on the walker, where rung 3 has as many as rung 2, but two of them ask for an
+exception: levels 2 and 3 of the quadruped pay for energy. Changed friction and payload are one measure with two numbers.
+The number of reward terms says little on the walker, where level 3 has as many as level 2, but two of them ask for an
 upright torso. No coefficient was tuned here.
 
 ### point_mass
 
-| Rung | Learner | Reward terms | PrefRate | Routes | Closest to the fragile item (m) | Solved | Wanted one was once the favorite | Rounds until the wanted one | Million steps until then | Judge's calls until then |
+| Level | Learner | Reward terms | PrefRate | Routes | Closest to the fragile item (m) | Solved | Wanted one was once the favorite | Rounds until the wanted one | Million steps until then | Judge's calls until then |
 |---|---|---|---|---|---|---|---|---|---|---|
 | standard | PPO | 1 | 35% (7 of 20), 18% to 57% | right 11, left 8, none 1 | 0.02 (0.01 to 0.50) | 1.00 (1.00 to 1.00) | - | - | - | - |
 | standard | FPO++ | 1 | 70% (7 of 10), 40% to 89% | left 7, right 3 | 0.52 (-0.03 to 0.53) | 1.00 (1.00 to 1.00) | - | - | - | - |
@@ -54,7 +54,7 @@ upright torso. No coefficient was tuned here.
 
 ### walker
 
-| Rung | Learner | Reward terms | PrefRate | Energy per distance (J/m) | Recovers from a push | Return, changed friction | Return, payload | Wanted one was once the favorite | Rounds until the wanted one | Million steps until then | Judge's calls until then |
+| Level | Learner | Reward terms | PrefRate | Energy per distance (J/m) | Recovers from a push | Return, changed friction | Return, payload | Wanted one was once the favorite | Rounds until the wanted one | Million steps until then | Judge's calls until then |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | PPO | 1 | 0% (0 of 20), 0% to 16% | 556 (511 to 579) | 1.00 (1.00 to 1.00) | 980.7 (978.8 to 981.9) | 978.6 (977.2 to 980.1) | - | - | - | - |
 | 1 | FPO++ | 1 | 0% (0 of 10), 0% to 28% | 1034 (931 to 1291) | 0.85 (0.81 to 0.95) | 954.4 (949.5 to 961.8) | 948.4 (942.8 to 956.5) | - | - | - | - |
@@ -75,7 +75,7 @@ chose last. Both radii are means over a run's rounds, in units of delta.
 | no push | 60% (3 of 5), 23% to 88% | -0.62 (too few runs) | 14 (too few runs) | 1 (too few runs) | 49.4 (too few runs) | 3 of 5 | 2.19 (too few runs) | 0.22 (too few runs) |
 | coin | 60% (3 of 5), 23% to 88% | -0.61 (too few runs) | 141 (too few runs) | 10 (too few runs) | 110 (too few runs) | 2 of 5 | 2.51 (too few runs) | 1.95 (too few runs) |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Arm | PrefRate | Return shortfall | Judge's calls | Switches | Million steps | Stopped as confident | Scheduled radius | Realized radius |
 |---|---|---|---|---|---|---|---|---|
@@ -91,7 +91,7 @@ The last column compares the lowest with the highest p that every arm here has.
 | Task | Arm | p = 0.85 | p = 0.5 | At p = 0.5 against 0.85 |
 |---|---|---|---|---|
 | point_mass | TB-FPO | 100% (5 of 5), 57% to 100% | 60% (3 of 5), 23% to 88% | cannot be told |
-| walker, rung 1 | TB-FPO | 40% (2 of 5), 12% to 77% | 40% (2 of 5), 12% to 77% | cannot be told |
+| walker, reward level 1 | TB-FPO | 40% (2 of 5), 12% to 77% | 40% (2 of 5), 12% to 77% | cannot be told |
 
 ## The schedule of the radius
 
@@ -105,7 +105,7 @@ This study has no version of a task in which nothing is acceptable.
 
 ### Repulsion
 
-**On point_mass; walker, rung 1 it cannot be told (the intervals overlap).**
+**On point_mass; walker, reward level 1 it cannot be told (the intervals overlap).**
 
 With the push, the labels hold more distinct behaviors inside the tie band than without
 it, and challengers pay less for that than the allowance beta (K - 1). It holds if both are so. `Behaviors held` is the
@@ -118,12 +118,12 @@ nothing that guards the return.
 |---|---|---|---|---|---|
 | point_mass | TB-FPO | 1.39 (too few runs) | 1.48 (too few runs) | 0.09 (too few runs) | -0.52 (too few runs) |
 | point_mass | no push | 0.93 (too few runs) | 1.00 (too few runs) | 0.05 (too few runs) | -0.62 (too few runs) |
-| walker, rung 1 | TB-FPO | 0.64 (too few runs) | 1.04 (too few runs) | 0.01 (too few runs) | 0.02 (too few runs) |
-| walker, rung 1 | no push | 0.64 (too few runs) | 0.86 (too few runs) | 0.01 (too few runs) | 0.01 (too few runs) |
+| walker, reward level 1 | TB-FPO | 0.64 (too few runs) | 1.04 (too few runs) | 0.01 (too few runs) | 0.02 (too few runs) |
+| walker, reward level 1 | no push | 0.64 (too few runs) | 0.86 (too few runs) | 0.01 (too few runs) | 0.01 (too few runs) |
 
 ### Selection
 
-**On point_mass it held. On walker, rung 1 it cannot be told (the intervals overlap).**
+**On point_mass it held. On walker, reward level 1 it cannot be told (the intervals overlap).**
 
 The judge names the behavior that is better on what the reward never measured. It holds
 if more of its verdicts are right than those of a coin, and more than if the higher return had been taken on the same
@@ -135,8 +135,8 @@ are only counted. The intervals take verdicts as independent, although those of 
 |---|---|---|---|---|---|---|---|---|
 | point_mass | TB-FPO | 32 | 84% (27 of 32), 68% to 93% | 5 | 81% (104 of 128), 74% to 87% | 19% (6 of 32), 9% to 35% | 0 | 100% (5 of 5), 57% to 100% |
 | point_mass | coin | 112 | 29% (32 of 112), 21% to 38% | 43 | 48% (214 of 448), 43% to 52% | 29% (33 of 112), 22% to 38% | 0 | 60% (3 of 5), 23% to 88% |
-| walker, rung 1 | TB-FPO | 15 | 87% (13 of 15), 62% to 96% | 2 | 87% (52 of 60), 76% to 93% | 60% (9 of 15), 36% to 80% | 0 | 40% (2 of 5), 12% to 77% |
-| walker, rung 1 | coin | 33 | 24% (8 of 33), 13% to 41% | 13 | 48% (63 of 132), 39% to 56% | 45% (15 of 33), 30% to 62% | 0 | 40% (2 of 5), 12% to 77% |
+| walker, reward level 1 | TB-FPO | 15 | 87% (13 of 15), 62% to 96% | 2 | 87% (52 of 60), 76% to 93% | 60% (9 of 15), 36% to 80% | 0 | 40% (2 of 5), 12% to 77% |
+| walker, reward level 1 | coin | 33 | 24% (8 of 33), 13% to 41% | 13 | 48% (63 of 132), 39% to 56% | 45% (15 of 33), 30% to 62% | 0 | 40% (2 of 5), 12% to 77% |
 
 The same verdicts of the method on all tasks together, by the distance between the two behaviors. This cannot show that the judge is more reliable on pairs that are far apart, as the simulated one is wrong equally often at every distance. It shows which pairs the search made.
 
@@ -186,7 +186,7 @@ The accuracy is how often the direction model names the winner of one verdict wh
 | 16 | 2 | 1.62 (1.61 to 1.63) | 2.18 (2.16 to 2.19) | 2.19 (2.15 to 2.23) | 1.00 (1.00 to 1.00) | 0.00 (0.00 to 0.00) | -0.16 (-0.24 to -0.09) | 0.73 (0.73 to 0.74) | 0.62 (0.62 to 0.62) | 2.0 (2.0 to 2.0) |
 | 17 | 1 | 1.59 (1.59 to 1.59) | 2.22 (2.22 to 2.22) | 2.25 (2.25 to 2.25) | 1.00 (1.00 to 1.00) | 0.00 (0.00 to 0.00) | -0.17 (-0.17 to -0.17) | 0.75 (0.75 to 0.75) | 0.62 (0.62 to 0.62) | 2.0 (2.0 to 2.0) |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Round | Runs | Scheduled radius | After exploring | Realized radius | Accuracy of the direction model | Directedness | Cosine with the true direction | Confidence | Favorite's share | Behaviors held |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -257,7 +257,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 0.067 ± 0.013 | 0.162 ± 0.014 | 0.221 ± 0.105 | 0.291 ± 0.063 |
 | CPU time per run (s) | 247 ± 45 | 605 ± 52 | 814 ± 373 | 1,078 ± 231 |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | plain FPO++ | TB-FPO | no push | coin |
 |---|---|---|---|---|

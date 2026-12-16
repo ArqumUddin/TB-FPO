@@ -21,7 +21,7 @@ def applies(study):
 
 
 class Row(typing.NamedTuple):
-    """The runs of one judge on one task and rung, as `gather` has them, and the trials they come from."""
+    """The runs of one judge on one task and level, as `gather` has them, and the trials they come from."""
     runs: object
     trials: list
 
@@ -32,7 +32,7 @@ def _finished(found, cell, arm):
 
 def simulated(study, cells):
     """The arms of the `beside` study that differ from the judges' arms in nothing but the simulated judge's p, named
-    by that p, on the tasks and rungs of this study."""
+    by that p, on the tasks and levels of this study."""
     if "beside" not in study.config:
         return []
     other = trials.read(study.path.parent / study.config["beside"], study.runs.parent)

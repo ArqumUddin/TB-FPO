@@ -25,8 +25,8 @@ def draw(env, data, camera):
 
 def draw_all(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    for (name, rung), cameras in VIEWS.items():
-        env = tasks.load(name, rung)
+    for (name, level), cameras in VIEWS.items():
+        env = tasks.load(name, level)
         data = jax.jit(env.reset)(jax.random.PRNGKey(0)).data
         for camera in cameras:
             path = folder / f"{name}_{camera}.png"

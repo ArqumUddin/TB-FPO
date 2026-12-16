@@ -1,5 +1,5 @@
 Do plain learners, without any push, end in different behaviors that earn the same? That is what TB-FPO needs, as it
-chooses between such behaviors. **Both tasks have a tie.** The walker is measured on rung 1 only.
+chooses between such behaviors. **Both tasks have a tie.** The walker is measured on level 1 only.
 
 ## What was found
 

@@ -354,7 +354,7 @@ def film(folder, out, views, seconds, fps, start_seed):
     result, settings = (json.loads((folder / f"{name}.json").read_text()) for name in ("result", "settings"))
     log, about = trials.read_log(folder), yaml.safe_load((folder / "config.yaml").read_text())
     job, shown = about["job"], views[about["job"]["task"]]
-    env = tasks.load(job["task"], job["rung"])
+    env = tasks.load(job["task"], job["level"])
     config = fpopp.config_from_dict(about["learner"], {"labels": settings["K"], "label_dim": about["label_dim"]})
 
     seen = plane(log, entries(job["task"]))

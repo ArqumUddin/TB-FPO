@@ -2,9 +2,9 @@ rounds: explore_rounds.yaml
 judges: judge_check.yaml
 
 groups:
-  rung1: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, rungs: [1]}}}
-  rung2: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, rungs: [2]}}}
-  rung3: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, rungs: [3]}}}
+  level1: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, levels: [1]}}}
+  level2: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, levels: [2]}}}
+  level3: {arms: [claude-opus-5-5], tasks: {walker: {seeds: 4, levels: [3]}}}
 
 arms:
   claude-opus-5-5: {push: true, judge: claude-opus-5-5}

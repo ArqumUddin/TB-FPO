@@ -187,7 +187,7 @@ PRUNED = ("duplicate", "outside", "return")
 
 def prune(standing, s, x, rho):
     """Which labels live in a round of openness x, and why each of the others died now. Duplicates die first, within
-    delta of a living label that earns more, then those outside the trust circle rho, then the lowest return, and the
+    delta of a living label that earns more, then those outside the trust region rho, then the lowest return, and the
     lowest return first within each. The favorite never dies, and the dead stay dead."""
     alive, favorite = living(standing), standing.favorite
     excess = 0 if s.K_min is None or not standing.returns else alive.sum() - schedule.alive_count(x, s.K_min, s.K)

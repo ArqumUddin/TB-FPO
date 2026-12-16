@@ -49,7 +49,7 @@ is about half of this as long as two runs fit side by side.
 | xArm7, reaching around posts | 1 | 77 minutes | The route, and how near it comes to the fragile item |
 | Spot, four legs | simple, middle, full | 160 minutes | The gait |
 
-"Simple", "middle" and "full" are rungs 1 to 3 of the reward ladder (`docs/TASKS.md`). The coefficients are fixed and
+"Simple", "middle" and "full" are levels 1 to 3 of the reward ladder (`docs/TASKS.md`). The coefficients are fixed and
 are never tuned.
 
 ## The two plain learners (`learners`)

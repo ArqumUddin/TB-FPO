@@ -1,5 +1,5 @@
 based_on: short_learners.yaml
 tasks:
   walker:
-    rungs: [1, 2, 3]
+    levels: [1, 2, 3]
     learners: {fpopp: {num_envs: 8192}}

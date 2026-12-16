@@ -71,28 +71,28 @@ def learner(files, task):
     return {**found, "separate": True} if rule["networks"] == "separate" else found
 
 
-def reference(files, task, rung=None):
-    """The top return that the census found for the plain learners on a task and rung."""
+def reference(files, task, level=None):
+    """The top return that the census found for the plain learners on a task and level."""
     top = files.config["reference_return"][task]
-    top = top[rung] if isinstance(top, dict) else top
+    top = top[level] if isinstance(top, dict) else top
     if not top:
-        raise ValueError(f"there is no reference return for {task}{f', rung {rung}' if rung else ''} yet. It is the "
+        raise ValueError(f"there is no reference return for {task}{f', level {level}' if level else ''} yet. It is the "
                          "top return of the census, and epsilon has to be fixed before the run")
     return top
 
 
-def substitute(files, task, rung=None):
+def substitute(files, task, level=None):
     """The numbers of the published push that stands in the place of ours, or None."""
     config, rule = files.config, files.config["rule"]
     if rule["recognition"] == "smerl":
-        return {"R_star": reference(files, task, rung), **config["smerl"]}
+        return {"R_star": reference(files, task, level), **config["smerl"]}
     return config["reppo"] if rule["repulsion"] == "reppo" else None
 
 
-def settings(files, task, rung=None):
-    """The numbers for one task and rung. The same rule for all of them, and nothing set by hand per task."""
+def settings(files, task, level=None):
+    """The numbers for one task and level. The same rule for all of them, and nothing set by hand per task."""
     config, delta = files.config, files.census["delta"][task]
-    epsilon = files.census["tolerance"] * abs(reference(files, task, rung))
+    epsilon = files.census["tolerance"] * abs(reference(files, task, level))
     plain = fpopp.config_from_dict(learner(files, task))
     iterations = plain.num_timesteps / plain.steps_per_iteration
     return rounds.Settings(
@@ -100,7 +100,7 @@ def settings(files, task, rung=None):
         e_max=config["e_max"] * epsilon, **{name: max(1, round(config[name] * iterations)) for name in
                                             ("I_e", "I_s", "I_final")},
         simulation_budget=round(config["simulation_budget"] * plain.num_timesteps), **config["rule"],
-        **({"J_top": float(reference(files, task, rung))} if config["rule"]["n_open"] else {}))
+        **({"J_top": float(reference(files, task, level))} if config["rule"]["n_open"] else {}))
 
 
 def limping(files, task, env, settle):
@@ -112,18 +112,18 @@ def limping(files, task, env, settle):
     return lambda g, alive: quality.limp(**measure.feet(task, env, g), alive=alive, settle=settle, stride=stride)["limp"]
 
 
-def prepare(files, task, rung, seed, folder, judge=None, strip=None):
+def prepare(files, task, level, seed, folder, judge=None, strip=None):
     """The run of one real task, with the simulated judge unless another is given and the `strip` that it looks at."""
-    config, s = files.config, settings(files, task, rung)
+    config, s = files.config, settings(files, task, level)
     cell, liked, drawn = files.plan["tasks"][task], preference(config, task), config["wanted"][task]
-    env = tasks.load(task, rung)
-    training = tasks.load(task, rung, vary_command=True) if cell.get("vary_command") else env
+    env = tasks.load(task, level)
+    training = tasks.load(task, level, vary_command=True) if cell.get("vary_command") else env
     trained = fpopp.config_from_dict(learner(files, task), {"labels": s.K, "label_dim": config["label_dim"]})
     length, scale, settle = trained.episode_length, files.scales[task], files.settle[task]
     window = round(config["window"] / env.dt) if task in measure.ROBOTS else None
     delivery = {"kernel": spacing.Bonus, "linear": spacing.LinearBonus}[s.delivery]
     bonus = delivery(features.stream(task, length, window, settle), scale, s.K, config["inform_critic"][task])
-    recorded, numbers, generator = features.recorded(task, training), substitute(files, task, rung), None
+    recorded, numbers, generator = features.recorded(task, training), substitute(files, task, level), None
     if s.recognition == "smerl":
         recorded = smerl.Next(recorded, trained.policy_obs)
         generator = smerl.SMERL(trained, numbers.pop("R_star") - s.epsilon, **numbers)

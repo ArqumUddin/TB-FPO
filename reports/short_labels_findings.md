@@ -7,7 +7,7 @@ labels in one network, with the push and the judge off, for 1.1 times the steps 
 
 - Point mass: every label of every run solves the task. The favorite ends at 84.0 ± 0.4, against 84.5 ± 0.3 for plain
   FPO++ (3 and 10 seeds). The four labels of a run are within 1.3 of each other.
-- Walker, rung 1: the favorite ends at 963.9 ± 3.2, against 967.9 ± 7.8 for plain FPO++. The labels of a run are within
+- Walker, reward level 1: the favorite ends at 963.9 ± 3.2, against 967.9 ± 7.8 for plain FPO++. The labels of a run are within
   13 of each other.
 - They need about as many steps to converge as plain FPO++: 2% fewer on the point mass, 4% more on the walker.
 

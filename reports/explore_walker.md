@@ -9,11 +9,11 @@ seeds.
 
 **What came out.** How often the method ended in the wanted behavior, inside the band, with each judge, and the plain learners beside:
 
-- walker, rung 1: claude-opus-5-5 in 0 of 4 runs, PPO has no run yet, FPO++ has no run yet.
+- walker, reward level 1: claude-opus-5-5 in 0 of 4 runs, PPO has no run yet, FPO++ has no run yet.
   - claude-opus-5-5. 
-- walker, rung 2: claude-opus-5-5 in 0 of 4 runs, PPO has no run yet, FPO++ has no run yet.
+- walker, reward level 2: claude-opus-5-5 in 0 of 4 runs, PPO has no run yet, FPO++ has no run yet.
   - claude-opus-5-5. 
-- walker, rung 3: claude-opus-5-5 in 1 of 4 runs, PPO has no run yet, FPO++ has no run yet.
+- walker, reward level 3: claude-opus-5-5 in 1 of 4 runs, PPO has no run yet, FPO++ has no run yet.
   - claude-opus-5-5. 
 
 How often a verdict named the better of two behaviors: claude-opus-5-5 31% (15 of 48), 20% to 45%.
@@ -36,21 +36,21 @@ with an interval for the median in brackets. Both intervals are 95%. With fewer 
 
 | Task | Judge | PrefRate | Energy per distance (J/m) | Recovers from a push | Return, changed friction | Return, payload | Return shortfall | Judge's calls | Switches | Rounds | Million steps | Stopped as confident | Wanted one was once the favorite | Rounds until the wanted one |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| walker, rung 1 | claude-opus-5-5 | 0% (0 of 4), 0% to 49% | 1051 (too few runs) | 0.95 (too few runs) | 977.1 (too few runs) | 978.4 (too few runs) | 0.11 (too few runs) | 72 (too few runs) | 4 (too few runs) | 30 (too few runs) | 639 (too few runs) | 0 of 4 | 0 of 4 | never (too few runs) |
-| walker, rung 1 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
-| walker, rung 1 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 1 | claude-opus-5-5 | 0% (0 of 4), 0% to 49% | 1051 (too few runs) | 0.95 (too few runs) | 977.1 (too few runs) | 978.4 (too few runs) | 0.11 (too few runs) | 72 (too few runs) | 4 (too few runs) | 30 (too few runs) | 639 (too few runs) | 0 of 4 | 0 of 4 | never (too few runs) |
+| walker, reward level 1 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 1 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
 
 | Task | Judge | PrefRate | Energy per distance (J/m) | Recovers from a push | Return, changed friction | Return, payload | Return shortfall | Judge's calls | Switches | Rounds | Million steps | Stopped as confident | Wanted one was once the favorite | Rounds until the wanted one |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| walker, rung 2 | claude-opus-5-5 | 0% (0 of 4), 0% to 49% | 976 (too few runs) | 0.95 (too few runs) | 961.2 (too few runs) | 959.5 (too few runs) | 0.43 (too few runs) | 72 (too few runs) | 4 (too few runs) | 30 (too few runs) | 638 (too few runs) | 0 of 4 | 0 of 4 | never (too few runs) |
-| walker, rung 2 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
-| walker, rung 2 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 2 | claude-opus-5-5 | 0% (0 of 4), 0% to 49% | 976 (too few runs) | 0.95 (too few runs) | 961.2 (too few runs) | 959.5 (too few runs) | 0.43 (too few runs) | 72 (too few runs) | 4 (too few runs) | 30 (too few runs) | 638 (too few runs) | 0 of 4 | 0 of 4 | never (too few runs) |
+| walker, reward level 2 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 2 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
 
 | Task | Judge | PrefRate | Energy per distance (J/m) | Recovers from a push | Return, changed friction | Return, payload | Return shortfall | Judge's calls | Switches | Rounds | Million steps | Stopped as confident | Wanted one was once the favorite | Rounds until the wanted one |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| walker, rung 3 | claude-opus-5-5 | 25% (1 of 4), 5% to 70% | 666 (too few runs) | 0.94 (too few runs) | 965.6 (too few runs) | 959.1 (too few runs) | -0.25 (too few runs) | 70 (too few runs) | 5 (too few runs) | 32 (too few runs) | 644 (too few runs) | 0 of 4 | 1 of 4 | never (too few runs) |
-| walker, rung 3 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
-| walker, rung 3 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 3 | claude-opus-5-5 | 25% (1 of 4), 5% to 70% | 666 (too few runs) | 0.94 (too few runs) | 965.6 (too few runs) | 959.1 (too few runs) | -0.25 (too few runs) | 70 (too few runs) | 5 (too few runs) | 32 (too few runs) | 644 (too few runs) | 0 of 4 | 1 of 4 | never (too few runs) |
+| walker, reward level 3 | PPO | no run yet, 20 missing | - | - | - | - | - | - | - | - | - | - | - | - |
+| walker, reward level 3 | FPO++ | no run yet, 10 missing | - | - | - | - | - | - | - | - | - | - | - | - |
 
 ## How right each judge was
 
@@ -58,17 +58,17 @@ Each verdict is M answers about one pair, as in the controls. A grade is on the 
 
 | Task | Judge | Verdicts | Named the better one | Draws | One answer alone | Return alone | Equally good | Grades on the right side of y_stop |
 |---|---|---|---|---|---|---|---|---|
-| walker, rung 1 | claude-opus-5-5 | 0 | - | 0 | - | - | 50 | 100% (99 of 99), 96% to 100% |
-| walker, rung 2 | claude-opus-5-5 | 0 | - | 0 | - | - | 52 | 100% (99 of 99), 96% to 100% |
-| walker, rung 3 | claude-opus-5-5 | 48 | 31% (15 of 48), 20% to 45% | 6 | 37% (71 of 192), 30% to 44% | 54% (26 of 48), 40% to 67% | 3 | 86% (67 of 78), 76% to 92% |
+| walker, reward level 1 | claude-opus-5-5 | 0 | - | 0 | - | - | 50 | 100% (99 of 99), 96% to 100% |
+| walker, reward level 2 | claude-opus-5-5 | 0 | - | 0 | - | - | 52 | 100% (99 of 99), 96% to 100% |
+| walker, reward level 3 | claude-opus-5-5 | 48 | 31% (15 of 48), 20% to 45% | 6 | 37% (71 of 192), 30% to 44% | 54% (26 of 48), 40% to 67% | 3 | 86% (67 of 78), 76% to 92% |
 
 The same verdicts, `Named the better one`, by the distance between the two behaviors.
 
 | Task | Judge | 1 to 2 delta | 2 to 4 delta | 4 delta or more |
 |---|---|---|---|---|
-| walker, rung 1 | claude-opus-5-5 | - | - | - |
-| walker, rung 2 | claude-opus-5-5 | - | - | - |
-| walker, rung 3 | claude-opus-5-5 | 31% (13 of 42), 19% to 46% | 40% (2 of 5), 12% to 77% | 0% (0 of 1), 0% to 79% |
+| walker, reward level 1 | claude-opus-5-5 | - | - | - |
+| walker, reward level 2 | claude-opus-5-5 | - | - | - |
+| walker, reward level 3 | claude-opus-5-5 | 31% (13 of 42), 19% to 46% | 40% (2 of 5), 12% to 77% | 0% (0 of 1), 0% to 79% |
 
 ## What each judge cost
 
@@ -88,15 +88,15 @@ the ones that did not finish are the bad ones.
 
 | Task | Never started | Not finished | Ended below the band | Hidden utility not known |
 |---|---|---|---|---|
-| walker, rung 1 | PPO (all 20); FPO++ (all 10) | - | - | - |
-| walker, rung 2 | PPO (all 20); FPO++ (all 10) | - | - | - |
-| walker, rung 3 | PPO (all 20); FPO++ (all 10) | - | - | - |
+| walker, reward level 1 | PPO (all 20); FPO++ (all 10) | - | - | - |
+| walker, reward level 2 | PPO (all 20); FPO++ (all 10) | - | - | - |
+| walker, reward level 3 | PPO (all 20); FPO++ (all 10) | - | - | - |
 
 ## Benchmark
 
 Values are mean ± standard deviation over seeds. The return is that of the favorite, measured once per round, so convergence is seen a round late at most. Steps and time include all measurements. A run that was interrupted shows the time of the rounds that were kept, and no CPU time. The best is the highest final return in this table.
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | claude-opus-5-5 |
 |---|---|
@@ -113,7 +113,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 2.093 ± 0.097 |
 | CPU time per run (s) | not measured |
 
-### walker, rung 2
+### walker, reward level 2
 
 | Quantity | claude-opus-5-5 |
 |---|---|
@@ -130,7 +130,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 1.974 ± 0.303 |
 | CPU time per run (s) | not measured |
 
-### walker, rung 3
+### walker, reward level 3
 
 | Quantity | claude-opus-5-5 |
 |---|---|

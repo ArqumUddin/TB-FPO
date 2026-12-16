@@ -9,4 +9,4 @@ pairs:
 final_runs:
   tasks:
     point_mass: {seeds: {guess: 5}}
-    walker: {rungs: [1], seeds: {guess: 5}}
+    walker: {levels: [1], seeds: {guess: 5}}

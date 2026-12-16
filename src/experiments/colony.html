@@ -631,7 +631,9 @@ function drawTrust(trust, queen, ants) {
   const inside = ([x, y, align]) => y > plot.y + 30 && y < plot.y + plot.h - 26 && (align === "center" ? x > plot.x + 40 && x < plot.x + plot.w - 40 : align === "left" ? x < plot.x + plot.w - 80 : x > plot.x + 80);
   const free = ([x, y, align]) => places.every(([px, py, L]) => Math.hypot(px - (align === "left" ? x + 34 : align === "right" ? x - 34 : x), py - y + 4) > L * 0.6 + 34);
   const spot = spots.find((p) => inside(p) && free(p)) || spots.find(inside);
-  if (spot && trust.alpha > 0.3) text("trust circle", spot[0], spot[1], {align: spot[2], size: 12, color: colors["ink-2"], halo: true});
+  const tall = cy - ry <= plot.y && cy + ry >= plot.y + plot.h;
+  const name = tall ? `trust region: any ${data.map.y.name}` : "trust region";
+  if (spot && trust.alpha > 0.3) text(name, spot[0], spot[1], {align: spot[2], size: 12, color: colors["ink-2"], halo: true});
   trustDrawn = {cx, cy, rx, ry, rho: trust.rho};
 }
 
@@ -971,7 +973,7 @@ function buildLegend() {
   item((svg) => ant(svg, "var(--ant)", 0.8), "explorer, sized by its share of robots");
   item((svg) => ant(svg, "var(--aside)", 0.8), "set aside by the gate");
   item((svg) => svgEl("path", {d: "M9 5 L17 13 M17 5 L9 13", stroke: "var(--ink-3)", "stroke-width": 1.8, "stroke-linecap": "round"}, svg), "died here");
-  item((svg) => svgEl("ellipse", {cx: 13, cy: 9, rx: 11, ry: 7, fill: "none", stroke: "var(--queen)", "stroke-width": 1.5, "stroke-dasharray": "4 3"}, svg), "trust circle");
+  item((svg) => svgEl("ellipse", {cx: 13, cy: 9, rx: 11, ry: 7, fill: "none", stroke: "var(--queen)", "stroke-width": 1.5, "stroke-dasharray": "4 3"}, svg), "trust region");
   item((svg) => svgEl("circle", {cx: 13, cy: 9, r: 6, fill: "none", stroke: "var(--judge)", "stroke-width": 2.5}, svg), "the judge is asked");
 }
 
@@ -1155,7 +1157,7 @@ function tooltip(evt) {
   } else if (trustDrawn) {
     const q = Math.hypot((x - trustDrawn.cx) / trustDrawn.rx, (y - trustDrawn.cy) / trustDrawn.ry);
     if (Math.abs(q - 1) < 0.12 || (q < 1 && data.map.kind !== "arena")) {
-      el("b", "", tip, "trust circle");
+      el("b", "", tip, "trust region");
       el("div", "", tip, `How far from the queen the search may go: radius ρ = ${fmt(trustDrawn.rho)}. It shrinks as confidence grows.`);
       el("div", "", tip, data.map.kind === "plane" ? "Drawn as an upper bound: the plane shows only part of every distance." : "Approximate on this map: ρ is a distance over all features, and the ellipse shows how far each axis alone may move inside it.");
     }
@@ -1254,7 +1256,7 @@ function runRow(body, r) {
     el("td", "error", tr, r.error).colSpan = 8;
     return;
   }
-  el("td", "num", tr, r.rung === null || r.rung === undefined ? "–" : String(r.rung));
+  el("td", "num", tr, r.level === null || r.level === undefined ? "–" : String(r.level));
   el("td", "num", tr, r.seed === null || r.seed === undefined ? "–" : String(r.seed));
   el("td", "", tr, judgeShort(r.judge));
   el("td", "num", tr, String(r.rounds));
@@ -1299,7 +1301,7 @@ function renderIndex() {
   $("studyStatusText").textContent = !POLL ? `written ${when(data.written)}` : lostServer ? "the server stopped" : "live";
   const walkers = runs.some((r) => r.limp !== null && r.limp !== undefined), ways = runs.some((r) => r.route);
   const last = walkers && ways ? "Limp or route" : ways ? "Route" : "Limp";
-  const columns = [["Run", "", 23], ["Rung", "num", 5], ["Seed", "num", 5], ["Judge", "", 14], ["Rounds", "num", 6], ["Ants alive", "num", 8], ["Status", "", 20], ["Favorite's return", "num", 9], [last, "num", 10]];
+  const columns = [["Run", "", 23], ["Level", "num", 5], ["Seed", "num", 5], ["Judge", "", 14], ["Rounds", "num", 6], ["Ants alive", "num", 8], ["Status", "", 20], ["Favorite's return", "num", 9], [last, "num", 10]];
   const groups = new Map();
   runs.forEach((r) => { if (!groups.has(r.group)) groups.set(r.group, []); groups.get(r.group).push(r); });
   const box = $("groups");

@@ -7,10 +7,10 @@ Convergence is the first evaluation from which return stays within 2% of its fin
 ## What was found
 
 - **The walker: both learners are equally good.** They are within 1% of each other on all three rewards.
-- **Spot: FPO++ is a little behind.** It ends at 48.6 and PPO at 52.1 on rung 3, and at 34.5 against 38.0 on rung 2. On
-  rung 1 both are very uneven: 30 and 41 for FPO++, and 20 to 44 for PPO.
-- **Spot on rung 3: FPO++ handles pushes badly.** Its return falls from 48.6 to 18.4 when the body is pushed, and PPO's
-  from 52.1 to 43.9. With less friction it is the other way round on rungs 1 and 2: FPO++ keeps 35.5 and 26.6, and PPO
+- **Spot: FPO++ is a little behind.** It ends at 48.6 and PPO at 52.1 on level 3, and at 34.5 against 38.0 on level 2. On
+  level 1 both are very uneven: 30 and 41 for FPO++, and 20 to 44 for PPO.
+- **Spot on level 3: FPO++ handles pushes badly.** Its return falls from 48.6 to 18.4 when the body is pushed, and PPO's
+  from 52.1 to 43.9. With less friction it is the other way round on levels 1 and 2: FPO++ keeps 35.5 and 26.6, and PPO
   23.8 and 10.6.
 - **The point mass: both learn it.** PPO is ahead by 1.5 points.
 - **Push-T and the arm: nobody solves them.** Over 64 episodes each, no final policy puts the block on its outline or
@@ -20,17 +20,17 @@ Convergence is the first evaluation from which return stays within 2% of its fin
 
 ## What to keep in mind
 
-- **The plan was cut short.** FPO++ has 7 of its 15 runs on Spot: two on rungs 1 and 2, and three on rung 3. The other 8
+- **The plan was cut short.** FPO++ has 7 of its 15 runs on Spot: two on levels 1 and 2, and three on level 3. The other 8
   were dropped on 2026-12-14 for want of GPU time. The order of the queue decided which ones, and not their results.
   `docs/FULL_PLAN.md` says how to add them.
 - **FPO++ had three times PPO's steps.** With as many as PPO it fell short on six of ten standard tasks, which the next
   section shows. So equal returns here do not mean equal efficiency.
-- **FPO++'s settings for Spot came from four trials on rung 3 with seed 0.** They were chosen by return, so rung 3 may
+- **FPO++'s settings for Spot came from four trials on level 3 with seed 0.** They were chosen by return, so level 3 may
   look a little better than it should. PPO has the settings that Playground ships.
 - **Spot's training command was changed once, for both learners.** At first it was always 1 m/s forward, and all five PPO
-  runs on rung 3 learned to stand still. Since then training draws the shipped random commands. The reward did not change.
+  runs on level 3 learned to stand still. Since then training draws the shipped random commands. The reward did not change.
 - **Score without noise.** Return is measured with the policy's randomness switched off. On Spot, FPO++ can be much worse
-  that way while it still learns. One run on rung 1 ended at 30.0 without noise and at 38.9 with it.
+  that way while it still learns. One run on level 1 ended at 30.0 without noise and at 38.9 with it.
 - **Times are too long.** Most runs shared the GPU with other work, so the times are upper limits, above all those of
   FPO++. They were not measured again on a free GPU.
 - **The arm's physics is recorded in two ways.** FPO++ crashed on the arm until the recording was changed
@@ -59,7 +59,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 
 ## Benchmark
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | ppo | fpopp |
 |---|---|---|
@@ -76,7 +76,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.067 ± 0.000 | 0.516 ± 0.058 |
 | CPU time per run (s) | 261 ± 1 | 1,774 ± 186 |
 
-### walker, rung 2
+### walker, reward level 2
 
 | Quantity | ppo | fpopp |
 |---|---|---|
@@ -93,7 +93,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.067 ± 0.000 | 0.526 ± 0.056 |
 | CPU time per run (s) | 261 ± 0 | 1,878 ± 206 |
 
-### walker, rung 3
+### walker, reward level 3
 
 | Quantity | ppo | fpopp |
 |---|---|---|
@@ -110,7 +110,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.067 ± 0.000 | 0.498 ± 0.108 |
 | CPU time per run (s) | 262 ± 1 | 1,777 ± 376 |
 
-### quadruped, rung 1
+### quadruped, reward level 1
 
 | Quantity | ppo | fpopp |
 |---|---|---|
@@ -127,7 +127,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.049 ± 0.004 | 2.659 ± 0.001 |
 | CPU time per run (s) | 207 ± 14 | 9,640 ± 4 |
 
-### quadruped, rung 2
+### quadruped, reward level 2
 
 | Quantity | ppo | fpopp |
 |---|---|---|
@@ -144,7 +144,7 @@ FPO's published average is 759.3 (arXiv:2507.21053, Table 1). The FPO column is 
 | GPU-hours per run | 0.048 ± 0.003 | 2.658 ± 0.002 |
 | CPU time per run (s) | 206 ± 12 | 9,636 ± 6 |
 
-### quadruped, rung 3
+### quadruped, reward level 3
 
 | Quantity | ppo | fpopp |
 |---|---|---|

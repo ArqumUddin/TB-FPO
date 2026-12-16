@@ -109,8 +109,8 @@ judges:
 
 final_runs:
   tasks:
-    walker: {rungs: [1, 2, 3], seeds: 20}
-    quadruped: {rungs: [1, 2, 3], seeds: 10}
+    walker: {levels: [1, 2, 3], seeds: 20}
+    quadruped: {levels: [1, 2, 3], seeds: 10}
     push_t: {seeds: 20}
     xarm_reach: {seeds: 10}
   K: 4

@@ -8,8 +8,8 @@ import numpy as np
 from scipy.stats import binom
 
 
-def title(task, rung):
-    return task + (f", rung {rung}" if rung else "")
+def title(task, level):
+    return task + (f", reward level {level}" if level else "")
 
 
 def table(header, rows):

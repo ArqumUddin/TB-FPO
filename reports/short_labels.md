@@ -16,9 +16,9 @@ the wanted one from y_stop on, the grade at which the method may stop. An arm wi
 | point_mass | labels | 0 | the simulation budget is spent | 83.6 | yes | - | - | - | 10 | 0 | 1 | 0 |
 | point_mass | labels | 1 | the simulation budget is spent | 84.3 | yes | - | - | - | 10 | 0 | 0 | 0 |
 | point_mass | labels | 2 | the simulation budget is spent | 84.2 | yes | - | - | - | 10 | 0 | 1 | 0 |
-| walker, rung 1 | labels | 0 | the simulation budget is spent | 963.3 | yes | - | - | - | 10 | 0 | 0 | 0 |
-| walker, rung 1 | labels | 1 | the simulation budget is spent | 967.4 | yes | - | - | - | 10 | 0 | 0 | 0 |
-| walker, rung 1 | labels | 2 | the simulation budget is spent | 961.0 | yes | - | - | - | 10 | 0 | 1 | 0 |
+| walker, reward level 1 | labels | 0 | the simulation budget is spent | 963.3 | yes | - | - | - | 10 | 0 | 0 | 0 |
+| walker, reward level 1 | labels | 1 | the simulation budget is spent | 967.4 | yes | - | - | - | 10 | 0 | 0 | 0 |
+| walker, reward level 1 | labels | 2 | the simulation budget is spent | 961.0 | yes | - | - | - | 10 | 0 | 1 | 0 |
 
 ## What the labels held
 
@@ -32,9 +32,9 @@ left its place if it ended a round at least delta from where it was one round be
 | point_mass | labels | 0 | 1 | 4 of 4 | 1.08 | 0.14 | 1 of 9 | 1 1 1 0 1 1 1 1 1 1 |
 | point_mass | labels | 1 | 1 | 4 of 4 | 1.01 | 0.04 | 2 of 9 | 1 1 1 1 0 1 1 1 1 1 |
 | point_mass | labels | 2 | 1 | 4 of 4 | 1.04 | 0.10 | 1 of 9 | 1 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | labels | 0 | 0 | 0 of 4 | 0.00 | 0.13 | 5 of 9 | 0 0 0 0 0 0 0 0 0 0 |
-| walker, rung 1 | labels | 1 | 0 | 0 of 4 | 0.00 | 0.19 | 4 of 9 | 0 0 0 0 0 0 0 0 0 0 |
-| walker, rung 1 | labels | 2 | 0 | 0 of 4 | 0.00 | 0.31 | 4 of 9 | 0 0 0 0 0 0 0 0 0 0 |
+| walker, reward level 1 | labels | 0 | 0 | 0 of 4 | 0.00 | 0.13 | 5 of 9 | 0 0 0 0 0 0 0 0 0 0 |
+| walker, reward level 1 | labels | 1 | 0 | 0 of 4 | 0.00 | 0.19 | 4 of 9 | 0 0 0 0 0 0 0 0 0 0 |
+| walker, reward level 1 | labels | 2 | 0 | 0 of 4 | 0.00 | 0.31 | 4 of 9 | 0 0 0 0 0 0 0 0 0 0 |
 
 ## Benchmark
 
@@ -57,7 +57,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 0.067 ± 0.013 | 0.091 ± 0.002 |
 | CPU time per run (s) | 247 ± 45 | 351 ± 7 |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | plain FPO++ | labels |
 |---|---|---|

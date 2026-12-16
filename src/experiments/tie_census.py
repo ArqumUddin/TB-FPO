@@ -43,8 +43,8 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
         if not is_measured(run_dir, job.task, job.task in whole_scales, len(scales[job.task])):
             cells.setdefault(job[:3], []).append(run_dir)
     key = jax.random.PRNGKey(config["start_seed"])
-    for (task, rung, learner), run_dirs in cells.items():
-        env, cell = tasks.load(task, rung), plan["tasks"][task]
+    for (task, level, learner), run_dirs in cells.items():
+        env, cell = tasks.load(task, level), plan["tasks"][task]
         settings, make = cell["learners"][learner], experiment.LEARNERS[learner].policy
         measured = measure.measurer(task, env, lambda env, params: make(env, settings, params),
                                     settings["episode_length"], config, scales[task],
@@ -53,7 +53,7 @@ def measure_missing(config, plan, directory, scales, settle, whole_scales):
         for run_dir in run_dirs:
             result = measured(rounds.load(run_dir / "params.pkl"), key)
             rounds.write(run_dir / "measure.json", json.dumps(result, indent=1).encode())
-        print(task, rung, learner, len(run_dirs), "measured", flush=True)
+        print(task, level, learner, len(run_dirs), "measured", flush=True)
 
 
 def tables(config, plan, directory, findings=""):
@@ -62,21 +62,21 @@ def tables(config, plan, directory, findings=""):
     for job, run_dir in counted(config, directory).items():
         if (run_dir / "measure.json").exists():
             row = {"learner": job.learner, **json.loads((run_dir / "measure.json").read_text())}
-            cells.setdefault((job.task, job.rung), []).append(row)
+            cells.setdefault((job.task, job.level), []).append(row)
     few = ", ".join(f"only {n} for {learner} on {task}" for task, learners in config.get("fewer_seeds", {}).items()
                     for learner, n in learners.items())
     lines = ["# The census of ties", "", *([findings] if findings else []), "## The tables", "",
              f"Policies measured: {sum(map(len, cells.values()))} of {len(planned(config, plan))}. Each is scored on "
              f"{config['episodes']} episodes from the same start states.", "",
-             *([f"A learner has {config['seeds']} seeds on a task and rung, but {few}, to save time. A rare behavior "
+             *([f"A learner has {config['seeds']} seeds on a task and level, but {few}, to save time. A rare behavior "
                 "is easier to miss with fewer.", ""] if few else []),
              "A row is one behavior. Its share is the share of a learner's seeds that ended in it. There is a tie when "
              f"two behaviors at least delta apart have mean returns within {100 * config['tolerance']:.0f}% of the "
              "best. Delta and that tolerance were fixed beforehand (docs/TASKS.md). Which foot leads was made part of "
              "a behavior after walkers that limp had been seen, so each table also says what is found without it. A "
              "policy whose episodes differ by too much among themselves has no single behavior.", ""]
-    for (task, rung), rows in sorted(cells.items(), key=str):
-        lines.append(census.report(title(task, rung), rows, config["delta"][task], config["tolerance"],
+    for (task, level), rows in sorted(cells.items(), key=str):
+        lines.append(census.report(title(task, level), rows, config["delta"][task], config["tolerance"],
                                    config["whole_episode"]["delta"].get(task),
                                    config["without_side"]["delta"].get(task)))
     return "\n".join(lines)

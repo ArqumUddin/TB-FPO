@@ -1,4 +1,4 @@
-"""Trains the plain learners on a grid of tasks, rungs and seeds, and reports on them."""
+"""Trains the plain learners on a grid of tasks, levels and seeds, and reports on them."""
 
 import json
 import subprocess
@@ -20,7 +20,7 @@ from src.tasks import tasks
 
 class Job(typing.NamedTuple):
     task: str
-    rung: int | None
+    level: int | None
     learner: str
     seed: int
 
@@ -51,9 +51,9 @@ LEARNERS["fpo"] = LEARNERS["fpopp"]
 def jobs(config, learner=None):
     if learner not in (None, *LEARNERS):
         raise ValueError(f"unknown learner {learner}")
-    return [Job(task, rung, name, seed) for seed in config["seeds"]
+    return [Job(task, level, name, seed) for seed in config["seeds"]
             for task, cell in config["tasks"].items()
-            for rung in cell.get("rungs", [None]) for name in cell["learners"] if learner in (None, name)]
+            for level in cell.get("levels", [None]) for name in cell["learners"] if learner in (None, name)]
 
 
 def disturbed(env, act_on, cell, test, length, seed):
@@ -93,8 +93,8 @@ def run(name, config, job):
     run_dir = start_run(name, {"job": job._asdict(), "settings": settings, "push": cell.get("push"),
                                "vary_command": cell.get("vary_command", False),
                                "evaluation": test}, job.seed)
-    env, cpu = tasks.load(job.task, job.rung), time.process_time()
-    training = tasks.load(job.task, job.rung, vary_command=True) if cell.get("vary_command") else env
+    env, cpu = tasks.load(job.task, job.level), time.process_time()
+    training = tasks.load(job.task, job.level, vary_command=True) if cell.get("vary_command") else env
     kept = []
     keep = (lambda point, params: kept.append((point, params))) if test.get("snapshots") else None
     with GpuMemory() as memory:

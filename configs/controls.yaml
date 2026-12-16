@@ -6,17 +6,17 @@ groups:
     arms: [TB-FPO]
     tasks:
       point_mass: {seeds: 10}
-      walker: {seeds: 20, rungs: [1, 2, 3]}
+      walker: {seeds: 20, levels: [1, 2, 3]}
       push_t: {seeds: 20}
       xarm_reach: {seeds: 10}
-      quadruped: {seeds: 10, rungs: [1, 2, 3]}
+      quadruped: {seeds: 10, levels: [1, 2, 3]}
 
   controls:
     arms: [TB-FPO, no push, no gate, floor only, immediate commitment, choose last, coin, oracle, ungraded,
            undirected, no scout, random direction, "constant radius, rho_max", "constant radius, rho_min"]
     tasks: &where
       point_mass: {seeds: 10}
-      walker: {seeds: 10, rungs: [1]}
+      walker: {seeds: 10, levels: [1]}
 
   judge:
     arms: [oracle, TB-FPO, "TB-FPO, p = 0.7", "TB-FPO, p = 0.6", "immediate commitment, p = 1.0",

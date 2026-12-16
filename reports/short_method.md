@@ -16,9 +16,9 @@ the wanted one from y_stop on, the grade at which the method may stop. An arm wi
 | point_mass | TB-FPO | 0 | confident in a favorite with good grades | 86.0 | yes | yes | 0.92 | 0 | 18 | 46 | 1 | 1 |
 | point_mass | TB-FPO | 1 | confident in a favorite with good grades | 86.1 | yes | yes | 0.91 | 0 | 14 | 18 | 1 | 0 |
 | point_mass | TB-FPO | 2 | confident in a favorite with good grades | 86.1 | yes | yes | 0.92 | 0 | 17 | 49 | 1 | 1 |
-| walker, rung 1 | TB-FPO | 0 | confident in a favorite with good grades | 984.0 | yes | yes | 0.52 | 18 | 23 | 27 | 0 | 1 |
-| walker, rung 1 | TB-FPO | 1 | the simulation budget is spent, no acceptable behavior found | 986.9 | yes | **no** | 0.46 | never | 36 | 44 | 1 | 1 |
-| walker, rung 1 | TB-FPO | 2 | the simulation budget is spent, no acceptable behavior found | 983.6 | yes | **no** | 0.45 | never | 36 | 68 | 0 | 0 |
+| walker, reward level 1 | TB-FPO | 0 | confident in a favorite with good grades | 984.0 | yes | yes | 0.52 | 18 | 23 | 27 | 0 | 1 |
+| walker, reward level 1 | TB-FPO | 1 | the simulation budget is spent, no acceptable behavior found | 986.9 | yes | **no** | 0.46 | never | 36 | 44 | 1 | 1 |
+| walker, reward level 1 | TB-FPO | 2 | the simulation budget is spent, no acceptable behavior found | 983.6 | yes | **no** | 0.45 | never | 36 | 68 | 0 | 0 |
 
 ## What the labels held
 
@@ -32,9 +32,9 @@ left its place if it ended a round at least delta from where it was one round be
 | point_mass | TB-FPO | 0 | 2 | 4 of 4 | 1.79 | 2.25 | 1 of 17 | 1 1 1 1 0 1 1 1 1 1 1 2 2 2 2 2 2 2 |
 | point_mass | TB-FPO | 1 | 2 | 3 of 4 | 1.91 | 2.16 | 1 of 13 | 1 1 1 1 0 1 1 1 1 1 1 1 1 2 |
 | point_mass | TB-FPO | 2 | 2 | 4 of 4 | 2.01 | 2.16 | 2 of 16 | 1 1 1 1 0 1 1 1 1 2 2 2 2 2 2 2 2 |
-| walker, rung 1 | TB-FPO | 0 | 1 | 4 of 4 | 1.67 | 0.46 | 5 of 22 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 0 1 1 1 |
-| walker, rung 1 | TB-FPO | 1 | 1 | 4 of 4 | 1.39 | 0.39 | 5 of 35 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
-| walker, rung 1 | TB-FPO | 2 | 3 | 4 of 4 | 3.62 | 2.33 | 4 of 35 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 3 |
+| walker, reward level 1 | TB-FPO | 0 | 1 | 4 of 4 | 1.67 | 0.46 | 5 of 22 | 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 0 1 1 1 |
+| walker, reward level 1 | TB-FPO | 1 | 1 | 4 of 4 | 1.39 | 0.39 | 5 of 35 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 |
+| walker, reward level 1 | TB-FPO | 2 | 3 | 4 of 4 | 3.62 | 2.33 | 4 of 35 | 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 3 |
 
 ## Benchmark
 
@@ -57,7 +57,7 @@ Values are mean ± standard deviation over seeds. The return is that of the favo
 | GPU-hours per run | 0.067 ± 0.013 | 0.166 ± 0.019 |
 | CPU time per run (s) | 247 ± 45 | 621 ± 70 |
 
-### walker, rung 1
+### walker, reward level 1
 
 | Quantity | plain FPO++ | TB-FPO |
 |---|---|---|

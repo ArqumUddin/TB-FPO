@@ -18,28 +18,28 @@ PUSH_T_SUCCESS = 0.90
 
 
 def walker_task(speed):
-    """Walker, rung 1. `speed` is the forward speed of the body's center of mass."""
+    """Walker, level 1. `speed` is the forward speed of the body's center of mass."""
     return (5 * jnp.clip(speed / WALKER_SPEED, 0, 1) + 1) / 6
 
 
 def walker_light(speed, action, last_act):
-    """Walker, rung 2: rung 1 less WALKER_PENALTY times the effort and the change of the action, each from 0 to 1."""
+    """Walker, level 2: level 1 less WALKER_PENALTY times the effort and the change of the action, each from 0 to 1."""
     effort = jnp.mean(action**2)
     change = jnp.mean(((action - last_act) / 2) ** 2)
     return walker_task(speed) - WALKER_PENALTY * (effort + change)
 
 
 def walker_shaped(env, data, action, info, metrics):
-    """Walker, rung 3: the shipped reward, (3 * standing + upright) / 4 times (5 * move + 1) / 6. Its formula stays in
+    """Walker, level 3: the shipped reward, (3 * standing + upright) / 4 times (5 * move + 1) / 6. Its formula stays in
     the playground, `PlanarWalker._get_move_reward` in mujoco_playground/_src/dm_control_suite/walker.py."""
     return walker.PlanarWalker._get_move_reward(env, data, action, info, metrics)
 
 
-def spot_terms(rung, shipped):
-    """The terms of the shipped reward that Spot keeps on a rung, at their shipped coefficients. The others get 0.
+def spot_terms(level, shipped):
+    """The terms of the shipped reward that Spot keeps on a level, at their shipped coefficients. The others get 0.
     `Joystick._get_reward` in mujoco_playground/_src/locomotion/spot/joystick.py has every term, and `Joystick.step`
     pays clip(dt * sum of coefficient * term, 0, 10000)."""
-    return {1: SPOT_TASK, 2: SPOT_TASK + SPOT_GENERIC, 3: tuple(shipped)}[rung]
+    return {1: SPOT_TASK, 2: SPOT_TASK + SPOT_GENERIC, 3: tuple(shipped)}[level]
 
 
 def point_mass(qpos):

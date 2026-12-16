@@ -1,4 +1,4 @@
-"""Quality measures that no reward contains, except where docs/TASKS.md says that rungs 2 and 3 pay for energy."""
+"""Quality measures that no reward contains, except where docs/TASKS.md says that levels 2 and 3 pay for energy."""
 
 import copy
 

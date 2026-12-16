@@ -8,4 +8,4 @@ groups:
     arms: [TB-FPO, no push, coin]
     tasks:
       point_mass: {seeds: 5}
-      walker: {seeds: 5, rungs: [1]}
+      walker: {seeds: 5, levels: [1]}

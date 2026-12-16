@@ -54,7 +54,7 @@ def made(study, job, folder, tries):
     settings of the strips that it is shown. A question is sent at most `tries` times."""
     found, name = judges(study), named(study.config["arms"][job.learner])
     settings = found["judges"][name]
-    task = prompts.task(found, job.task, tasks.load(job.task, job.rung).dt)
+    task = prompts.task(found, job.task, tasks.load(job.task, job.level).dt)
     send = backends.backend(settings, found["system"])
     return {"judge": VLMJudge(task, settings["cap"], folder / ARCHIVE, send, tries),
             "strip": found["strips"][job.task]}

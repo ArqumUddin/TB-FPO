@@ -8,6 +8,9 @@ Every reward formula is in `src/rewards.py`.
 
 `python main.py render-tasks` draws the pictures below.
 
+Each task has up to three reward levels, from the task alone (1) to the fully shaped reward (3). The proposal and
+commits before 16 December 2026 call them the rungs of a reward ladder; `level` in a config is the same number.
+
 ## Walker
 
 ![walker](images/walker_side.png)
@@ -24,13 +27,13 @@ The planar two-legged walker of dm_control, from Playground 0.2.0 (`WalkerWalk`)
 Each step pays at most 1. `v` is the forward speed of the body's center of mass and the
 target speed is 1 m/s.
 
-| Rung | Reward per step |
+| Level | Reward per step |
 |---|---|
 | 1, task only | `(5 * clip(v / 1, 0, 1) + 1) / 6` |
-| 2, lightly shaped | rung 1 `- 0.05 * mean(a^2) - 0.05 * mean(((a - a_prev) / 2)^2)` |
-| 3, fully shaped | the shipped reward: rung 1's form times `(3 * standing + upright) / 4` |
+| 2, lightly shaped | level 1 `- 0.05 * mean(a^2) - 0.05 * mean(((a - a_prev) / 2)^2)` |
+| 3, fully shaped | the shipped reward: level 1's form times `(3 * standing + upright) / 4` |
 
-Rung 1 is the reward of the MPC-Injection experiment. Both penalties on rung 2 have a
+Level 1 is the reward of the MPC-Injection experiment. Both penalties on level 2 have a
 mean between 0 and 1, so neither can take more than 5% of the largest reward.
 
 **Features (12):** mean and variability of torso height, mean torso tilt, mean forward
@@ -56,14 +59,14 @@ with the robot model from MuJoCo Menagerie.
 - **Command:** every score and behavior is measured at 1 m/s forward, no sideways motion, no
   turning. Training draws the shipped random commands, a new one every 200 steps: up to
   1 m/s forward or backward, 0.8 m/s sideways and 1 rad/s turning, and one in ten "stand
-  still". The first five PPO seeds per rung trained at 1 m/s only. On rung 3 all five
+  still". The first five PPO seeds per level trained at 1 m/s only. On level 3 all five
   learned to stand still, although walking pays more there.
 - **End:** after 1000 steps of 0.02 s, or when the body tilts past about 32 degrees.
 
 The reward is the sum of the terms below times 0.02, and never less than 0. Coefficients
-are the shipped ones on every rung.
+are the shipped ones on every level.
 
-| Term | Coefficient | Rung 1 | Rung 2 | Rung 3 |
+| Term | Coefficient | Level 1 | Level 2 | Level 3 |
 |---|---|---|---|---|
 | tracking_lin_vel | 1.5 | x | x | x |
 | tracking_ang_vel | 0.8 | x | x | x |
@@ -83,9 +86,9 @@ are the shipped ones on every rung.
 `posture` only acts when the command is to stand still. Under the forward command that is
 scored it is always 1.
 
-Rungs 2 and 3 pay for saving energy, so energy cannot decide which gait is preferred. That
+Levels 2 and 3 pay for saving energy, so energy cannot decide which gait is preferred. That
 is decided by recovery from a push and by return under changed friction and payload. Energy
-per distance is still reported, marked as rewarded on those two rungs.
+per distance is still reported, marked as rewarded on those two levels.
 
 **Features (26):** mean and variability of body height, mean tilt, mean forward and sideways
 speed, agreement of heading and travel, the same three numbers per foot as the walker, and
@@ -96,8 +99,8 @@ day for the same reason.
 
 ## Limping, measured on both robots
 
-No reward on any rung contains this. It was added on 2026-12-13, after the owner saw a video
-of rung 3 walkers that limp: one leg lifts far too high while the other drags. For the right
+No reward on any level contains this. It was added on 2026-12-13, after the owner saw a video
+of level 3 walkers that limp: one leg lifts far too high while the other drags. For the right
 and the left foot of a pair (Spot has two pairs, whose numbers are averaged) it takes three
 gaps: the difference in the share of time on the ground, the difference in how high the foot
 lifts per stride as a share of the higher one, and how far the right foot is from being ahead
@@ -177,7 +180,7 @@ end in a fall, and those few made up to 91% of an entry's variance.
 
 The statistics of a gait leave out the first 200 steps. The walker starts in a random pose
 and often has to get up first. This was added after a trial on 45 PPO policies: with the
-start included, all five walkers on rung 3 counted as having no single behavior (spread 1.1
+start included, all five walkers on level 3 counted as having no single behavior (spread 1.1
 to 1.3), although each has one steady gait (0.02 to 0.03 without it). Policies that really
 switch between two gaits stayed at 2 or more either way. The report of the census gives the
 result for both.
@@ -198,7 +201,7 @@ high, and the right one is always ahead. For both robots it is closest to the ev
 made from, so it is the limp that sets their delta.
 
 The limp and the entries for which foot leads were added on 2026-12-13, after the owner had seen
-walkers on rung 3 that limp. Until then an even walk and that limp were 0.14 apart and counted
+walkers on level 3 that limp. Until then an even walk and that limp were 0.14 apart and counted
 as one behavior. So this choice was made in the knowledge that some policies limp. The rule for
 delta and the scales of all older entries stayed as they were, and the new numbers were fixed
 before any distance between policies was computed with them. Without the two additions, delta is

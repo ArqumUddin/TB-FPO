@@ -35,7 +35,7 @@ def lacking(*groups):
 
 
 def named(data, cell):
-    """The title of a task and rung, which says so if the study's `checks` take that task for a check only."""
+    """The title of a task and level, which says so if the study's `checks` take that task for a check only."""
     return title(*cell) + (" (a check, no result)" if cell[0] in data.study.config.get("checks", []) else "")
 
 
@@ -154,8 +154,8 @@ def compare(groups, columns):
 
 LADDER = """Rounds, steps and judge's calls are those until the wanted behavior first became the favorite. A plain
 learner has no favorite and is only looked at when it is done. The quality measures are in no reward, with one
-exception: rungs 2 and 3 of the quadruped pay for energy. Changed friction and payload are one measure with two numbers.
-The number of reward terms says little on the walker, where rung 3 has as many as rung 2, but two of them ask for an
+exception: levels 2 and 3 of the quadruped pay for energy. Changed friction and payload are one measure with two numbers.
+The number of reward terms says little on the walker, where level 3 has as many as level 2, but two of them ask for an
 upright torso. No coefficient was tuned here."""
 
 ROBOT = ["Energy per distance (J/m)", "Recovers from a push", "Return, changed friction", "Return, payload"]
@@ -169,7 +169,7 @@ def ladder_table(data, task):
     columns = ["PrefRate", *(ROBOT if task in measure.ROBOTS else SCENE), "Wanted one was once the favorite", *FIRST]
     rows = [[cell[1] or "standard", runs.name, REWARD_TERMS[cell], *cells(runs, columns)]
             for cell in data.cells if cell[0] == task for runs in data.arms(cell, [*PLAIN.values(), METHOD])]
-    return table(["Rung", "Learner", "Reward terms", *columns], rows)
+    return table(["Level", "Learner", "Reward terms", *columns], rows)
 
 
 def replacement(runs, plain):
@@ -183,21 +183,21 @@ def replacement(runs, plain):
 
 
 def ladder_outcomes(data, task):
-    """The three outcomes that Section 7.3 names, for a task with rungs."""
+    """The three outcomes that Section 7.3 names, for a task with levels."""
     method, plain = ({cell[1]: data.arm(cell, name) for cell in data.cells if cell[0] == task}
                      for name in (METHOD, PLAIN["fpopp"]))
     if set(method) != {1, 2, 3}:
         return []
-    lines = [f"- Replacement, {task}, rung {rung} against the plain FPO++ on rung 3: "
-             + (MISSING if lacking(method[rung], plain[3]) else replacement(method[rung], plain[3])) for rung in (1, 2)]
+    lines = [f"- Replacement, {task}, reward level {level} against the plain FPO++ on level 3: "
+             + (MISSING if lacking(method[level], plain[3]) else replacement(method[level], plain[3])) for level in (1, 2)]
     sooner = missed = MISSING
     if not lacking(method[1], method[2]):
         answer = above(median(method[1], "first_round"), median(method[2], "first_round"))
         sooner = OVERLAP if answer is None else (
-            f"the wanted behavior is reached {'sooner' if answer else 'later'} on rung 2 than on rung 1.")
+            f"the wanted behavior is reached {'sooner' if answer else 'later'} on level 2 than on level 1.")
     found = prefrate(plain[2])
     if found.n and not lacking(plain[2]):
-        missed = ("the share of runs in which the plain FPO++ on rung 2 missed the wanted behavior is "
+        missed = ("the share of runs in which the plain FPO++ on level 2 missed the wanted behavior is "
                   f"{show_rate(rate(found.n - found.hits, found.n))}.")
     return [*lines, f"- Speed-up from light shaping, {task}: {sooner}", f"- Residual need, {task}: {missed}"]
 
@@ -384,7 +384,7 @@ judge that errs more."""),
 
 
 def finding(data, cell, claim):
-    """Whether a claim holds on one task and rung, and if that is None, why it cannot be told."""
+    """Whether a claim holds on one task and level, and if that is None, why it cannot be told."""
     names = [METHOD, *claim.against]
     groups = [data.arm(cell, name) for name in names]
     absent = [f"`{name}`" for name, runs in zip(names, groups) if runs is None]
@@ -399,12 +399,12 @@ def finding(data, cell, claim):
 
 
 def tested(data, claim):
-    """The tasks and rungs that have one of a claim's controls."""
+    """The tasks and levels that have one of a claim's controls."""
     return [cell for cell in data.cells if data.arms(cell, claim.against)]
 
 
 def sentence(data, claim):
-    """Whether a claim holds, on every task and rung that has one of its controls."""
+    """Whether a claim holds, on every task and level that has one of its controls."""
     where = {}
     for cell in tested(data, claim):
         where.setdefault(finding(data, cell, claim), []).append(named(data, cell))
@@ -516,7 +516,7 @@ def lost_table(data):
 
 
 def headline(data):
-    """What came out, in plain words: the PrefRate on every task and rung."""
+    """What came out, in plain words: the PrefRate on every task and level."""
     ppo, fpopp = PLAIN.values()
     pairs = [(METHOD, [ppo, fpopp])]
     pairs += [(arm, [ppo]) for arm in data.study.config["arms"]
@@ -551,11 +551,11 @@ def above_the_census(data):
             "low.**", ""] if names else []
 
 
-EXPECTED = """**What was expected.** On every rung the method ends in the wanted behavior more often than the plain
+EXPECTED = """**What was expected.** On every level the method ends in the wanted behavior more often than the plain
 learners, whose seed decides."""
 
-EXPECTED_LADDER = """With a short reward (rung 1 or 2) it reaches the quality that the plain learner needs the full
-reward for (rung 3). With a few generic terms added it gets there sooner. The plain learner on rung 2 still misses the
+EXPECTED_LADDER = """With a short reward (level 1 or 2) it reaches the quality that the plain learner needs the full
+reward for (level 3). With a few generic terms added it gets there sooner. The plain learner on level 2 still misses the
 wanted behavior in many runs, so light shaping alone is not the explanation."""
 
 EXPECTED_ACCURACY = """With a judge that errs more often, the PrefRate falls a little for gradual commitment and a lot

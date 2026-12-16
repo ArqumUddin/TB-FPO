@@ -136,9 +136,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - PPO has the settings that Playground ships for the same kind of task. FPO++ has those of `fpopp_check.yaml`, with the
   discount and reward scale of the PPO beside it, and three times PPO's steps.
 - FPO++ on Spot has the authors' network sizes and discount, but 16 flow steps, 8 pairs and 16 updates instead of 64, 32
-  and 32, to save time. Chosen on rung 3 with seed 0 from four trials.
+  and 32, to save time. Chosen on level 3 with seed 0 from four trials.
 - Spot trains with changing commands and is scored on one. From a standstill the reward for speed is almost flat, and
-  PPO on rung 3 never starts to walk otherwise.
+  PPO on level 3 never starts to walk otherwise.
 - `fpopp_check.yaml`: 245,760 steps per round is ours. FPO's 983,040 allow only 61 rounds, and the FPO++ authors' 98,304
   never learned CartpoleBalance. Best average of five combinations on four tasks. `fpopp_check_long.yaml` asks whether
   FPO++ is slower than FPO or stops short of it. `fpo_check.yaml` is compared by `sampled_return`, as FPO's scores are.
@@ -174,7 +174,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - `labels`: ten rounds, as much training as a plain learner gets. Equal shares and no recycling, as both belong to the
   confidence in a favorite, and nobody is asked here.
 - `push`: twenty rounds, about ten to learn the task and ten to see whether behaviors are still held.
-- `controls`: one real task, as 13 controls everywhere would take nine months. The walker on rung 1 is the proposal's
+- `controls`: one real task, as 13 controls everywhere would take nine months. The walker on level 1 is the proposal's
   own example. If the census finds no tie on it, they have to move. Ten seeds tell a rate of 90% from 20%, not from 70%.
 - `checks` in `controls.yaml` names the tasks that only check the code, and its report calls them no result. In the
   full plan that is the point mass. The short plan has only the point mass and the walker, so there the point mass is
@@ -205,9 +205,9 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   scale (0.0908). 1 up to 35%, as a person has both feet down for about a fifth to a third of a walk, and 0 from 75%.
   Crawlers had 37 to 96%, the upright limpers 5 to 62%.
 - Even legs: `limp`, 1 up to 0.1 and 0 from 0.6. The most even walkers measure 0.02 to 0.15, as the lift share is
-  noisy. The upright walkers on rung 3 whose one foot drags measure 0.39 to 0.56.
-- Measured on 2026-12-15 on every walker there was: all 30 crawlers of `short_learners`, all 10 plain policies on rung
-  2 and all 15 final policies of the walker in `short_controls` score 0. On rung 3, 7 of 10 plain policies score 0.07
+  noisy. The upright walkers on level 3 whose one foot drags measure 0.39 to 0.56.
+- Measured on 2026-12-15 on every walker there was: all 30 crawlers of `short_learners`, all 10 plain policies on level
+  2 and all 15 final policies of the walker in `short_controls` score 0. On level 3, 7 of 10 plain policies score 0.07
   to 0.22, FPO++ seed 1 0.43, and PPO seeds 1 and 4 0.89 and 0.96: by these numbers those two hardly limp. Nobody has
   watched them yet.
 
@@ -377,12 +377,13 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - The corners: crawling below 0.45 m, upright from 1.0 m (the walker reward's stand height is 1.2 m), even strides
   below a limp of 0.15. The point mass is its arena from above, an ant halfway along its label's path (z times the
   scales, as in the journey) and the path a faint line.
-- The trust circle: rho is a distance D over all entries of z. On a map its half-axes are how far each axis alone
+- The trust region (the proposal's name; it is a ball in z): rho is a distance D over all entries of z. On a map its half-axes are how far each axis alone
   can move inside it, to first order, rho times the root of d times the length of the axis's gradient in z: for
   torso height rho times the root of 12 times its scale. The share in the lift gap is a ratio of two small
   variations, so evenness is cheap in D and the walker's ellipse is taller than the map: the circle holds the torso
   height but hardly the evenness. On the point mass the half-axes are the shifts of a whole path that stay within
-  rho. The tooltip says it is approximate.
+  rho. The tooltip says it is approximate. When the ellipse is taller than the map, only its middle shows and it
+  looks like a box, so its label then says that any value of the up axis fits inside it.
 - What the judge saw: a round asked the questions numbered `total_calls - calls + 1` to `total_calls` of its archive.
   The answers about one rival are the run of comparisons of the same two strips, the rival's first, as `judge.vote`
   asks them, and the reason shown is the first that picked the winner. A simulated judge has no strips and no
@@ -452,7 +453,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   a robot drops contacts and so changes the physics. 8,192 never overflowed.
 - A round counts the steps of what it measured, K_alive (N_land + N_eval) episodes, so the budget lasts longer as
   labels die. With every label alive that is the old count.
-- Rungs 2 and 3 have no short census. Their reference returns come from the census's rule (`census.count`, the top
+- Levels 2 and 3 have no short census. Their reference returns come from the census's rule (`census.count`, the top
   return of a behavior) on the measured final policies in `runs/learners`: 978.0 and 961.9, from five PPO runs each,
   measured before the feature had the leading foot.
 - An old run's config.yaml lacks the new settings. `check_same` takes a missing setting at its default, which is how
@@ -460,7 +461,7 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 
 ### Why the judge never compared, and what changed (2026-12-16)
 
-The first 100-label walker run (rung 3, seed 0) asked the judge nothing in 12 rounds but to grade the favorite. Two
+The first 100-label walker run (level 3, seed 0) asked the judge nothing in 12 rounds but to grade the favorite. Two
 things stopped it. All five settings below default to the old method, and `explore_rounds.yaml` turns them on.
 
 - The push shrank with K. With the crowd summed, P_i lies between 0 and K - 1, so beta = e / (K - 1): with 100 labels
@@ -483,7 +484,7 @@ things stopped it. All five settings below default to the old method, and `explo
 - Rivals could not form. A Rival needed a spread of at most delta / 2, and on this run no label ever had one: the
   smallest spread in rounds 0 to 11 was 1.09 delta. The favorite itself had 5.6 to 6.2 delta while learning to stand
   (rounds 0 to 3) and 1.24 to 1.52 delta once it walked (rounds 7 to 11). Finished policies of the plain learners do
-  fit the old rule (rung-3 PPO 0.02 to 0.04 delta, rung-1 FPO++ 0.34 to 0.71), so delta / 2 describes a policy that
+  fit the old rule (level-3 PPO 0.02 to 0.04 delta, level-1 FPO++ 0.34 to 0.71), so delta / 2 describes a policy that
   has finished training, not one in a run.
 - `mixed: excess`: a label at D >= delta is a Rival if its spread beyond the favorite's, sqrt(spread^2 -
   spread_fav^2), is at most D, and Mixed otherwise. The favorite's spread is taken as the wobble that one behavior has
@@ -519,7 +520,7 @@ things stopped it. All five settings below default to the old method, and `explo
   winner is not rejected. The log has the new rejections (`rejected`) and the groups passed over (`unchanged`).
 - Trust still grows from rulings only (`holds: ruled`): n rises in a round in which the judge ruled and the favorite
   kept its place, and a round whose groups were all rejected and unchanged asks only for the grade and is no hold.
-- The seed-0 rung-3 run started with the old settings and ends with them. As its folder's config.yaml now differs
+- The seed-0 level-3 run started with the old settings and ends with them. As its folder's config.yaml now differs
   from the study's, `check_same` would refuse to resume it; the pool starts other seeds with `--job`, in new folders.
 - A probe on 2026-12-16 (`runs/explore_walker_probe`, the simulated judge with `proper_walking`) went on from that
   run's checkpoint after round 11 with all five settings for rounds 12 to 15. beta was 577 per label instead of 5.8,
@@ -589,7 +590,7 @@ judge. Its runs go to `runs/explore_walker_labelpath`.
   reads as before. `check_same` and settings.json refuse to go on with a run under the other network. Pruning,
   measuring and recycling do not touch the network. Recycling still copies the favorite's vector, and with the
   switch that vector reaches every layer. Only a flow policy with labels can have the switch.
-- A first check on 2026-12-16 had this switch alone, with the Claude judge (arm `claude-opus-5-5`, rung 3, seed 1).
+- A first check on 2026-12-16 had this switch alone, with the Claude judge (arm `claude-opus-5-5`, level 3, seed 1).
   Its folder stays in `runs/explore_walker_labelpath` as a job that the config no longer plans. It is compared
   with the push-only run of the same seed (`runs/explore_walker_v2/seed1-*`). The GPU was shared, so 15 minutes gave
   only 2 rounds, at 5 minutes each. Measured
@@ -629,7 +630,7 @@ judge. Its runs go to `runs/explore_walker_labelpath`.
   x goes to 0, the band and the tether both narrow to epsilon, so the colony collapses at the end as the owner wants.
   `settle_weight: epsilon`, the proposal's settle, is the default. `explore_walker_settle.yaml` is
   `explore_walker.yaml` with `scheduled` and the simulated judge, and its runs go to `runs/explore_walker_settle`.
-- A check on 2026-12-16: both arms on rung 3, seed 1, 4 rounds each from round 0, 3 to 4 minutes a round. "Push
+- A check on 2026-12-16: both arms on level 3, seed 1, 4 rounds each from round 0, 3 to 4 minutes a round. "Push
   only" is the v2 run of the same seed. D is measured from the favorite, in delta, over the 99 challengers. "Landed"
   is after exploring (median, then farthest); "final" is at the end of the round. "Change" is the action change per
   label change as a share of the change across states, measured as in the previous section.
@@ -663,15 +664,15 @@ judge. Its runs go to `runs/explore_walker_labelpath`.
 
 ## The walker comparison (`walker_baselines.yaml`, `explore_walker.yaml`)
 
-- Asked for on 2026-12-15: every learner on all three walker rungs. These are PPO, FPO++, plain FPO, TRPO, and the
+- Asked for on 2026-12-15: every learner on all three walker levels. These are PPO, FPO++, plain FPO, TRPO, and the
   method with many labels judged by Claude Opus told the wish. Ten seeds were planned, then cut to four on 2026-12-16
   to fit the owner's time, as a proof of concept. Four seeds can show that the method finds proper walking, but they
-  cannot show that it does so more often than PPO. PPO alternated its legs in 2 of its first 5 rung-3 seeds, and
+  cannot show that it does so more often than PPO. PPO alternated its legs in 2 of its first 5 level-3 seeds, and
   even 5 of 5 against 2 of 5 gives p ≈ 0.08 by Fisher's exact test. A claim of "more often" needs about ten seeds
   each (10 of 10 against 4 of 10 gives p ≈ 0.005).
 - TRPO was paused on 2026-12-16 at the owner's word, to spend the GPU on plain FPO and the method. Its settings stay
   in `walker_baselines.yaml` and `trpo_journey.yaml`; only `--learner fpo` is trained for now.
-- The method runs 4 seeds on every rung, in about 16 hours on two queues (2026-12-16). A method run takes about
+- The method runs 4 seeds on every level, in about 16 hours on two queues (2026-12-16). A method run takes about
   2 hours: about 31 rounds of 21.5M steps, 3 minutes each.
 - `walker_baselines.yaml` holds the four plain learners in one folder, so one report covers them. Plain FPO is FPO++'s
   settings with `objective: fpo`. The 30 PPO and FPO++ runs of `learners.yaml` (seeds 0 to 4) were copied in rather
