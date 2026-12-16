@@ -1,5 +1,6 @@
 based_on: short_journey_learners.yaml
 leave_out: [tasks.point_mass.learners]
+seeds: [0, 1, 2, 3]
 tasks:
   point_mass:
     learners:
