@@ -1,10 +1,10 @@
 # TB-FPO
 
-[![TB-FPO on the walker, reward level 3: from lying on the floor to walking](reports/videos/hero_level3_seed1.gif)](reports/videos/hero_level3_seed1.mp4)
+![TB-FPO on the walker, reward level 3: from lying on the floor to walking](reports/videos/hero_level3_seed1.gif)
 
 *TB-FPO on the walker, reward level 3, seed 1: the favorite behavior from round 0 to round 30. The line below it is
-the favorite's torso height, round by round, and each gold diamond is a round where Opus picked a new favorite. Click
-for the full video.*
+the favorite's torso height, round by round, and each gold diamond is a round where Opus picked a new
+favorite ([MP4](reports/videos/hero_level3_seed1.mp4?raw=true)).*
 
 A robot can often solve a task in several ways that earn the same reward. Plain training ends in one of them by luck.
 TB-FPO trains many behaviors at once, in one policy that gets a label as an input. A bonus pushes the behaviors apart.
@@ -25,9 +25,9 @@ and 2, which pay mostly for speed, every method crawls, this one included. So it
 
 ## Watch the search
 
-[![The same run as an ant colony, with Opus's questions](reports/videos/colony_level3_seed1.png)](reports/videos/colony_level3_seed1.mp4)
+![The same run as an ant colony, with Opus's questions](reports/videos/colony_level3_seed1.gif)
 
-The same run as an ant colony (click for the video). Every ant is one of the 100 explorers, placed by what it does:
+The same run as an ant colony ([MP4](reports/videos/colony_level3_seed1.mp4?raw=true), sharper). Every ant is one of the 100 explorers, placed by what it does:
 torso height across, how even its strides are up. The queen is the favorite, and the shaded band is the trust region
 around her. When Opus is asked, the two ants flash gold and a card shows the strips it saw and its answer. The replay page
 `reports/colony/level3_seed1.html` also shows Opus's reasons and every number of each round.
@@ -35,14 +35,14 @@ around her. When Opus is asked, the two ants flash gold and a card shows the str
 
 ## Against PPO and FPO++
 
-[![Every method on every reward level, seed 3](reports/videos/seed3_all_methods.png)](reports/videos/seed3_all_methods.mp4)
+![Every method on every reward level, seed 3](reports/videos/seed3_all_methods.gif)
 
-Every method on every reward level, for seed 3 (click for the video). On levels 1 and 2 they all crawl. On level 3
+Every method on every reward level, for seed 3 ([MP4](reports/videos/seed3_all_methods.mp4?raw=true)). On levels 1 and 2 they all crawl. On level 3
 they all stand, and they differ in how they move.
 
-[![Every method on reward level 3, seeds 0 to 3](reports/videos/level3_compare.png)](reports/videos/level3_compare.mp4)
+![Every method on reward level 3, seeds 0 to 3](reports/videos/level3_compare.gif)
 
-Every method on reward level 3, seeds 0 to 3 (click for the video). TB-FPO's seed 1 is the run in the videos above.
+Every method on reward level 3, seeds 0 to 3 ([MP4](reports/videos/level3_compare.mp4?raw=true)). TB-FPO's seed 1 is the run in the videos above.
 
 | Reward level | TB-FPO | PPO | FPO++ | plain FPO |
 |---|---|---|---|---|
