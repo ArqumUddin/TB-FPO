@@ -50,6 +50,12 @@ def animate(args):
     print(f"{out}, {frames} frames")
 
 
+def journey(args):
+    from src.experiments import journey as page
+    out = page.write(args.out)
+    print(f"{out}, {out.stat().st_size / 1e6:.1f} MB")
+
+
 def feature_scales(args):
     from src.experiments import feature_scales
     feature_scales.measure_missing(args.config)
@@ -120,6 +126,10 @@ def parse(arguments=None):
     option("--out", type=Path, help="animation.mp4 in that folder, unless given")
     option("--seconds", type=float, default=4.0, help="how long every round is shown")
     option("--fps", type=float, default=20.0, help="frames per second, at most one per step")
+    option = command(journey, "Write the point mass's story as a page you watch: how the method's labels find both "
+                              "routes and are steered to the wanted one, beside where every run of the plain learners "
+                              "ended. It works offline.")
+    option("--out", type=Path, default=REPO / "runs" / "journey.html")
     config(command(feature_scales, "Measure what the features are divided by, where that is not stored yet."),
            "feature_scales.yaml")
     option = command(render_tasks, "Draw the start of every task.")

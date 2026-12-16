@@ -1,0 +1,15 @@
+rounds: short_rounds.yaml
+judges: judge_check.yaml
+beside: short_controls.yaml
+
+groups:
+  claude-opus-5-5: {arms: [claude-opus-5-5], tasks: &point_mass {point_mass: {seeds: 5}}}
+  claude-sonnet-5-5: {arms: [claude-sonnet-5-5], tasks: *point_mass}
+  claude-haiku-5-5: {arms: [claude-haiku-5-5], tasks: *point_mass}
+  qwen3-vl-8b: {arms: [qwen3-vl-8b], tasks: *point_mass}
+
+arms:
+  claude-opus-5-5: {push: true, judge: claude-opus-5-5}
+  claude-sonnet-5-5: {push: true, judge: claude-sonnet-5-5}
+  claude-haiku-5-5: {push: true, judge: claude-haiku-5-5}
+  qwen3-vl-8b: {push: true, judge: qwen3-vl-8b}

@@ -18,9 +18,10 @@ def _factory(settings):
     return functools.partial(networks.make_ppo_networks, **shapes)
 
 
-def train(env, settings, seed, progress=lambda point: None, eval_env=None):
-    """Returns the learning curve, scored on `eval_env` if given, and the trained parameters."""
-    curve, start = [], time.perf_counter()
+def train(env, settings, seed, progress=lambda point: None, eval_env=None, keep=None):
+    """Returns the learning curve, scored on `eval_env` if given, and the trained parameters. `keep(point, params)`, if
+    given, gets every point of the curve after training, with the parameters that the point was scored with."""
+    curve, start, scored = [], time.perf_counter(), {}
 
     def record(steps, metrics):
         curve.append({"steps": int(steps), "seconds": time.perf_counter() - start,
@@ -28,10 +29,17 @@ def train(env, settings, seed, progress=lambda point: None, eval_env=None):
                       "return_std": float(metrics["eval/episode_reward_std"])})
         progress(curve[-1])
 
+    def hold(steps, make_policy, params):
+        if keep:
+            scored[int(steps)] = params
+
     _, params, _ = brax_ppo.train(
-        environment=env, eval_env=eval_env or env, seed=seed, progress_fn=record,
+        environment=env, eval_env=eval_env or env, seed=seed, progress_fn=record, policy_params_fn=hold,
         wrap_env_fn=wrapper.wrap_for_brax_training, network_factory=_factory(settings),
         **{k: v for k, v in settings.items() if k not in _NETWORK})
+    if keep:
+        for point in curve:
+            keep(point, scored[point["steps"]])
     return curve, params
 
 

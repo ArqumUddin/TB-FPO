@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which way around the pillar</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --floor: #f3f3f1;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #9a9a9a;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --pillar: #d6d6d4;
+  --border: rgba(11, 11, 11, 0.10);
+  --wanted: #257de0;
+  --warn: #cc8800;
+  --item: #d33535;
+  --none: #a3a3a3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --floor: #212121;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --ink-3: #6e6e6e;
+    --grid: #303030;
+    --axis: #474747;
+    --pillar: #3a3a3a;
+    --border: rgba(255, 255, 255, 0.10);
+    --wanted: #338ced;
+    --warn: #cf9000;
+    --item: #dc3c3d;
+    --none: #747474;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1440px; margin: 0 auto; padding: 28px 24px 40px; }
+h1 { font-size: 26px; line-height: 1.25; font-weight: 650; margin: 0 0 8px; max-width: 980px; }
+.lede { margin: 0 0 20px; color: var(--ink-2); font-size: 16px; max-width: 900px; }
+.stage { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 18px 12px; }
+.narration { min-height: 64px; display: flex; flex-direction: column; justify-content: flex-end; margin-bottom: 14px; }
+.caption { font-size: 21px; line-height: 1.35; font-weight: 500; margin: 0; max-width: 1200px; text-wrap: balance; }
+.tally h2 { font-size: 15px; font-weight: 600; color: var(--ink-2); margin: 0 0 8px; }
+.tiles { display: flex; flex-wrap: wrap; gap: 10px 26px; }
+.tile { min-width: 120px; }
+.tile .name { font-size: 13px; color: var(--ink-2); max-width: 190px; line-height: 1.25; }
+.tile .name b { color: var(--ink); font-weight: 600; }
+.tile .value { font-size: 30px; font-weight: 650; line-height: 1.15; margin: 2px 0 4px; }
+.tile.control { opacity: 0.85; }
+.dots { display: flex; flex-wrap: wrap; gap: 3px; max-width: 190px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.dot.over { background: var(--wanted); }
+.dot.under { background: var(--warn); }
+.dot.other { border: 1.5px solid var(--none); }
+.body { position: relative; }
+.lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 18px; }
+.lane { min-width: 0; }
+.lane[hidden] { display: none; }
+.lane header { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 8px; margin-bottom: 6px; }
+.lane h3 { font-size: 16px; font-weight: 650; margin: 0; }
+.lane .about { grid-column: 1 / -1; color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane .steps { grid-row: 1; grid-column: 2; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.arena-wrap { position: relative; }
+.arena { display: block; width: 100%; }
+.floor { fill: var(--floor); }
+.pillar { fill: var(--pillar); }
+.item { fill: var(--item); }
+.goal { fill: none; stroke: var(--ink); stroke-width: 2; }
+.goal-dot { fill: var(--ink); }
+.start { fill: var(--ink-3); }
+.lbl { fill: var(--ink-2); font-size: 11.5px; }
+.lbl.mid { text-anchor: middle; }
+.ghost { fill: none; stroke-width: 9; stroke-linecap: round; opacity: 0.22; }
+.trail { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.trail.strong { stroke-width: 4; }
+.trail.thin { stroke-width: 2; }
+.r-over { stroke: var(--wanted); }
+.r-under { stroke: var(--warn); }
+.r-none { stroke: var(--none); }
+.ball { stroke: var(--floor); stroke-width: 2; }
+.ball.r-over { fill: var(--wanted); }
+.ball.r-under { fill: var(--warn); }
+.ball.r-none { fill: var(--none); }
+.ring { fill: none; stroke: var(--ink); stroke-width: 2; }
+.tag { fill: var(--ink); font-size: 11.5px; font-weight: 600; text-anchor: middle; }
+.swatch { stroke-width: 4; stroke-linecap: round; }
+.badge { font-size: 12.5px; color: var(--ink); margin-top: 5px; min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 2px; }
+.badge i.r-over { background: var(--wanted); }
+.badge i.r-under { background: var(--warn); }
+.badge i.r-none { background: var(--none); }
+.badge b { font-weight: 600; }
+.status { min-height: 58px; font-size: 12.5px; color: var(--ink-2); padding-top: 6px; }
+.status .done { color: var(--ink); font-weight: 600; font-size: 13.5px; }
+.meters { display: flex; gap: 12px; }
+.meter { flex: 1 1 0; min-width: 0; }
+.meter span { display: block; font-size: 11.5px; white-space: nowrap; }
+.meter .track { position: relative; height: 5px; border-radius: 3px; background: var(--grid); margin-top: 3px; }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink-2); }
+.meter .tick { position: absolute; top: -3px; width: 1.5px; height: 11px; background: var(--ink); }
+.chart-wrap { position: relative; }
+.chart { display: block; width: 100%; height: 66px; overflow: visible; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.seedline { fill: none; stroke: var(--ink-3); stroke-width: 1; opacity: 0.55; }
+.mainline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.area { fill: var(--ink); opacity: 0.07; }
+.cursor { stroke: var(--ink-2); stroke-width: 1; }
+.cursor-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+.tick-text { fill: var(--ink-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.value-text { fill: var(--ink); font-size: 11.5px; font-weight: 600; }
+.hover-line { stroke: var(--ink-3); stroke-width: 1; }
+.tip {
+  position: absolute; top: -30px; pointer-events: none; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+  padding: 2px 7px; font-size: 12px; color: var(--ink); transform: translateX(-50%);
+}
+.tip[hidden] { display: none; }
+.big {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  width: 96px; height: 96px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--surface); box-shadow: 0 6px 28px rgba(0, 0, 0, 0.25);
+  display: flex; align-items: center; justify-content: center; transition: transform 0.15s;
+}
+.big:hover { transform: translate(-50%, -50%) scale(1.06); }
+.big svg { width: 44px; height: 44px; margin-left: 6px; fill: currentColor; }
+.big[hidden] { display: none; }
+.transport { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--grid); }
+.play {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; cursor: pointer;
+  background: var(--ink); color: var(--surface); font: inherit; font-weight: 600; padding: 7px 14px 7px 11px;
+}
+.play svg { width: 16px; height: 16px; fill: currentColor; }
+#scrub { flex: 1 1 240px; accent-color: var(--ink); }
+.when { min-width: 130px; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.speeds { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.speeds button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; padding: 5px 9px; cursor: pointer; }
+.speeds button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.pick, .toggle { font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.toggle[hidden], .pick[hidden] { display: none; }
+details { margin-top: 18px; color: var(--ink-2); font-size: 13.5px; }
+summary { cursor: pointer; }
+table { border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; color: var(--ink); }
+th, td { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--grid); font-weight: 400; }
+th { color: var(--ink-2); }
+td.n { text-align: right; }
+.foot { color: var(--ink-2); font-size: 13px; margin-top: 14px; }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--wanted); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+@media (max-width: 640px) {
+  main { padding: 18px 12px 30px; }
+  h1 { font-size: 21px; }
+  .caption { font-size: 18px; }
+  .stage { padding: 12px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Plain learners keep the first route they find; TB-FPO steers to the one away from the fragile item</h1>
+  <p class="lede" id="lede"></p>
+  <section class="stage" aria-label="The story, as a video">
+    <div class="narration" aria-live="polite">
+      <p class="caption" id="caption"></p>
+      <div class="tally" id="tally" hidden>
+        <h2>Runs that took the route away from the fragile item</h2>
+        <div class="tiles" id="tiles"></div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="lanes" id="lanes"></div>
+      <button class="big" id="big" aria-label="Play the story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+    </div>
+    <div class="transport">
+      <button class="play" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M7 4.5v15l12.5-7.5z"/></svg><span id="play-text">Play</span></button>
+      <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="Position in the video">
+      <span class="when" id="when">0% of training</span>
+      <div class="speeds" role="group" aria-label="Speed">
+        <button data-speed="0.5" aria-pressed="false">0.5×</button>
+        <button data-speed="1" aria-pressed="true">1×</button>
+        <button data-speed="2" aria-pressed="false">2×</button>
+      </div>
+      <label class="pick" id="pick">TB-FPO seed <select id="seed"></select></label>
+      <label class="toggle" id="toggle"><input type="checkbox" id="controls"> show the controls</label>
+    </div>
+  </section>
+  <details>
+    <summary>The numbers</summary>
+    <table id="numbers"></table>
+  </details>
+  <p class="foot" id="foot"></p>
+</main>
+<script type="application/json" id="journey-data">__JOURNEY_DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("journey-data").textContent);
+const SCENE = DATA.arena;
+const NS = "http://www.w3.org/2000/svg";
+const WORDS = {over: "away from the red item", under: "past the red item"};
+const PLAY = "M7 4.5v15l12.5-7.5z", PAUSE = "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z";
+const RUN = 15, END = 7, MINOR = 1.2, LOOP = 2.8, CHART = 66;
+const START = (SCENE.start[0] + SCENE.start[1]) / 2;
+const lanes = DATA.lanes;
+const storyLane = lanes.find(l => l.story) || lanes.find(l => l.kind === "method") || null;
+const K = storyLane && storyLane.seeds[0].rounds.length ? storyLane.seeds[0].rounds[0].paths.length : 4;
+const state = {
+  t: 0, playing: false, speed: 1, clock: 0, started: false, controls: false, last: 0, knots: [[0, 0], [END, 1]], T: END,
+  seed: storyLane ? storyLane.seeds[storyLane.default || 0].seed : null,
+};
+const $ = id => document.getElementById(id);
+
+function node(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function html(tag, cls, parent, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function label(parent, x, y, text, cls) {
+  const t = node("text", {x, y, class: cls || "lbl"}, parent);
+  t.textContent = text;
+  return t;
+}
+function steps(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + "M";
+  if (n >= 1e3) return Math.round(n / 1e3) + "k";
+  return String(Math.round(n));
+}
+function seedOf(lane) {
+  return lane.seeds.find(s => s.seed === state.seed) || lane.seeds[lane.default || 0];
+}
+function storySeed() {
+  return storyLane ? seedOf(storyLane) : null;
+}
+function beats() {
+  const s = storySeed();
+  return s ? s.story : [];
+}
+function hold(b) {
+  if (!b.key) return MINOR;
+  return Math.min(3.4, Math.max(2.0, 0.7 + 0.09 * b.text.split(" ").length));
+}
+function plan() {
+  const knots = [[0, 0]];
+  let t = 0, p = 0;
+  for (const b of beats()) {
+    if (b.at > p) { t += (b.at - p) * RUN; p = b.at; knots.push([t, p]); }
+    t += hold(b);
+    knots.push([t, p]);
+  }
+  if (p < 1) { t += (1 - p) * RUN; knots.push([t, 1]); }
+  t += END;
+  knots.push([t, 1]);
+  state.knots = knots;
+  state.T = t;
+}
+function progressAt(t) {
+  const k = state.knots;
+  for (let i = 1; i < k.length; i++) {
+    if (t <= k[i][0]) {
+      const [t0, p0] = k[i - 1], [t1, p1] = k[i];
+      return t1 > t0 ? p0 + (p1 - p0) * (t - t0) / (t1 - t0) : p1;
+    }
+  }
+  return 1;
+}
+function timeAt(p) {
+  const k = state.knots;
+  if (p >= 1) return k.find(x => x[1] >= 1)[0];
+  for (let i = 1; i < k.length; i++) {
+    const [t0, p0] = k[i - 1], [t1, p1] = k[i];
+    if (p1 > p0 && p >= p0 && p <= p1) return t0 + (p - p0) / (p1 - p0) * (t1 - t0);
+  }
+  return 0;
+}
+function captionAt(p) {
+  if (!state.started) return "Each ball has to roll from the start to the goal, around the pillar. Press play to watch them learn.";
+  if (p >= 1) return "";
+  let text = "Training starts.";
+  for (const b of beats()) if (b.at <= p + 1e-9) text = b.text;
+  return text;
+}
+
+function ease(f) { return f * f * (3 - 2 * f); }
+function pair(frames, p) {
+  if (p <= frames[0].at) return [frames[0], frames[0], 0];
+  for (let i = frames.length - 1; i >= 0; i--) {
+    if (frames[i].at <= p) {
+      const b = frames[i + 1];
+      return b ? [frames[i], b, (p - frames[i].at) / Math.max(1e-9, b.at - frames[i].at)] : [frames[i], frames[i], 0];
+    }
+  }
+  return [frames[0], frames[0], 0];
+}
+function morph(a, b, ra, rb, f) {
+  if (!a && !b) return {points: null, route: null, alpha: 0};
+  if (a && b && !(ra && rb && ra !== rb)) {
+    const e = ease(f), n = Math.min(a.length, b.length), points = [];
+    for (let i = 0; i < n; i++) points.push([a[i][0] + (b[i][0] - a[i][0]) * e, a[i][1] + (b[i][1] - a[i][1]) * e]);
+    return {points, route: f < 0.5 ? ra : rb, alpha: 1};
+  }
+  if (f < 0.5) return {points: a, route: ra, alpha: a ? 1 - 2 * f : 0};
+  return {points: b, route: rb, alpha: b ? 2 * f - 1 : 0};
+}
+function mix(a, b, f, key) { return a[key] + (b[key] - a[key]) * f; }
+function smooth(points) {
+  const out = [], n = points.length;
+  if (n < 2) return points.slice();
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(n - 1, i + 2)];
+    for (let j = 0; j < 6; j++) {
+      const t = j / 6, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(d => 0.5 * (2 * p1[d] + (p2[d] - p0[d]) * t + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * t2
+        + (3 * p1[d] - p0[d] - 3 * p2[d] + p3[d]) * t3)));
+    }
+  }
+  out.push(points[n - 1]);
+  return out;
+}
+function along(pts, u) {
+  let total = 0;
+  const lengths = [0];
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    lengths.push(total);
+  }
+  const want = u * total;
+  for (let i = 1; i < pts.length; i++) {
+    if (lengths[i] >= want) {
+      const span = lengths[i] - lengths[i - 1], f = span > 0 ? (want - lengths[i - 1]) / span : 0;
+      return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
+    }
+  }
+  return pts[pts.length - 1];
+}
+function cycle(phase) {
+  const u = ((state.clock / LOOP + phase) % 1 + 1) % 1;
+  return Math.min(1, u / 0.8);
+}
+function parkAt(i, n) {
+  const cols = Math.ceil(Math.sqrt(n * 1.6)), rows = Math.ceil(n / cols), gap = 0.055;
+  return [START + (i % cols - (cols - 1) / 2) * gap, (Math.floor(i / cols) - (rows - 1) / 2) * gap];
+}
+
+function finals(lane) {
+  const n = lane.seeds.length, method = lane.kind === "method";
+  return lane.seeds.map((s, i) => ({
+    points: s.path, route: s.route, alpha: 1, faded: s.below === true, phase: i / n,
+    emph: method && n > 1 && s.seed === seedOf(lane).seed,
+  }));
+}
+function methodState(lane, p) {
+  const seed = seedOf(lane), R = seed.rounds;
+  if (p >= 1) return {tracks: finals(lane), judge: null, meters: null};
+  if (!R.length) return {tracks: [], judge: null, meters: null};
+  const last = R[R.length - 1];
+  if (p > last.at) {
+    const f = Math.min(1, (p - last.at) / Math.max(1e-6, 1 - last.at)), k = last.favorite;
+    const tracks = last.paths.map((pts, j) => j === k
+      ? {...morph(pts, seed.path, last.routes[j], seed.route, f), fav: true, phase: j * 0.09}
+      : {points: pts, route: last.routes[j], alpha: Math.max(0, 1 - 3 * f), phase: j * 0.09});
+    return {tracks, judge: null, meters: last};
+  }
+  const [a, b, f] = pair(R, p);
+  const tracks = a.paths.map((pts, j) => ({...morph(pts, b.paths[j], a.routes[j], b.routes[j], f),
+    fav: j === a.favorite, phase: j * 0.09}));
+  const meters = {c: mix(a, b, f, "c"), push: mix(a, b, f, "push"), radius: mix(a, b, f, "radius")};
+  return {tracks, judge: a.judge, meters};
+}
+function recorded(seed) { return seed.snapshots && seed.snapshots.length > 0; }
+function plainState(lane, p) {
+  if (p >= 1) return {tracks: finals(lane)};
+  const n = lane.seeds.length;
+  return {tracks: lane.seeds.map((s, i) => {
+    if (!recorded(s)) return {parked: parkAt(i, n)};
+    const [a, b, f] = pair(s.snapshots, p);
+    return {...morph(a.path, b.path, a.route, b.route, f), phase: i / n};
+  })};
+}
+
+function makeView(lane) {
+  const art = html("article", "lane " + lane.group, $("lanes"));
+  const head = html("header", "", art);
+  html("h3", "", head, lane.title);
+  html("span", "about", head, lane.about);
+  const counter = html("span", "steps", head);
+  const wrap = html("div", "arena-wrap", art);
+  const svg = node("svg", {class: "arena", role: "img", "aria-label": `${lane.title} ${lane.about}: the arena seen from above`}, wrap);
+  const v = {lane, art, wrap, svg, counter, pool: [], W: 0, H: 0, s: 1, badgeKey: null, statusKey: null};
+  v.sceneLayer = node("g", {}, svg);
+  v.ghosts = node("g", {}, svg);
+  v.trails = node("g", {}, svg);
+  v.balls = node("g", {}, svg);
+  v.ring = node("circle", {class: "ring", r: 11}, svg);
+  v.tag = label(svg, 0, 0, "favorite", "tag");
+  v.status = html("div", "status", art);
+  if (lane.kind === "method") {
+    v.meterBox = html("div", "meters", v.status);
+    v.meters = {};
+    for (const [key, name] of [["c", "confidence"], ["push", "push"], ["radius", "search radius"]]) {
+      const m = html("div", "meter", v.meterBox);
+      html("span", "", m, name);
+      const track = html("div", "track", m);
+      v.meters[key] = html("div", "fill", track);
+      if (key === "c") html("div", "tick", track).style.left = `calc(${(lane.c_stop || 0.75) * 100}% - 1px)`;
+    }
+    v.meterBox.title = "The judge's confidence in the favorite, and how hard and how far the search pushes the other labels";
+    v.badge = html("div", "badge", v.status);
+  }
+  v.line = html("div", "", v.status);
+  const cw = html("div", "chart-wrap", art);
+  v.chart = node("svg", {class: "chart", role: "img", "aria-label": `${lane.title}: return over training`}, cw);
+  v.tip = html("div", "tip", cw);
+  v.tip.hidden = true;
+  v.chartWrap = cw;
+  hover(v);
+  return v;
+}
+
+function layout(v) {
+  const W = v.wrap.clientWidth;
+  if (!W) return;
+  const [fx, fy] = SCENE.floor;
+  v.W = W; v.s = W / (2 * fx); v.H = Math.round(2 * fy * v.s);
+  v.X = x => (x + fx) * v.s;
+  v.Y = y => (fy - y) * v.s;
+  v.svg.setAttribute("viewBox", `0 0 ${W} ${v.H}`);
+  v.svg.setAttribute("height", v.H);
+  drawScene(v);
+  layoutChart(v);
+}
+function drawScene(v) {
+  const g = v.sceneLayer, s = v.s, X = v.X, Y = v.Y;
+  g.textContent = "";
+  node("rect", {x: 0, y: 0, width: v.W, height: v.H, rx: 12, class: "floor"}, g);
+  const [px, py, pr] = SCENE.pillar;
+  node("circle", {cx: X(px), cy: Y(py), r: pr * s, class: "pillar"}, g);
+  label(g, X(px), Y(py) + 4, "pillar", "lbl mid");
+  const [ix, iy, ir] = SCENE.item;
+  node("circle", {cx: X(ix), cy: Y(iy), r: Math.max(ir * s, 5), class: "item"}, g);
+  label(g, X(ix), Y(iy) + Math.max(ir * s, 5) + 14, "fragile item", "lbl mid");
+  const [gx, gy, gr] = SCENE.goal;
+  node("circle", {cx: X(gx), cy: Y(gy), r: Math.max(gr * s, 7), class: "goal"}, g);
+  node("circle", {cx: X(gx), cy: Y(gy), r: 2.5, class: "goal-dot"}, g);
+  label(g, X(gx), Y(gy) - Math.max(gr * s, 7) - 7, "goal", "lbl mid");
+  const [a, b] = SCENE.start;
+  node("rect", {x: X(a), y: Y(0) - 2.5, width: (b - a) * s, height: 5, rx: 2.5, class: "start"}, g);
+  label(g, X(START), Y(0) + 0.11 * s + 14, "start", "lbl mid");
+  if (v.lane === storyLane) {
+    for (const [route, text, y] of [["over", "over the top: wanted", 18], ["under", "past the red item", v.H - 11]]) {
+      node("line", {x1: 12, x2: 30, y1: y - 4, y2: y - 4, class: "swatch r-" + route}, g);
+      label(g, 36, y, text);
+    }
+  }
+  v.ghosts.textContent = "";
+  if (v.lane === storyLane) {
+    for (const route of ["over", "under"]) {
+      const seed = lanes.flatMap(l => l.seeds).find(x => x.route === route && x.path);
+      if (!seed) continue;
+      const pts = smooth(seed.path).map(q => [X(q[0]), Y(q[1])]);
+      node("path", {d: "M" + pts.map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join("L"), class: "ghost r-" + route}, v.ghosts);
+    }
+  }
+}
+
+function ensure(v, n) {
+  while (v.pool.length < n) {
+    v.pool.push({path: node("path", {class: "trail"}, v.trails), ball: node("circle", {class: "ball"}, v.balls)});
+  }
+}
+function drawTracks(v, tracks) {
+  ensure(v, tracks.length);
+  const many = tracks.length > 6;
+  let fav = null;
+  v.pool.forEach((slot, i) => {
+    const tr = tracks[i];
+    const shown = tr && (tr.parked || (tr.points && tr.alpha > 0));
+    slot.path.style.display = shown && !tr.parked ? "" : "none";
+    slot.ball.style.display = shown ? "" : "none";
+    if (!shown) return;
+    if (tr.parked) {
+      slot.ball.setAttribute("class", "ball r-none");
+      slot.ball.setAttribute("cx", v.X(tr.parked[0]));
+      slot.ball.setAttribute("cy", v.Y(tr.parked[1]));
+      slot.ball.setAttribute("r", 5);
+      slot.ball.style.opacity = 1;
+      return;
+    }
+    const cls = "r-" + (tr.route || "none");
+    const pts = smooth(tr.points).map(q => [v.X(q[0]), v.Y(q[1])]);
+    slot.path.setAttribute("d", "M" + pts.map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join("L"));
+    slot.path.setAttribute("class", "trail " + cls + (tr.fav || tr.emph ? " strong" : many ? " thin" : ""));
+    const strength = tr.faded ? 0.28 : tr.fav || tr.emph ? 1 : many ? 0.55 : 0.7;
+    slot.path.style.opacity = tr.alpha * strength;
+    const q = along(pts, cycle(tr.phase));
+    slot.ball.setAttribute("class", "ball " + cls);
+    slot.ball.setAttribute("cx", q[0].toFixed(1));
+    slot.ball.setAttribute("cy", q[1].toFixed(1));
+    slot.ball.setAttribute("r", tr.fav ? 7.5 : many ? 4.5 : 6);
+    slot.ball.style.opacity = tr.alpha * (tr.faded ? 0.35 : 1);
+    if (tr.fav && tr.alpha > 0.5) fav = {q, pts, named: Boolean(tr.route)};
+  });
+  v.ring.style.display = fav ? "" : "none";
+  v.tag.style.display = fav && fav.named ? "" : "none";
+  if (fav) {
+    v.ring.setAttribute("cx", fav.q[0].toFixed(1));
+    v.ring.setAttribute("cy", fav.q[1].toFixed(1));
+    const at = along(fav.pts, 0.3), cx = v.X(SCENE.pillar[0]), cy = v.Y(SCENE.pillar[1]);
+    const dx = at[0] - cx, dy = at[1] - cy, d = Math.hypot(dx, dy) || 1;
+    v.tag.setAttribute("x", (at[0] + dx / d * 18).toFixed(1));
+    v.tag.setAttribute("y", (at[1] + dy / d * 18 + 4).toFixed(1));
+  }
+}
+function badge(v, j) {
+  if (!v.badge) return;
+  const key = j ? [j.switched, j.route, j.votes, j.of].join("|") : "";
+  if (key === v.badgeKey) return;
+  v.badgeKey = key;
+  v.badge.textContent = "";
+  if (!j) return;
+  html("b", "", v.badge, "Judge ");
+  v.badge.append(j.switched ? "picks " : "keeps ");
+  html("i", "r-" + (j.route || "none"), v.badge);
+  v.badge.append(`${WORDS[j.route] || "a label with no single route"}, ${j.votes} of ${j.of}`);
+}
+function status(v, p, meters) {
+  const lane = v.lane, end = p >= 1;
+  if (v.meterBox) {
+    v.meterBox.style.display = v.badge.style.display = end || !meters ? "none" : "";
+    if (meters && !end) for (const key in v.meters) v.meters[key].style.width = `${Math.max(0, Math.min(1, meters[key])) * 100}%`;
+  }
+  let text = "", done = false;
+  if (end) {
+    done = true;
+    text = lane.known
+      ? `${lane.found} of ${lane.known} took the route away from the red item.`
+      : "Where these runs ended is not measured yet.";
+    if (lane.seeds.some(s => s.below === true)) text += " Faded: earned too little to count.";
+  } else if (lane.kind === "plain" && lane.seeds.some(s => !recorded(s))) {
+    text = "Their way during training was not recorded, only where each run ended.";
+  }
+  const key = text + done;
+  if (key === v.statusKey) return;
+  v.statusKey = key;
+  v.line.textContent = text;
+  v.line.className = done ? "done" : "";
+}
+
+function layoutChart(v) {
+  const W = v.chartWrap.clientWidth;
+  v.cw = W;
+  v.chart.setAttribute("viewBox", `0 0 ${W} ${CHART}`);
+  const g = v.chart;
+  g.textContent = "";
+  const top = Math.ceil(DATA.top / 10) * 10 || 1;
+  const L = 26, R = 30, T = 8, B = 6;
+  v.cx = x => L + x * (W - L - R);
+  v.cy = y => T + (1 - y / top) * (CHART - T - B);
+  for (const tick of [0, top]) {
+    node("line", {x1: L, x2: W - R, y1: v.cy(tick), y2: v.cy(tick), class: tick ? "gridline" : "baseline"}, g);
+    label(g, L - 5, v.cy(tick) + 3.5, String(tick), "tick-text").setAttribute("text-anchor", "end");
+  }
+  label(g, L + 4, T + 11, "return", "tick-text");
+  v.seedLines = node("g", {}, g);
+  v.area = node("path", {class: "area"}, g);
+  v.main = node("path", {class: "mainline"}, g);
+  v.cursor = node("line", {class: "cursor", y1: T - 2, y2: CHART - B}, g);
+  v.hoverLine = node("line", {class: "hover-line", y1: T, y2: CHART - B}, g);
+  v.hoverLine.style.display = "none";
+  v.dot = node("circle", {class: "cursor-dot", r: 4}, g);
+  v.value = label(g, 0, 0, "", "value-text");
+  v.seedPaths = [];
+}
+function valueAt(curve, x) {
+  if (!curve.length) return null;
+  if (x <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i][0] >= x) {
+      const [x0, y0] = curve[i - 1], [x1, y1] = curve[i];
+      return x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1;
+    }
+  }
+  return curve[curve.length - 1][1];
+}
+function clipped(curve, p) {
+  const out = curve.filter(q => q[0] <= p);
+  if (curve.length && p > curve[0][0] && p < curve[curve.length - 1][0]) out.push([p, valueAt(curve, p)]);
+  return out;
+}
+function lineOf(v, pts) { return pts.length ? "M" + pts.map(q => v.cx(q[0]).toFixed(1) + "," + v.cy(q[1]).toFixed(1)).join("L") : ""; }
+function curves(lane) {
+  if (lane.kind === "method") {
+    const me = seedOf(lane);
+    return {main: me.curve, others: lane.seeds.filter(s => s !== me).map(s => s.curve), what: `seed ${me.seed}`};
+  }
+  return {main: lane.median, others: lane.seeds.map(s => s.curve), what: `median of ${lane.seeds.length} runs`};
+}
+function chart(v, p) {
+  if (!v.cx) return;
+  const c = curves(v.lane);
+  while (v.seedPaths.length < c.others.length) v.seedPaths.push(node("path", {class: "seedline"}, v.seedLines));
+  v.seedPaths.forEach((el, i) => el.setAttribute("d", i < c.others.length ? lineOf(v, clipped(c.others[i], p)) : ""));
+  const main = clipped(c.main, p);
+  v.main.setAttribute("d", lineOf(v, main));
+  v.area.setAttribute("d", main.length > 1 ? lineOf(v, main) + `L${v.cx(main[main.length - 1][0]).toFixed(1)},${v.cy(0)}L${v.cx(main[0][0]).toFixed(1)},${v.cy(0)}Z` : "");
+  const x = v.cx(Math.min(1, p));
+  v.cursor.setAttribute("x1", x);
+  v.cursor.setAttribute("x2", x);
+  const y = main.length ? main[main.length - 1][1] : null;
+  v.dot.style.display = v.value.style.display = y === null ? "none" : "";
+  if (y !== null) {
+    v.dot.setAttribute("cx", x);
+    v.dot.setAttribute("cy", v.cy(y));
+    v.value.setAttribute("x", x + 7);
+    v.value.setAttribute("y", Math.max(12, v.cy(y) - 6));
+    v.value.textContent = Math.round(y);
+  }
+}
+function hover(v) {
+  v.chart.addEventListener("pointermove", e => {
+    if (!v.cx) return;
+    const box = v.chart.getBoundingClientRect(), W = v.cw, L = 26, R = 30;
+    const q = Math.max(0, Math.min(1, ((e.clientX - box.left) * W / box.width - L) / (W - L - R)));
+    const c = curves(v.lane), y = valueAt(c.main, q);
+    if (y === null) return;
+    v.hoverLine.style.display = "";
+    v.hoverLine.setAttribute("x1", v.cx(q));
+    v.hoverLine.setAttribute("x2", v.cx(q));
+    v.tip.hidden = false;
+    v.tip.style.left = `${v.cx(q) * box.width / W}px`;
+    v.tip.textContent = `${Math.round(q * 100)}% of training: return ${Math.round(y)} (${c.what})`;
+  });
+  v.chart.addEventListener("pointerleave", () => { v.tip.hidden = true; v.hoverLine.style.display = "none"; });
+}
+
+const views = lanes.map(makeView);
+let shownCaption = null;
+function render() {
+  const p = progressAt(state.t), end = p >= 1 && state.started;
+  const text = captionAt(p);
+  if (text !== shownCaption) { $("caption").textContent = text; shownCaption = text; }
+  $("caption").hidden = end;
+  $("tally").hidden = !end;
+  $("big").hidden = state.started;
+  $("scrub").value = Math.round(state.t / state.T * 1000);
+  $("when").textContent = p >= 1 ? "end of training" : `${Math.round(p * 100)}% of training`;
+  for (const v of views) {
+    if (v.art.hidden || !v.W) continue;
+    const lane = v.lane;
+    const s = lane.kind === "method" ? methodState(lane, p) : plainState(lane, p);
+    drawTracks(v, s.tracks);
+    badge(v, s.judge);
+    status(v, p, s.meters);
+    chart(v, p);
+    v.ghosts.style.display = state.started ? "none" : "";
+    const total = lane.kind === "method" ? seedOf(lane).steps : Math.max(...lane.seeds.map(x => x.steps));
+    v.counter.textContent = `${steps(total * Math.min(1, p))} steps`;
+  }
+}
+function sync() {
+  const playing = state.playing, over = state.t >= state.T;
+  $("play-icon").setAttribute("d", playing ? PAUSE : PLAY);
+  $("play-text").textContent = playing ? "Pause" : over ? "Replay" : "Play";
+  $("play").setAttribute("aria-label", $("play-text").textContent);
+}
+function tick(now) {
+  if (!state.playing) return;
+  const dt = Math.min(0.1, (now - state.last) / 1000) * state.speed;
+  state.last = now;
+  state.t = Math.min(state.T, state.t + dt);
+  state.clock += dt;
+  if (state.t >= state.T) state.playing = false;
+  render();
+  if (state.playing) requestAnimationFrame(tick); else sync();
+}
+function play() {
+  if (state.t >= state.T) state.t = 0;
+  state.started = true;
+  state.playing = true;
+  state.last = performance.now();
+  sync();
+  requestAnimationFrame(tick);
+}
+function pause() { state.playing = false; sync(); render(); }
+function toggle() { if (state.playing) pause(); else play(); }
+
+function tallies() {
+  const tiles = $("tiles");
+  for (const lane of lanes) {
+    const tile = html("div", "tile " + lane.group, tiles);
+    const name = html("div", "name", tile);
+    html("b", "", name, lane.title);
+    name.append(" " + lane.about);
+    html("div", "value", tile, lane.known ? `${lane.found} of ${lane.known}` : "not yet");
+    const dots = html("div", "dots", tile);
+    const kind = s => s.wanted ? "over" : s.route === "under" ? "under" : "other";
+    const order = {over: 0, under: 1, other: 2};
+    for (const s of [...lane.seeds].sort((a, b) => order[kind(a)] - order[kind(b)])) {
+      const d = html("span", "dot " + kind(s), dots);
+      d.title = `seed ${s.seed}: ${s.wanted ? "away from the red item" : s.route === "under" ? "past the red item" : s.route === "over" ? "over the top, but earned too little" : "no single route"}`;
+    }
+    tile.setAttribute("aria-label", `${lane.title} ${lane.about}: ${lane.found} of ${lane.known} took the route away from the fragile item`);
+  }
+  const table = $("numbers");
+  const head = html("tr", "", html("thead", "", table));
+  for (const h of ["Runs of", "runs", "away from the red item", "past the red item", "no single route", "earned too little", "final return, median"]) html("th", "", head, h);
+  const body = html("tbody", "", table);
+  for (const lane of lanes) {
+    const row = html("tr", "", body), n = lane.seeds;
+    const finals = n.map(s => s.curve.length ? s.curve[s.curve.length - 1][1] : null).filter(x => x !== null).sort((a, b) => a - b);
+    const med = finals.length ? (finals[(finals.length - 1) >> 1] + finals[finals.length >> 1]) / 2 : null;
+    html("td", "", row, `${lane.title} ${lane.about}`);
+    for (const x of [n.length, lane.found, n.filter(s => s.route === "under").length, n.filter(s => !s.route).length,
+                     n.filter(s => s.below === true).length, med === null ? "" : med.toFixed(1)]) html("td", "n", row, String(x));
+  }
+}
+
+function setup() {
+  $("lede").textContent = `Both ways around the pillar earn the same reward, so the reward cannot tell them apart. TB-FPO gives one policy ${K} labels (the balls), spreads them over both routes and lets a judge choose.`;
+  const controls = views.filter(v => v.lane.group === "control");
+  $("toggle").hidden = !controls.length;
+  for (const v of controls) v.art.hidden = true;
+  $("pick").hidden = !storyLane || storyLane.seeds.length < 2;
+  if (storyLane) {
+    for (const s of storyLane.seeds) {
+      const o = html("option", "", $("seed"), `${s.seed}`);
+      o.value = s.seed;
+      if (s.seed === state.seed) o.selected = true;
+    }
+  }
+  $("foot").textContent = `The walker's version of this story is coming. Made ${DATA.made} from the runs of ${DATA.study}.`;
+  tallies();
+  plan();
+  $("big").addEventListener("click", play);
+  $("play").addEventListener("click", toggle);
+  $("scrub").addEventListener("input", e => {
+    state.t = e.target.value / 1000 * state.T;
+    state.started = true;
+    render();
+    sync();
+  });
+  document.querySelectorAll(".speeds button").forEach(b => b.addEventListener("click", () => {
+    state.speed = Number(b.dataset.speed);
+    document.querySelectorAll(".speeds button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+  $("seed").addEventListener("change", e => {
+    const p = progressAt(state.t);
+    state.seed = Number(e.target.value);
+    plan();
+    state.t = timeAt(p);
+    render();
+  });
+  $("controls").addEventListener("change", e => {
+    for (const v of controls) v.art.hidden = !e.target.checked;
+    requestAnimationFrame(() => { for (const v of controls) layout(v); render(); });
+  });
+  document.addEventListener("keydown", e => {
+    if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON", "SUMMARY"].includes(e.target.tagName)) { e.preventDefault(); toggle(); }
+  });
+  new ResizeObserver(() => { for (const v of views) if (!v.art.hidden) layout(v); render(); }).observe($("lanes"));
+  for (const v of views) if (!v.art.hidden) layout(v);
+  sync();
+  render();
+}
+setup();
+</script>
+</body>
+</html>

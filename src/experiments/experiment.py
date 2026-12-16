@@ -8,7 +8,8 @@ import typing
 
 import jax
 
-from src.behavior import evaluation
+from src.behavior import evaluation, measure
+from src.experiments import configs, setup
 from src.experiments.benchmark import GpuMemory, benchmark_tables
 from src.experiments.fpo_tasks import learner_check
 from src.experiments.runlog import MAIN, REPO, start_run
@@ -31,8 +32,8 @@ class Learner(typing.NamedTuple):
     steps_per_iteration: typing.Callable
 
 
-def _train_fpopp(env, settings, seed, progress, eval_env=None):
-    result = fpopp.train(env, fpopp.config_from_dict(settings), seed, progress, eval_env)
+def _train_fpopp(env, settings, seed, progress, eval_env=None, keep=None):
+    result = fpopp.train(env, fpopp.config_from_dict(settings), seed, progress, eval_env, keep)
     return result.curve, (result.params, result.normalizer)
 
 
@@ -43,6 +44,7 @@ LEARNERS = {
                      lambda env, s, params: fpopp.policy(*params, fpopp.config_from_dict(s), env),
                      lambda s: fpopp.config_from_dict(s).steps_per_iteration),
 }
+LEARNERS["fpo"] = LEARNERS["fpopp"]
 
 
 def jobs(config, learner=None):
@@ -67,8 +69,24 @@ def disturbed(env, act_on, cell, test, length, seed):
     return found
 
 
+def snapshots(job, cell, settings, census, env, kept):
+    """The policy at every point of the curve, from the parameters `kept` with each point. Its return, behavior and
+    spread are measured as the census config `census` measures a final policy for measure.json."""
+    folder = REPO / "configs"
+    census, (scales, settle) = configs.read(folder / census), setup.scales(folder)
+    make = LEARNERS[job.learner].policy
+    measured = measure.measurer(job.task, env, lambda env, params: make(env, settings, params),
+                                settings["episode_length"], census, scales[job.task],
+                                evaluation.Push(**cell["push"]) if "push" in cell else None, settle[job.task])
+    key = jax.random.PRNGKey(census["start_seed"])
+    return [{"steps": point["steps"], "seconds": point["seconds"],
+             **{k: v for k, v in measured(params, key, ()).items() if k in ("return", "z", "spread")}}
+            for point, params in kept]
+
+
 def run(name, config, job):
-    """Trains one policy, scores it, and writes both next to its config."""
+    """Trains one policy, scores it, and writes both next to its config. If the evaluation names a census config as
+    `snapshots`, the policy at every point of the curve is measured too, after training."""
     cell, learner = config["tasks"][job.task], LEARNERS[job.learner]
     settings, test = cell["learners"][job.learner], config["evaluation"]
     run_dir = start_run(name, {"job": job._asdict(), "settings": settings, "push": cell.get("push"),
@@ -76,14 +94,19 @@ def run(name, config, job):
                                "evaluation": test}, job.seed)
     env, cpu = tasks.load(job.task, job.rung), time.process_time()
     training = tasks.load(job.task, job.rung, vary_command=True) if cell.get("vary_command") else env
+    kept = []
+    keep = (lambda point, params: kept.append((point, params))) if test.get("snapshots") else None
     with GpuMemory() as memory:
-        curve, params = learner.train(training, settings, job.seed, lambda p: print(*job, p, flush=True), eval_env=env)
+        curve, params = learner.train(training, settings, job.seed, lambda p: print(*job, p, flush=True), eval_env=env,
+                                      keep=keep)
     result = {"job": job._asdict(), "curve": curve, "gpu_memory_mib": memory.peak,
               "cpu_seconds": time.process_time() - cpu,
               "steps_per_iteration": learner.steps_per_iteration(settings)}
     rounds.save(run_dir / "params.pkl", jax.device_get(params))
     result.update(disturbed(env, lambda env: learner.policy(env, settings, params), cell, test,
                             settings["episode_length"], job.seed))
+    if keep:
+        result["snapshots"] = snapshots(job, cell, settings, test["snapshots"], env, kept)
     rounds.write(run_dir / "result.json", json.dumps(result, indent=2).encode())
 
 

@@ -381,8 +381,9 @@ class Trainer:
                     lambda network: flow.mlp(network, self.config.flow.activation, obs))[..., 0]
 
 
-def train(env, config, seed, progress=lambda point: None, eval_env=None):
-    """Trains on `env`. The learning curve is scored on `eval_env` if one is given."""
+def train(env, config, seed, progress=lambda point: None, eval_env=None, keep=None):
+    """Trains on `env`. The learning curve is scored on `eval_env` if one is given. `keep(point, (params, normalizer))`,
+    if given, gets every point of the curve as it is made, with the parameters that it was scored with."""
     scored = eval_env or env
     key_eval = evaluation_key(seed)
     start = time.perf_counter()
@@ -402,4 +403,6 @@ def train(env, config, seed, progress=lambda point: None, eval_env=None):
                       "return": float(episode.mean()), "return_std": float(episode.std()),
                       "sampled_return": float(sampled.mean())})
         progress(curve[-1])
+        if keep:
+            keep(curve[-1], (state.params, state.normalizer))
     return Result(curve, state.params, state.normalizer)

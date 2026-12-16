@@ -116,7 +116,7 @@ def prepare(files, task, rung, seed, folder, judge=None, strip=None):
 
     def clip(state, k, measured):
         hidden = qualities((state.params, state.normalizer, k), key, None if measured is None else graded)
-        drawing = strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip else None
+        drawing = strips.of_label(env.mj_model, *measured.episodes[k], strip) if strip and measured else None
         return Clip(utility(hidden, liked), drawing, hidden)
     wanted = None if drawn is None else np.asarray(references.MOTIONS[task]()[drawn]) / scale
     return rounds.Run(trainer, evaluate, clip, judge or SimulatedJudge(config["p"], seed), s, seed, folder, wanted)

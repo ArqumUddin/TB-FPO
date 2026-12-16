@@ -25,17 +25,19 @@ from src.experiments.runlog import MAIN, REPO, start_run
 from src.learners import fpopp
 from src.method import judge, rounds, schedule
 from src.tasks import tasks
+from src.vlm import in_runs
 
 
 class Study(typing.NamedTuple):
-    """A config with arms, rounds.yaml as it changes it, and the folder that its runs are in."""
+    """A config with arms, rounds.yaml as it changes it, the folder that its runs are in, and the config's path."""
     name: str
     config: dict
     files: setup.Files
     runs: Path
+    path: Path | None = None
 
 
-KEYS = {"rounds", "changes", "arms", "seeds", "tasks", "groups", "task_by_task", "choice", "checks"}
+KEYS = {"rounds", "changes", "arms", "seeds", "tasks", "groups", "task_by_task", "choice", "checks", "judges", "beside"}
 
 
 def _lay_over(files, changes, whose):
@@ -53,7 +55,8 @@ def read(path, runs=REPO / "runs"):
     if unknown := config.keys() - KEYS:
         raise ValueError(f"{path} has {', '.join(sorted(unknown))}, which nothing reads")
     files = _lay_over(setup.read(path.parent / config["rounds"]), config.get("changes", {}), path)
-    study = Study(path.stem, config, files, Path(runs) / path.stem)
+    study = Study(path.stem, config, files, Path(runs) / path.stem, path)
+    in_runs.check(study)
     for name, arm in config.get("arms", {}).items():
         wrong = arm.keys() - {"push", "judge", "changes"}
         wrong |= {"push"} & arm.get("changes", {}).get("rule", {}).keys()
@@ -123,9 +126,13 @@ def prepare(study, job, folder):
     if not arm["judge"]:
         wanted = {**files.config["utility"], job.task: []}
         files, judged = files._replace(config={**files.config, "utility": wanted}), {"judge": NoJudge()}
+    elif in_runs.named(arm):
+        judged = in_runs.made(study, job, folder, files.config["rule"]["tries"])
     run = setup.prepare(files, job.task, job.rung, job.seed, folder, **judged)
     if not arm["judge"]:
         run.clip = lambda state, k, measured: judge.Clip(math.nan)
+    elif in_runs.named(arm):
+        in_runs.announce(run, run_name(job))
     return run
 
 
@@ -147,7 +154,8 @@ def described(study, job):
     if numbers := setup.substitute(files, job.task, job.rung):
         about["generator"] = numbers
     if arm["judge"]:
-        about.update(p=config["p"], utility=liked, wanted=config["wanted"][job.task], measurement={
+        judged = in_runs.described(study, job) if in_runs.named(arm) else {"p": config["p"]}
+        about.update(judged, utility=liked, wanted=config["wanted"][job.task], measurement={
             name: files.census[name] for name in ("start_seed", "episodes", "friction", "payload", "reached", "stride",
                                                   "recovery")})
     return about
@@ -325,6 +333,14 @@ def progress(study, found):
     return " ".join(lines)
 
 
+def curve(trial):
+    """The return of a finished run over steps and seconds: the favorite's after every round, then the final policy's."""
+    seconds, result = np.cumsum([e["seconds"] for e in trial.log]).tolist(), trial.outcome["result"]
+    found = [{"steps": e["steps"], "seconds": s, "return": e["J"][chosen(e)]} for e, s in zip(trial.log, seconds)]
+    return found + [{"steps": result["steps"], "seconds": sum(e["seconds"] for e in trial.log)
+                     + trial.outcome["other_seconds"], "return": result["J"]}]
+
+
 def benchmark(study, found):
     """The table that every study reports (Section 4 of the instructions), with the plain learner beside."""
     cells = list(dict.fromkeys(job[:2] for job in jobs(study.config)))
@@ -333,12 +349,8 @@ def benchmark(study, found):
                if job.learner == "fpopp" and job[:2] in cells}
     for t in found:
         if t.outcome:
-            seconds, result = np.cumsum([e["seconds"] for e in t.log]).tolist(), t.outcome["result"]
-            curve = [{"steps": e["steps"], "seconds": s, "return": e["J"][chosen(e)]} for e, s in zip(t.log, seconds)]
-            curve.append({"steps": result["steps"], "seconds": sum(e["seconds"] for e in t.log)
-                          + t.outcome["other_seconds"], "return": result["J"]})
             learner = fpopp.config_from_dict(setup.learner(files_of(study, t.job.learner), t.job.task))
-            results[t.job] = {**t.outcome, "curve": curve, "steps_per_iteration": learner.steps_per_iteration}
+            results[t.job] = {**t.outcome, "curve": curve(t), "steps_per_iteration": learner.steps_per_iteration}
     if not any(t.outcome for t in found):
         return ["No run has finished yet.", ""]
     results = dict(sorted(results.items(), key=lambda item: cells.index(item[0][:2])))

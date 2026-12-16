@@ -5,7 +5,7 @@ import itertools
 import numpy as np
 
 from src.behavior import census
-from src.experiments import configs, controls, experiment, push_sweep, tie_census, trials
+from src.experiments import configs, controls, experiment, push_sweep, real_judges, tie_census, trials
 from src.experiments.runlog import REPO
 from src.experiments.tables import show, table, title
 from src.experiments.trials import STOPS, drag
@@ -109,6 +109,8 @@ def of_study(study):
     if "choice" in study.config:
         push_sweep.rule(study)
         return push_sweep.report
+    if real_judges.applies(study):
+        return real_judges.report
     return controls.report if "groups" in study.config else overview
 
 

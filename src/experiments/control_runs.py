@@ -106,6 +106,16 @@ def finished(trial, band, y_stop):
                                    default=None)}
 
 
+def baseline(files, job, measured, band, y_stop):
+    """The final policy of a plain learner, from what was measured of it."""
+    wanted = files.config["utility"][job.task]
+    try:
+        utility = judge.utility(measured, wanted) if wanted and measured else None
+    except KeyError:
+        utility = None
+    return final(job.seed, measured.get("return"), utility, measured, band, y_stop)
+
+
 def census_runs(study, bands, y_stop):
     """The final policies of the plain learners, by task and rung and learner."""
     files, found = study.files, {}
@@ -113,14 +123,10 @@ def census_runs(study, bands, y_stop):
     for job, folder in tie_census.counted(files.census, policies).items():
         if job[:2] not in bands:
             continue
-        path, wanted = folder / "measure.json", files.config["utility"][job.task]
+        path = folder / "measure.json"
         measured = json.loads(path.read_text()) if path.exists() else {}
-        try:
-            utility = judge.utility(measured, wanted) if wanted and measured else None
-        except KeyError:
-            utility = None
         found.setdefault((job[:2], PLAIN[job.learner]), []).append(
-            final(job.seed, measured.get("return"), utility, measured, bands[job[:2]], y_stop))
+            baseline(files, job, measured, bands[job[:2]], y_stop))
     return found
 
 

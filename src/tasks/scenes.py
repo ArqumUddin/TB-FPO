@@ -17,6 +17,7 @@ ASSETS = Path(__file__).parent / "assets"
 ARM_START = (0.0, -0.5, 0.0, 0.1, 0.0, 0.6, 0.0)
 ARM_TARGET = (0.54, 0.0, 0.12)
 POST_X, POST_HEIGHT = 0.36, 0.35
+POINT_MASS_START_X = (-0.7, -0.5)
 
 
 class Scene(mjx_env.MjxEnv):
@@ -70,7 +71,7 @@ class PointMass(Scene):
                          _config(impl, ctrl_dt=0.05, sim_dt=0.01, contacts=4, njmax=16))
 
     def reset(self, rng):
-        x = jax.random.uniform(rng, (), minval=-0.7, maxval=-0.5)
+        x = jax.random.uniform(rng, (), minval=POINT_MASS_START_X[0], maxval=POINT_MASS_START_X[1])
         return self._first(self._start(jnp.array([x, 0.0])))
 
     def step(self, state, action):

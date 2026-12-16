@@ -193,8 +193,8 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 
 **The judge that looks (`judge_check.yaml`)**
 
-- Every question is a paid call or GPU time. A model is asked only by `judge-bench`, which says how many calls it may
-  make before the first one, and stops if that is more than the judge's `cap`.
+- Every question is a paid call or GPU time. A model is asked only by `judge-bench` and by runs whose arm names it.
+  Both say how many calls they may make before the first one, and stop if that is more than the judge's `cap`.
 - A gait is shown for two strides, as a limp cannot be told from one step. The right legs are tinted, or nobody could
   see which leg does what. The camera keeps its height, so that the height of a robot can be seen.
 - The judge is told what has to be done and never how. That the red item is fragile is said, as the picture cannot show
@@ -229,6 +229,73 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   line there, and Sonnet often writes one. Every kept reply is read again by today's reader, and a question counts
   the first of its replies that can be read, so a reply that was refused then counts as what it says. The calls spent
   asking again stay in the cost.
+
+## The method with a judge that looks (`short_vlm.yaml`)
+
+- An arm names a judge of `judge_check.yaml` in place of `judge: true`, and the study names that file (`judges`).
+  The run's config.yaml holds the judge's settings, prompt, strip and words, so a run never goes on with another judge.
+- The strips are the benchmark's: the same settings, drawn by `strips.of_label` from the median of the round's N_eval
+  episodes. The final policy gets none, as nobody is asked about it.
+- A question is sent at most `rule.tries` times (1), not the benchmark's 2. Q counts calls with the rule's tries, and
+  the method stays that of `short_controls`. An unreadable reply is then no verdict, as with any judge.
+- The cap counts per run, as each run keeps its own archive (`judge/` in its folder). Q (390) is below every cap
+  (1000), so Q ends a run first.
+- A call counts once it is on record, also if a kill loses its round. The judge counts the larger of the checkpoint's
+  calls and the archive's, so a resumed run never asks more than Q in all.
+- The model is asked for its facts before anything is trained, so an Ollama that is down stops the run at once.
+- The hidden utility stays beside every verdict and grade, in the log and in the archive. The judge sees only the
+  strips and the task's words.
+- `beside` names the study whose simulated-judge runs the report shows: its arms that differ only in p.
+- Qwen chose the first clip in every benchmark answer. It runs here to show what such a judge does to the method.
+- Qwen beside a point mass run took the GPU to 15.3 of 16.3 GB, with 6.9 GB of another project on it (2026-12-15).
+  Its runs fit only if nothing else trains then. Ollama keeps the model loaded between rounds.
+
+## The journey page (`journey`)
+
+- It tells one story, the point mass's, as a video to watch: both routes around the pillar earn the same return, and
+  only the hidden utility, the clearance from the fragile item, says which is wanted. The walker is left for later.
+- Lanes: the method with the simulated judge (`short_controls.yaml`), the method with every real judge that has
+  finished runs in `runs/short_vlm`, the plain learners, and behind a switch the two controls, no push and coin. A
+  folder that is missing leaves its lanes out.
+- Whether a run found the wanted route is the rule of the report of the controls: `control_runs.gather` for the
+  method and the census, `control_runs.finished` for a real judge's runs, and `control_runs.baseline` for a plain run
+  of `runs/short_journey_learners`. So the tallies at the end are those of the reports and never typed in.
+- A plain learner's lane takes the runs of `short_journey_learners` once it has any, as they recorded where they went
+  at every evaluation; otherwise the census's, of which only the end is known, which the lane says. A result whose
+  `snapshots` hold `{steps, z}` moves over training wherever it comes from. Its end is measure.json, else its last
+  snapshot; without the clearance its utility is unknown and the run is left out of the share.
+- The paths are z times the feature scales, after the middle of the start (`scenes.POINT_MASS_START_X`, y 0): psi
+  holds the positions at 8 instants, and z is psi over the scales. A path's route is the side of the pillar at its
+  instant closest to the pillar, once it gets past the pillar. A mean of episodes that split runs through the pillar
+  and has none. On all 45 final policies of the point mass (30 plain, 15 of the method) this matched the measured
+  route. The method's paths come with each run's own scales, a plain run's with those the census measured with.
+- The color is the route's, never the label's: blue over the top, amber past the item, gray for none yet. The item
+  is red. Orange was too close to that red to tell apart (the validator's normal-vision floor), the amber is not. A
+  run that earned too little is drawn faded and does not count, as in the report.
+- Every lane runs from 0 to 100% of its own steps, the closing stage included, so all end together. The video holds
+  at each beat of the run shown, as long as its caption takes to read, and the speed changes only the clock.
+- The captions are made from the log: the routes of the labels, `installed`, `by`, the votes, and c, x and y. The push
+  and the search radius grow when x does while the judge grades the favorite low (x = max(1 - c, 1 - ybar)), and
+  shrink when x falls as c grows. A repeated verdict that keeps the favorite is said once after each change, and the
+  beats of a run are said as they happened, also where they make the method look worse.
+- The favorite of a round is the one it leaves behind (`trials.chosen`), so the ring moves at the verdict.
+- The seed shown first is the first in which a verdict moved the favorite from the route past the item to the other.
+  The picker shows the others, and the method's other lanes follow it by seed number.
+- The return under each lane is the benchmark's curve for the method (`trials.curve`) and the median over seeds for
+  a plain learner, in which a run that has ended keeps its last return.
+- The data is in the page, at four significant digits, so that it opens without a server or a network.
+
+## Snapshots of the plain learners (`short_journey_learners.yaml`)
+
+- With `snapshots` in `evaluation`, a run keeps the parameters of every point of its curve and measures them after
+  training, as the census config named there measures a final policy: `measure.measurer`, its episodes and its key. So
+  the last snapshot is the run's measure.json, and the curve's seconds stay those of training alone.
+- All 64 episodes of the census, not fewer. On the GPU one measurement of the point mass takes 0.4 s after 2 to 3 s of
+  compiling, about 10 s for 20 points, and fewer episodes would save little of it.
+- Plain FPO is the learner `fpo`, FPO++'s trainer with `objective: fpo`: one ratio from the averaged loss, PPO's clip
+  for both signs of the advantage, and only the flow times that integration visits. Every other setting is that of
+  FPO++ on the same task, so the two differ only in what FPO++ adds. The learning rate and gradient limit of
+  `fpo_check.yaml`, FPO's own, are not used.
 
 ## Other people's code
 
