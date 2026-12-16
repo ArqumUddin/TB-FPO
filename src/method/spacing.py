@@ -34,7 +34,8 @@ def _fellows(label, push):
 
 
 def charge(z, label, push):
-    """The spacing term P_label(z), between 0 and K - 1. One value per row of z."""
+    """The spacing term P_label(z): the ring, and `crowd` times the sum over the fellows. Between 0 and K - 1, or
+    between 0 and 2 with the crowd averaged (`explore` with `fellows`). One value per row of z."""
     center = push.center[label]
     away = 1 - kernel(features.distance(z, center) - push.radius[label], push.h)
     near = kernel(features.distance(z[..., None, :], push.means), push.h) * _fellows(label, push)
@@ -64,9 +65,14 @@ def _behavior(z, spread):
     return jnp.where(jnp.isfinite(jnp.asarray(spread))[:, None], z, jnp.inf)
 
 
-def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None, follow=False):
+def explore(z, spread, favorite, rho, beta, beta_epsilon, targets=None, follow=False, fellows=None):
     """Challengers spread out at distance rho from the favorite, which is tied to its own behavior. With `follow` the
-    ring moves with the favorite's running mean, and the favorite stays tied to where it began."""
+    ring moves with the favorite's running mean, and the favorite stays tied to where it began. With `fellows`, the
+    number of living challengers besides each one, the crowd is their mean and the ring and the crowd weigh half each:
+    the weight is beta / 2 and every fellow counts 1 / fellows, so that a challenger pays at most beta whatever K."""
+    if fellows is not None:
+        half = explore(z, spread, favorite, rho, beta / 2, beta_epsilon, targets, follow)
+        return half._replace(crowd=half.crowd / max(fellows, 1))
     z, is_favorite = _behavior(z, spread), jnp.arange(len(z)) == favorite
     center = jnp.broadcast_to(z[favorite], z.shape)
     directed = jnp.zeros(len(z), bool)

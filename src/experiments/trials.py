@@ -307,11 +307,11 @@ def drag(trial, skip=0):
 
 
 def allowance(entry, s):
-    """e = beta (K_alive - 1), the most that a challenger may pay for its place. Without the push, what it would have
-    been."""
-    K = int(sum(entry["alive"])) if "alive" in entry else s["K"]
-    beta = entry.get("beta") or schedule.weight(entry["x"], s["epsilon"], s["e_max"], K)
-    return beta * (K - 1)
+    """e = beta (K_alive - 1), or beta with the crowd averaged, the most that a challenger may pay for its place.
+    Without the push, what it would have been."""
+    K, crowd = int(sum(entry["alive"])) if "alive" in entry else s["K"], s.get("crowd", "sum")
+    beta = entry.get("beta") or schedule.weight(entry["x"], s["epsilon"], s["e_max"], K, crowd)
+    return beta * schedule.reach(K, crowd)
 
 
 def given_up(log, s):

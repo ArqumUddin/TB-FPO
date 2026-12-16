@@ -26,3 +26,8 @@ rule:
   holds: ruled
   n_open: 3
   asked_max: 3
+  crowd: mean
+  mixed: excess
+  shown: band
+  tau_share: 0.6
+  pick: different

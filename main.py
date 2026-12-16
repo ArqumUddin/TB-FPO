@@ -58,10 +58,19 @@ def journey(args):
 
 def watch(args):
     from src.experiments import colony
+    if len(args.run) == 1 and colony.is_run(args.run[0]):
+        if not args.out:
+            return colony.serve(args.run[0], args.port)
+        out = colony.write(args.run[0], args.out)
+        return print(f"{out}, {out.stat().st_size / 1e6:.1f} MB")
+    for folder in args.run:
+        if not folder.is_dir():
+            print(f"{folder} is not there yet: its runs are listed once they start")
     if not args.out:
-        return colony.serve(args.run, args.port)
-    out = colony.write(args.run, args.out)
-    print(f"{out}, {out.stat().st_size / 1e6:.1f} MB")
+        return colony.serve_study(args.run, args.port)
+    out = colony.write_study(args.run, args.out)
+    pages = [p for p in out.parent.glob("*.html") if p != out]
+    print(f"{out}, {len(pages)} runs, {sum(p.stat().st_size for p in pages) / 1e6:.1f} MB")
 
 
 def feature_scales(args):
@@ -140,10 +149,13 @@ def parse(arguments=None):
     option("--out", type=Path, default=REPO / "runs" / "journey.html")
     option = command(watch, "Watch a run of the method as an ant colony in the browser, live while it trains: the "
                             "labels as ants on a map of what they do, the queen's trust circle and the judge's "
-                            "questions. With --out, write the replay of a run as one page that works offline.")
-    option("run", type=Path, help="the folder of the run")
+                            "questions. Given study folders, list every run in them on one page that links each "
+                            "colony, and pick up new runs as they start. With --out, write the replays as pages that "
+                            "work offline.")
+    option("run", type=Path, nargs="+", help="the folder of a run, or one or more folders of runs")
     option("--port", type=int, default=8000, help="served at http://127.0.0.1:PORT")
-    option("--out", type=Path, help="write this HTML file instead of serving")
+    option("--out", type=Path, help="write this HTML file instead of serving, or for folders of runs a folder of "
+                                     "pages with index.html")
     config(command(feature_scales, "Measure what the features are divided by, where that is not stored yet."),
            "feature_scales.yaml")
     option = command(render_tasks, "Draw the start of every task.")

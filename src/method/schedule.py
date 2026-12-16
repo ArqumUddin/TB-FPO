@@ -40,17 +40,29 @@ def radius(x, rho_min, rho_max):
     return rho_min + (rho_max - rho_min) * x
 
 
-def floor_weight(epsilon, K):
+def reach(K, crowd="sum"):
+    """The most that the spacing term P_i can be: K - 1 when the crowd is summed over the fellows, and 1 when the ring
+    and the mean of the crowd weigh half each (`Settings.crowd`)."""
+    return K - 1 if crowd == "sum" else 1
+
+
+def floor_weight(epsilon, K, crowd="sum"):
     """beta_epsilon, at which the push moves labels only between behaviors of equal return."""
-    return epsilon / (K - 1)
+    return epsilon / reach(K, crowd)
 
 
-def weight(x, epsilon, e_max, K):
-    """beta, the weight of the push while exploring."""
+def weight(x, epsilon, e_max, K, crowd="sum"):
+    """beta, the weight of the push while exploring. beta times `reach` is the allowance, e_max at x = 1."""
     if e_max < epsilon:
         raise ValueError(f"the ceiling e_max = {e_max} is below the tolerance {epsilon}")
-    floor = floor_weight(epsilon, K)
-    return floor + (e_max / (K - 1) - floor) * x
+    floor = floor_weight(epsilon, K, crowd)
+    return floor + (e_max / reach(K, crowd) - floor) * x
+
+
+def band(x, epsilon, tau_max):
+    """tau: how far below the best living return a label may earn and still be shown to the judge (`Settings.shown`).
+    epsilon when the search has closed, tau_max, and never less than epsilon, when it is wide open."""
+    return epsilon + (max(tau_max, epsilon) - epsilon) * x
 
 
 def alive_count(x, K_min, K):

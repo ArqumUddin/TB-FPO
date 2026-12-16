@@ -18,18 +18,35 @@ def gaps(z, spread, favorite):
     return D
 
 
-def bins(J, D, spread, favorite, J_ref, epsilon, delta):
-    """One name per label: favorite, ahead, behind, duplicate, mixed or rival. `D` is what `gaps` gives."""
+def consistent(D, spread, favorite, delta, mixed="spread"):
+    """Which labels show one behavior each (`Settings.mixed`). `spread`: their spread is at most delta / 2. `excess`:
+    their spread beyond the favorite's, the square root of spread^2 - spread_fav^2, is no larger than their distance
+    D from the favorite. Beside a favorite without a behavior that is spread <= D."""
+    spread = np.asarray(spread, float)
+    if mixed == "spread":
+        return spread <= delta / 2
+    own = spread[favorite] ** 2 if np.isfinite(spread[favorite]) else 0.0
+    return np.isfinite(spread) & (spread**2 - own <= np.asarray(D, float) ** 2)
+
+
+def bins(J, D, spread, favorite, J_ref, epsilon, delta, mixed="spread", floor=None):
+    """One name per label: favorite, ahead, behind, duplicate, mixed or rival. `D` is what `gaps` gives. With a
+    `floor` (`Settings.shown`) a label is behind below it and nothing is ahead, so return installs nobody."""
+    steady = consistent(D, spread, favorite, delta, mixed)
+
     def name(k):
         if k == favorite:
             return "favorite"
-        if not np.isfinite(J[k]) or J[k] < J_ref - epsilon:
+        if floor is not None:
+            if not np.isfinite(J[k]) or J[k] < floor:
+                return "behind"
+        elif not np.isfinite(J[k]) or J[k] < J_ref - epsilon:
             return "behind"
-        if J[k] > J_ref + epsilon:
+        elif J[k] > J_ref + epsilon:
             return "ahead"
         if not D[k] >= delta:
             return "duplicate"
-        return "rival" if spread[k] <= delta / 2 else "mixed"
+        return "rival" if steady[k] else "mixed"
     return [name(k) for k in range(len(J))]
 
 
@@ -42,6 +59,18 @@ def clusters(names, J, z, delta):
     rivals = sorted(_labels(names, "rival"), key=lambda k: -J[k])
     numbers = census.group(z[rivals], np.nextafter(delta, 0))
     return [[k for k, n in zip(rivals, numbers) if n == number] for number in dict.fromkeys(numbers)]
+
+
+def fresh(clusters, D, z, rejected, delta):
+    """The clusters that the judge may meet, in order, and those it may not (`Settings.pick`). A cluster whose first
+    label is within delta of a place where the judge rejected one is that rejected behavior, unchanged, and is not
+    shown. The others come most different from the favorite first: first those with no label that was ever rejected,
+    then those that moved more than delta since. `rejected` holds (label, z, round) for every rejection."""
+    places = [np.asarray(place, float) for _, place, _ in rejected]
+    labels = {label for label, _, _ in rejected}
+    unchanged = [c for c in clusters if any(census.distance(z[c[0]], place) <= delta for place in places)]
+    shown = [c for c in clusters if c not in unchanged]
+    return sorted(shown, key=lambda c: (bool(labels & set(c)), -D[c[0]])), unchanged
 
 
 def installed_by_return(names, J, favorite, J_ref, epsilon):

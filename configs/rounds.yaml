@@ -106,3 +106,8 @@ rule:
   K_min: null
   asked_max: null
   n_open: 0
+  crowd: sum
+  mixed: spread
+  shown: ties
+  tau_share: 0.6
+  pick: earning

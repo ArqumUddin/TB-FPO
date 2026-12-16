@@ -394,6 +394,17 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
   127.0.0.1. `--out` puts the strips in the page. The viewer imports no JAX, so it never touches the GPU of the run it
   watches: the arena is read from point_mass.xml, and the start, the feature entries and the reasons to stop are
   copied, with tests that hold them equal to `scenes`, `animation.entries` and `trials`.
+- A study: `watch` given folders that are not one run lists every run in them, up to 4 folders down, on an index at /,
+  each linked to its colony at /run/<name>/. The folders are looked through again at every look, so new runs show up
+  without a restart. A run is a folder with rounds.jsonl, or with settings.json and config.yaml before its first round.
+  `--out DIR` writes DIR/<name>.html per run (folders joined by `__`) and DIR/index.html, each page on its own.
+- The index reads only the last whole line of each log. The favorite's return is result.json's once finished, else
+  its return in the last round. The limp is outcome.json's measured one, else the last logged (marked "now"). For
+  the point mass, the way it goes instead. A run is training while a process holds its lock (seen in /proc/locks, so
+  nothing is locked by the viewer), finished with result.json, and stopped otherwise.
+- A dead label (alive false or w 0) is left out wherever it appears, also from the plane's axes, so its NaN return and
+  z of 0 are never drawn. Rows may change in number from round to round: a list shorter than the rows counts as
+  missing for the rows beyond it, and K is the settings' K or the most rows a round had, if more.
 
 ## Exploration with many labels (`explore_walker.yaml`)
 
@@ -444,16 +455,94 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - An old run's config.yaml lacks the new settings. `check_same` takes a missing setting at its default, which is how
   that run ran.
 
+### Why the judge never compared, and what changed (2026-12-16)
+
+The first 100-label walker run (rung 3, seed 0) asked the judge nothing in 12 rounds but to grade the favorite. Two
+things stopped it. All five settings below default to the old method, and `explore_rounds.yaml` turns them on.
+
+- The push shrank with K. With the crowd summed, P_i lies between 0 and K - 1, so beta = e / (K - 1): with 100 labels
+  a label paid at most beta = 577 / 99 = 5.8 a episode for leaving the ring, against returns of 500 to 800, and a
+  settling label was tied to its landing point with beta_epsilon = epsilon / 99 = 0.29. Both showed. In round 8 the
+  median label landed 2.4 delta from the favorite and settled back to 0.75 delta. From round 10 on no label was delta
+  away even after exploring (trained radius 0.68 delta, with rho = 6.67 delta), and in round 11 all 99 were Duplicates.
+- `crowd: mean`: P_i(z) = 1/2 [1 - k_h(D(z, z_fav) - rho)] + 1/2 mean over j in F_i of k_h(D(z, zbar_j)), with F_i
+  the living challengers other than i (K_alive - 2 of them). Then beta = beta_epsilon + (e_max - beta_epsilon) x with
+  beta_epsilon = epsilon, the same for 4 labels or 100. The favorite's tether and a settling label's tether are
+  1 - k_h(D) at beta_epsilon, as before, and so now weigh epsilon. In the code the weight is beta / 2 and each fellow
+  counts 1 / |F_i| (`spacing.explore` with `fellows`). With 3 labels it is the summed push exactly for every
+  challenger; only the tethers are twice as strong. The linear delivery keeps the sum.
+- The cap (Proposition prop:cap) still holds. Each bracket of P_i lies in [0, 1], and so does a mean of such numbers,
+  so P_i and Phi_i, an average or a single value of P_i, lie in [0, 1]. A dead label has no mean, adds 0 and is not
+  counted in F_i. A living one whose mean is not known yet adds 0 but is counted, which only lowers the mean. For two
+  policies J~_i(a) - J~_i(b) = [J(a) - J(b)] - beta [E_a Phi_i - E_b Phi_i] > beta - beta = 0 whenever
+  J(a) - J(b) > beta. So the allowance is e = beta, at most e_max at x = 1 whatever K, and epsilon at x = 0, where the
+  push again moves labels only among returns within epsilon. A tether costs at most beta_epsilon = epsilon.
+- Rivals could not form. A Rival needed a spread of at most delta / 2, and on this run no label ever had one: the
+  smallest spread in rounds 0 to 11 was 1.09 delta. The favorite itself had 5.6 to 6.2 delta while learning to stand
+  (rounds 0 to 3) and 1.24 to 1.52 delta once it walked (rounds 7 to 11). Finished policies of the plain learners do
+  fit the old rule (rung-3 PPO 0.02 to 0.04 delta, rung-1 FPO++ 0.34 to 0.71), so delta / 2 describes a policy that
+  has finished training, not one in a run.
+- `mixed: excess`: a label at D >= delta is a Rival if its spread beyond the favorite's, sqrt(spread^2 -
+  spread_fav^2), is at most D, and Mixed otherwise. The favorite's spread is taken as the wobble that one behavior has
+  at this point of training. Why D: were a label's episodes the favorite's behavior a share p of the time and one
+  other behavior Delta away the rest, both with the favorite's wobble, it would add p (1 - p) Delta^2 of variance and
+  stand at D = (1 - p) Delta, so the rule holds exactly when p <= 1/2: most of its episodes are not the favorite's.
+  Beside a steady favorite the rule is D >= spread. Every Rival of the old rule is one of the new, and there is no new
+  constant. On this run the labels at D >= delta in rounds 6 to 9 had median spreads of 3.6 to 5.3 delta, earned 70
+  to 105 less than the favorite, and their D rose with their spread (correlation 0.8 to 0.9): they were far because
+  they wobbled. The rule calls them Mixed, and so does the old one. Two labels that do the same are apart by about
+  sqrt((spread_k^2 + spread_fav^2) / N_eval), under 0.5 delta for spreads up to 2.8 delta at N_eval = 64, so D >=
+  delta is not a sampling accident once the favorite walks. While all spreads are 5 to 6 delta it could be, but then
+  the search is still held open and nobody is asked. `_held` in the log uses the same rule.
+- `shown: band`, `tau_share: 0.6` (the owner, 2026-12-16): the judge may see labels that earn at least J_best - tau,
+  with J_best the best return of a living label and tau(x) = epsilon + (tau_max - epsilon) x, tau_max = 0.6 J_best.
+  Wide open, a label earning 40% of the best is eligible, and once the search closes only near-ties are. The owner's
+  case is a fast crawler that earns a lot beside a slow upright walker that earns less: told the wish, the judge must
+  be able to pick the walker. So nothing is installed by return: there is no Ahead bin, and the safeguard for a
+  favorite that slipped below J_ref - epsilon is off, as both would let return overrule the wish. A label far above
+  the favorite stays an explorer, is met by the judge like any other, and dies by pruning once it is outside rho.
+  Proposition prop:gate becomes: a new favorite earns at least J_best - tau(x) in the round that installs it
+  (`check_switch` with J_best and tau). J_ref stays the best return of any favorite so far and still counts `climbed`;
+  it no longer sorts labels. Behind now means below the band, and Behind labels are still recycled after n_reset
+  rounds. The log has `J_best` and `tau`.
+- `pick: different`: the judge meets the groups most different from the favorite first (by D of each group's best
+  earner), still one label per group and at most asked_max = 3 groups, so at most M x 3 + 1 = 13 calls a round. A
+  group whose challenger got M / 2 votes or fewer is rejected, and its place is kept as (label, z, round) in the
+  standing (`rejected`, saved with the checkpoint; an older checkpoint starts with none). A group whose best earner is
+  within delta of a rejected place is that behavior, unchanged, and is not shown. The others come in two tiers, most
+  different first in each: groups none of whose labels was ever rejected, then groups with a rejected label that has
+  since moved more than delta. Without this the same odd gait, being the most different, would be shown every round,
+  and a near-proper walk just beside the favorite would never get its turn. A challenger that won but lost to another
+  winner is not rejected. The log has the new rejections (`rejected`) and the groups passed over (`unchanged`).
+- Trust still grows from rulings only (`holds: ruled`): n rises in a round in which the judge ruled and the favorite
+  kept its place, and a round whose groups were all rejected and unchanged asks only for the grade and is no hold.
+- The seed-0 rung-3 run started with the old settings and ends with them. As its folder's config.yaml now differs
+  from the study's, `check_same` would refuse to resume it; the pool starts other seeds with `--job`, in new folders.
+- A probe on 2026-12-16 (`runs/explore_walker_probe`, the simulated judge with `proper_walking`) went on from that
+  run's checkpoint after round 11 with all five settings for rounds 12 to 15. beta was 577 per label instead of 5.8,
+  and nothing changed: labels landed a median 0.28 to 0.52 delta from the favorite, all 99 were Duplicates in every
+  round, and the judge was asked only for the grade. Return rose as in the old run (957 against 955 in round 15). The
+  reason lies in the shared network, not in the push: its first layer has been unlearning the label since round 0
+  (mean weight norm of the label's 8 inputs 0.76 in round 0, 0.32 in round 9, 0.21 in round 15, with the observation's
+  growing from 0.87 to 1.37), so by then a challenger cannot move without the favorite moving too, and the ring
+  follows the favorite. The old and the probed run are alike in this to the second digit. What the new settings do
+  for a run that has them from round 0, while the label still matters, only such a run can show.
+
 ## The walker comparison (`walker_baselines.yaml`, `explore_walker.yaml`)
 
-- Asked for on 2026-12-15: ten seeds of every learner on all three walker rungs. These are PPO, FPO++, plain FPO,
-  TRPO, and the method with many labels judged by Claude Opus told the wish. Ten, because the claim is a count of
-  seeds that walk properly. PPO alternated its legs in 2 of its first 5 rung-3 seeds, and 5 against 5 cannot tell a
-  method from that (Fisher's exact test gives p ≈ 0.08 even for 5 of 5 against 2 of 5). 10 of 10 against 4 of 10
-  gives p ≈ 0.005.
+- Asked for on 2026-12-15: every learner on all three walker rungs. These are PPO, FPO++, plain FPO, TRPO, and the
+  method with many labels judged by Claude Opus told the wish. Ten seeds were planned, then cut to four on 2026-12-16
+  to fit the owner's time, as a proof of concept. Four seeds can show that the method finds proper walking, but they
+  cannot show that it does so more often than PPO. PPO alternated its legs in 2 of its first 5 rung-3 seeds, and
+  even 5 of 5 against 2 of 5 gives p ≈ 0.08 by Fisher's exact test. A claim of "more often" needs about ten seeds
+  each (10 of 10 against 4 of 10 gives p ≈ 0.005).
+- TRPO was paused on 2026-12-16 at the owner's word, to spend the GPU on plain FPO and the method. Its settings stay
+  in `walker_baselines.yaml` and `trpo_journey.yaml`; only `--learner fpo` is trained for now.
+- The method runs 4 seeds on every rung, in about 16 hours on two queues (2026-12-16). A method run takes about
+  2 hours: about 31 rounds of 21.5M steps, 3 minutes each.
 - `walker_baselines.yaml` holds the four plain learners in one folder, so one report covers them. Plain FPO is FPO++'s
   settings with `objective: fpo`. The 30 PPO and FPO++ runs of `learners.yaml` (seeds 0 to 4) were copied in rather
-  than trained again. Their settings, push and evaluation are identical, and `run_missing` skips a job that has a
+  than trained again; seed 4 stays in the folder beyond the four planned. Their settings, push and evaluation are identical, and `run_missing` skips a job that has a
   result.
 - The walking score reported for every learner is measured after training, on the final policies, by the same code.
   So all learners are scored alike, and the score can still be sharpened without training anything again. For example,

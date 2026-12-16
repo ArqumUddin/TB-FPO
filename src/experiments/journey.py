@@ -14,6 +14,7 @@ import yaml
 from src import rewards
 from src.experiments import control_runs, experiment, tie_census, trials
 from src.experiments.runlog import REPO
+from src.method import schedule
 from src.tasks import scenes
 
 TEMPLATE = Path(__file__).with_name("journey.html")
@@ -188,7 +189,7 @@ def method_seed(trial, end, scene):
     over training, its final policy and its story. Shares of training are of all its steps, the closing stage's too."""
     s, log, result = trial.settings, trial.log, trial.outcome["result"]
     scales = np.array(yaml.safe_load((trial.folder / "config.yaml").read_text())["scales"])
-    total, beta_max = result["steps"], s["e_max"] / (s["K"] - 1)
+    total, beta_max = result["steps"], s["e_max"] / schedule.reach(s["K"], s.get("crowd", "sum"))
     rounds = []
     for e in log:
         places = [where(z, scales, scene, spread) for z, spread in zip(e["z"], e["spread"])]

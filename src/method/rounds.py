@@ -25,7 +25,8 @@ CHOICES = {
     "radius": ("scheduled", "rho_min", "rho_max"), "scout": (True, False), "direction": ("fitted", "random"),
     "delivery": ("kernel", "linear"), "noise": ("fixed", "scheduled"), "networks": ("shared", "separate"),
     "policy": ("flow", "gaussian"), "recognition": ("none", "smerl"), "repulsion": ("ring", "reppo"),
-    "centre": ("measured", "trained"), "holds": ("survived", "ruled")}
+    "centre": ("measured", "trained"), "holds": ("survived", "ruled"), "crowd": ("sum", "mean"),
+    "mixed": ("spread", "excess"), "shown": ("ties", "band"), "pick": ("earning", "different")}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,6 +81,11 @@ class Settings:
     asked_max: int | None = None
     n_open: int = 0
     J_top: float | None = None
+    crowd: str = "sum"
+    mixed: str = "spread"
+    shown: str = "ties"
+    tau_share: float = 0.6
+    pick: str = "earning"
 
     @property
     def substituted(self):
@@ -99,13 +105,17 @@ class Settings:
             raise ValueError("the search is held open until the favorite earns within e_max of J_top, which is not set")
         if self.K_min is not None and not 2 <= self.K_min <= self.K:
             raise ValueError(f"K_min has to be between 2 and K = {self.K}, not {self.K_min}")
+        if self.crowd == "mean" and self.delivery != "kernel":
+            raise ValueError("the crowd is averaged only for the kernel delivery, whose allowance it keeps")
+        if not 0 <= self.tau_share <= 1:
+            raise ValueError(f"tau_share is a share of the best return, between 0 and 1, not {self.tau_share}")
 
 
 class Standing(typing.NamedTuple):
     """All that one round leaves to the next, apart from the network. `behind` has each label's returns while Behind,
     `alive` which labels are (all, if None), `means` where training last saw each label, `climbed` in how many rounds
-    the best favorite so far earned within e_max of J_top, and `steps` the simulator steps so far, unless every round
-    took `Run.round_steps`."""
+    the best favorite so far earned within e_max of J_top, `steps` the simulator steps so far, unless every round
+    took `Run.round_steps`, and `rejected` (label, z, round) for every behavior that the judge rejected."""
     z: np.ndarray
     spread: np.ndarray
     behind: tuple
@@ -122,6 +132,7 @@ class Standing(typing.NamedTuple):
     means: np.ndarray | None = None
     climbed: int = 0
     steps: int | None = None
+    rejected: tuple = ()
 
 
 def first(K, d):
@@ -154,6 +165,13 @@ def held_open(standing, s):
     """Whether x is held at 1, with nobody asked: until the best favorite has earned within e_max of J_top in n_open
     rounds."""
     return standing.climbed < s.n_open
+
+
+def openness(standing, s):
+    """x of the round that starts from this standing."""
+    if held_open(standing, s):
+        return 1.0
+    return schedule.openness(schedule.confidence(standing.n, s.n0), standing.ybar if s.graded else 1.0)
 
 
 def places(standing, s):
@@ -192,13 +210,13 @@ def plan(standing, s, seed):
     """Lines 1 to 3 of Algorithm 2: what the next round runs with. It draws from the seed and the round alone."""
     favorite, (K, d) = standing.favorite, standing.z.shape
     c = schedule.confidence(standing.n, s.n0)
-    opened = held_open(standing, s)
-    x = 1.0 if opened else schedule.openness(c, standing.ybar if s.graded else 1.0)
+    opened, x = held_open(standing, s), openness(standing, s)
     rho = schedule.radius({"scheduled": x, "rho_min": 0.0, "rho_max": 1.0}[s.radius], s.rho_min, s.rho_max)
     alive, pruned = prune(standing, s, x, rho)
     A = int(alive.sum())
-    beta = schedule.weight({"scheduled": x, "beta_epsilon": 0.0, "beta_max": 1.0}[s.weight], s.epsilon, s.e_max, A)
-    beta_epsilon = schedule.floor_weight(s.epsilon, A)
+    beta = schedule.weight({"scheduled": x, "beta_epsilon": 0.0, "beta_max": 1.0}[s.weight], s.epsilon, s.e_max, A,
+                           s.crowd)
+    beta_epsilon = schedule.floor_weight(s.epsilon, A, s.crowd)
     noise = 1.0
     if s.noise == "scheduled":
         noise, beta = 1.0 + (s.noise_max - 1.0) * x, 0.0
@@ -259,11 +277,22 @@ def _farthest(z, spread, favorite):
     return float(D[np.isfinite(D)].max()) if np.isfinite(spread[favorite]) else None
 
 
-def _held(J, z, spread, J_ref, s):
+def _held(J, z, steady, J_ref, s):
     """For the log: the labels of one behavior each that earn as much as the best, and how many behaviors those are."""
-    held = [k for k in range(s.K) if J[k] >= J_ref - s.epsilon and spread[k] <= s.delta / 2]
+    held = [k for k in range(s.K) if J[k] >= J_ref - s.epsilon and steady[k]]
     return {"held": held, "behaviors": len(set(census.group(z[held], np.nextafter(s.delta, 0)))),
             "vendi": vendi(z[held], s.delta / 2)}
+
+
+def _band(J, alive, x, s):
+    """J_best, the best return of a living label, tau(x) and the floor J_best - tau below which a label is Behind
+    (`Settings.shown`). Without the gate nobody is Behind, and without a living return everybody is."""
+    known = alive & np.isfinite(J)
+    if not known.any():
+        return -np.inf, np.inf, np.inf
+    J_best = float(np.max(np.asarray(J, float)[known]))
+    tau = schedule.band(x, s.epsilon, s.tau_share * abs(J_best)) if s.gate else np.inf
+    return J_best, tau, J_best - tau
 
 
 def decide(standing, J, z, spread, clip, judge, s, final=False):
@@ -273,10 +302,18 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
     band = s.epsilon if s.gate else np.inf
     J_ref = gate.stand_in(standing.J_ref, J[old])
     D = gate.gaps(z, spread, old)
-    bins = gate.bins(J, D, spread, old, J_ref, band, s.delta)
+    floor, banded, picked = None, {}, {}
+    if s.shown == "band":
+        J_best, tau, floor = _band(J, alive, openness(standing, s), s)
+        banded = {"J_best": J_best, "tau": tau}
+    bins = gate.bins(J, D, spread, old, J_ref, band, s.delta, s.mixed, floor)
     clusters = gate.clusters(bins, J, z, s.delta)
+    if s.pick == "different":
+        clusters, unchanged = gate.fresh(clusters, D, z, standing.rejected, s.delta)
+        picked["unchanged"] = unchanged
 
-    installed, by, votes = gate.installed_by_return(bins, J, old, J_ref, band), "return", {}
+    installed = None if banded else gate.installed_by_return(bins, J, old, J_ref, band)
+    by, votes = "return", {}
     returns = (*standing.returns, tuple(map(float, J)))
     asks = s.commitment != "last" or final or (installed is None and _converged(returns, s))
     asks = asks and not held_open(standing, s)
@@ -288,7 +325,7 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
 
     favorite, n, new_J_ref = old, standing.n, J_ref
     if installed is not None:
-        gate.check_switch(J[installed], J_ref, band)
+        gate.check_switch(J[installed], *((J_best, tau) if banded else (J_ref, band)))
         favorite, n = installed, schedule.switch(n, D[installed], s.rho_max)
         new_J_ref = gate.stand_in(J_ref, J[installed])
     elif verdicts or (not votes and s.holds == "survived"):
@@ -304,12 +341,16 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
     for k in recycled:
         behind[k], new_spread[k] = (), np.inf
 
+    rejected = [(int(j), tuple(map(float, z[j])), standing.round) for j, v in verdicts.items() if v <= s.M / 2]
+    if s.pick == "different":
+        picked["rejected"] = [{"label": k, "z": list(place), "round": r} for k, place, r in rejected]
     climbed = standing.climbed + int(s.n_open > 0 and new_J_ref >= s.J_top - s.e_max)
     after = Standing(
         z, new_spread, tuple(behind), standing.round + 1, favorite, n, ybar, new_J_ref,
         standing.gaps + tuple(direction.separation(z, spread, j, old) for j in verdicts),
         standing.y + tuple(v / s.M for v in verdicts.values()), returns,
-        s.commitment == "last" and asks, standing.alive, standing.means, climbed)
+        s.commitment == "last" and asks, standing.alive, standing.means, climbed,
+        rejected=standing.rejected + (tuple(rejected) if s.pick == "different" else ()))
     shown = {favorite, *votes} | ({old} if votes else set())
     liked = clip(favorite).utility
     return after, {
@@ -320,8 +361,9 @@ def decide(standing, J, z, spread, clip, judge, s, final=False):
                       "utility_of_rival": clip(j).utility, "utility_of_favorite": clip(old).utility}
                      for j, v in verdicts.items()],
         "favorite_is_wanted": None if np.isnan(liked) else bool(liked >= s.y_stop),
-        "realized_radius": _farthest(z, spread, old), **_held(J, z, spread, new_J_ref, s),
-        "calls": judge.calls - calls, "climbed": climbed}
+        "realized_radius": _farthest(z, spread, old),
+        **_held(J, z, gate.consistent(D, spread, old, s.delta, s.mixed), new_J_ref, s),
+        "calls": judge.calls - calls, "climbed": climbed, **banded, **picked}
 
 
 def recycle(state, labels, favorite, noise, key, separate=False):
@@ -489,7 +531,8 @@ class Run:
         key_land, key_eval, key_recycle = jax.random.split(jax.random.fold_in(self.key, before.round), 3)
 
         push = spacing.explore(places(before, s), np.where(planned.alive, before.spread, np.inf), before.favorite,
-                               planned.rho, planned.beta, planned.beta_epsilon, planned.targets, trained)
+                               planned.rho, planned.beta, planned.beta_epsilon, planned.targets, trained,
+                               None if s.crowd == "sum" else int(planned.alive.sum()) - 2)
         push = self._train(s.I_e, push, planned.w, planned.noise)
         landed, left = self._measure(key_land, s.N_land, planned.alive), np.asarray(push.means)
         if s.settle:
