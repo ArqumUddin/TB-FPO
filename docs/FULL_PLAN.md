@@ -33,7 +33,7 @@ upper limits, as a run may stop early. The shortest possible run of the method t
 | `method` | The whole method, first check | 12 | 20 | Code ready |
 | `controls` | The whole method everywhere, all controls | 750 | 1,364 | Code ready, but for the controls named below |
 | The real judge, prepared | Preparing the real judge | 0 | 0 | Code ready |
-| The real judge, used | Judge check and final runs with it | open | open | Benchmark built, approved 2026-12-15, not run. Final runs not built |
+| The real judge, used | Judge check and final runs with it | open | open | Benchmark run on 2026-12-15, see `reports/short_judge_check_findings.md`. Final runs not built |
 | Fine-tuning | A policy that learned from examples | open | open | Not built. Needs a go-ahead |
 
 Most runs of the plain learners already shared the GPU with another one, and these are their times. So the waiting time
@@ -116,8 +116,8 @@ so it needs Arqum's word. The controls for fine-tuning belong to that step.
   go-ahead.
 - **Using** it: a check of that judge, then the final runs again with it. On 2026-12-15 Arqum approved Claude agents
   as judges, a new session for every question, and local open models under Ollama beside them. The benchmark of those
-  judges is built (`python main.py judge-pairs`, then `python main.py judge-bench`) and not run yet. A paid API still
-  needs an approved budget.
+  judges (`python main.py judge-pairs`, then `python main.py judge-bench`) ran on 2026-12-15: Claude saw clear
+  differences, the local 8B and 12B models always chose the first clip. A paid API still needs an approved budget.
 - **Fine-tuning** a policy that was trained on examples with both behaviors, on Push-T and then on the arm.
 
 A humanoid comes later still, and needs a go-ahead of its own.

@@ -39,11 +39,28 @@ def answer(judge, pair, question):
         return None
 
 
+def read(entry):
+    """The answer in a kept reply as the reader reads it today, or None."""
+    if "reply" not in entry:
+        return None
+    try:
+        return {"compare": prompts.read_choice, "grade": prompts.read_grade}[entry["kind"]](entry["reply"])[0]
+    except Unreadable:
+        return None
+
+
 def answered(archive):
-    """The answers that are kept in a judge's archive, by the number of the question."""
+    """The answers that are kept in a judge's archive, by the number of the question. Each is the first of its
+    question's replies that the reader reads today, so a reply that an older reader refused counts as what it says."""
     path = archive / "answers.jsonl"
     lines = path.read_text().splitlines(keepends=True) if path.exists() else []
-    return {entry["question"]: entry["answer"] for entry in (json.loads(line) for line in lines if line.endswith("\n"))}
+    given, before = {}, 0
+    for entry in (json.loads(line) for line in lines if line.endswith("\n")):
+        kept = (archive / f"{n:06d}.json" for n in range(before + 1, entry["calls"] + 1))
+        found = (read(json.loads(p.read_text())) for p in kept if p.exists())
+        given[entry["question"]] = next((a for a in found if a is not None), entry["answer"])
+        before = entry["calls"]
+    return given
 
 
 def keep(archive, n, question, given, calls):
@@ -106,8 +123,8 @@ def spent(archive):
     memory = [a["gpu_memory_mib"] for a in about if a.get("gpu_memory_mib") is not None]
     shown = sorted({", ".join(a["answered_by"]) + (f" {a['digest'][:12]}" if "digest" in a else "")
                     + f", {a['backend']} {a['version']}" for a in about})
-    return Spent(len(entries), sum("Unreadable" in e.get("error", "") for e in entries),
-                 sum("error" in e and "Unreadable" not in e["error"] for e in entries),
+    return Spent(len(entries), sum("reply" in e and read(e) is None for e in entries),
+                 sum("error" in e and "reply" not in e for e in entries),
                  [e["seconds"] for e in entries if "seconds" in e],
                  [sum(a.get(k) or 0 for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens")) for a in about
                   if a.get("input_tokens") is not None],

@@ -65,7 +65,7 @@ def grading(task):
 
 
 def _read(reply, name, answer):
-    found = re.fullmatch(rf"{name}: ({answer})\nREASON: (\S.*)", reply.strip())
+    found = re.fullmatch(rf"{name}: ({answer})\n(?:[ \t]*\n)*REASON: (\S.*)", reply.strip())
     if not found:
         raise Unreadable(f"no clear {name.lower()} in the reply {reply!r}")
     return found.groups()

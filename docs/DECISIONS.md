@@ -225,6 +225,10 @@ its section numbers are used here. `docs/TASKS.md` has the rewards, `docs/FULL_P
 - The point mass has no candidates 4 δ or more apart, so that range stays empty, and the report says so.
 - A sample of `repeats` questions is asked a second time. If the answers repeat, M answers in one order are not M
   independent ones, as A2 assumes.
+- A reply is read if it has the two lines, with blank lines allowed between them. The first benchmark refused a blank
+  line there, and Sonnet often writes one. Every kept reply is read again by today's reader, and a question counts
+  the first of its replies that can be read, so a reply that was refused then counts as what it says. The calls spent
+  asking again stay in the cost.
 
 ## Other people's code
 
